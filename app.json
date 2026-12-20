@@ -1,0 +1,16 @@
+{
+  "agentName": "GlassTalk",
+  "agentDesc": "用語音和 Claude 對話，回答直接顯示在鏡片上並朗讀",
+  "pages": [
+    "pages/index/index"
+  ],
+  "permissions": [
+    "RECORD_AUDIO"
+  ],
+  "window": {
+    "navigationBarTitleText": "GlassTalk",
+    "viewport": {
+      "width": "device-width"
+    }
+  }
+}
