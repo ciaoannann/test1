@@ -50,6 +50,7 @@ object GlassesLink {
     private const val CONNECT_TIMEOUT_MS = 20_000L
     private const val REOPEN_MIN_INTERVAL_MS = 3_000L
     private const val MAX_OPEN_RETRIES = 8
+    private const val RESET_MIN_INTERVAL_MS = 30_000L
     private const val POLL_INTERVAL_MS = 2_000L
 
     private val main = Handler(Looper.getMainLooper())
@@ -586,10 +587,26 @@ object GlassesLink {
             openRefusals = 0
             return
         }
+        // 紀錄顯示：眼鏡自己把畫面關掉之後，再怎麼要求都被拒絕，要整個重新連線才會好。
+        // 所以第二次被拒絕就自動重連一次，等於幫使用者按「中斷眼鏡」再按「連接眼鏡」。
+        val now = System.currentTimeMillis()
+        if (openRefusals == 2 && now - lastResetAt > RESET_MIN_INTERVAL_MS) {
+            val ctx = appContext
+            val token = Prefs.token
+            if (ctx != null && token.isNotBlank()) {
+                lastResetAt = now
+                note("要求開啟鏡片畫面：連續被拒絕，自動重新連線")
+                disconnectInternal()
+                connect(ctx, token)
+                return
+            }
+        }
         val wait = REOPEN_MIN_INTERVAL_MS + 200L + 1500L * (openRefusals - 1)
         note("要求開啟鏡片畫面：被拒絕（第 $openRefusals 次），${wait / 1000} 秒後再試")
         main.postDelayed(retryOpenRunnable, wait)
     }
+
+    private var lastResetAt = 0L
 
     private fun pushIfChanged() {
         val svc = service ?: return

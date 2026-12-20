@@ -140,7 +140,56 @@ class MirrorService : AccessibilityService() {
             }
         } catch (_: Throwable) {
         }
+        // 最後一招：從剛剛那次畫面變化的來源往上爬到最上層
+        val fallback = sourceRoot
+        if (fallback != null) {
+            try {
+                if (fallback.refresh() && fallback.packageName?.toString()?.startsWith(CLAUDE_PKG_PREFIX) == true) {
+                    return fallback
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        logWindowsOnce(active)
         return null
+    }
+
+    private var sourceRoot: AccessibilityNodeInfo? = null
+    private var lastWindowLogAt = 0L
+
+    private fun topOf(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+        var current = node ?: return null
+        var hops = 0
+        while (hops < 60) {
+            val parent = try {
+                current.parent
+            } catch (_: Throwable) {
+                null
+            } ?: break
+            current = parent
+            hops++
+        }
+        return current
+    }
+
+    /** 找不到 Claude 視窗時，記下系統給了哪些視窗，方便之後判斷原因。 */
+    private fun logWindowsOnce(active: AccessibilityNodeInfo?) {
+        val now = System.currentTimeMillis()
+        if (now - lastWindowLogAt < SNAPSHOT_INTERVAL_MS) return
+        lastWindowLogAt = now
+        val sb = StringBuilder("找不到 Claude 視窗。作用中=").append(active?.packageName ?: "無")
+        try {
+            val list = windows
+            sb.append(" 視窗數=").append(list.size)
+            for (window in list.take(8)) {
+                sb.append(" [型別").append(window.type).append(' ')
+                    .append(window.root?.packageName ?: "無內容").append(']')
+            }
+        } catch (t: Throwable) {
+            sb.append(" 讀視窗清單出錯 ").append(t.javaClass.simpleName)
+        }
+        sb.append(" 來源=").append(if (sourceRoot == null) "無" else "有")
+        DiagLog.add("鏡像", sb.toString())
     }
 
     override fun onServiceConnected() {
@@ -179,6 +228,11 @@ class MirrorService : AccessibilityService() {
         }
         if (scanPosted) return
         scanPosted = true
+        sourceRoot = try {
+            topOf(event.source)
+        } catch (_: Throwable) {
+            null
+        }
         main.postDelayed(scanRunnable, SCAN_DELAY_MS)
     }
 
