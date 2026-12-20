@@ -22,6 +22,7 @@ class SettingsActivity : Activity() {
     private lateinit var cbMirrorScreen: CheckBox
     private lateinit var cbLogSnippets: CheckBox
     private lateinit var cbPocket: CheckBox
+    private lateinit var cbShowUser: CheckBox
     private lateinit var etRate: EditText
     private lateinit var etPrompt: EditText
 
@@ -43,6 +44,7 @@ class SettingsActivity : Activity() {
         cbMirrorScreen = findViewById(R.id.cb_mirror_screen)
         cbLogSnippets = findViewById(R.id.cb_log_snippets)
         cbPocket = findViewById(R.id.cb_pocket)
+        cbShowUser = findViewById(R.id.cb_show_user)
         etRate = findViewById(R.id.et_rate)
         etPrompt = findViewById(R.id.et_prompt)
 
@@ -58,6 +60,7 @@ class SettingsActivity : Activity() {
         cbMirrorScreen.isChecked = Prefs.mirrorKeepScreenOn
         cbLogSnippets.isChecked = Prefs.logSnippets
         cbPocket.isChecked = Prefs.pocketButton
+        cbShowUser.isChecked = Prefs.mirrorShowUser
         etRate.setText(Prefs.speechRate.toString())
         etPrompt.setText(Prefs.customPrompt)
 
@@ -88,6 +91,7 @@ class SettingsActivity : Activity() {
         Prefs.mirrorKeepScreenOn = cbMirrorScreen.isChecked
         Prefs.logSnippets = cbLogSnippets.isChecked
         Prefs.pocketButton = cbPocket.isChecked
+        Prefs.mirrorShowUser = cbShowUser.isChecked
         Prefs.speechRate = etRate.text.toString().trim().toFloatOrNull() ?: 1.0f
         Prefs.customPrompt = etPrompt.text.toString().trim().ifEmpty { Prefs.DEFAULT_PROMPT }
 

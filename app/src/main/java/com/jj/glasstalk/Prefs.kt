@@ -94,6 +94,16 @@ object Prefs {
         get() = sp.getBoolean("pocket_button", true)
         set(v) = sp.edit().putBoolean("pocket_button", v).apply()
 
+    /** Claude 鏡像是否也顯示使用者自己講的話。 */
+    var mirrorShowUser: Boolean
+        get() = sp.getBoolean("mirror_show_user", false)
+        set(v) = sp.edit().putBoolean("mirror_show_user", v).apply()
+
+    /** 學到的 Claude 文字左緣位置（像素）。-1 表示還沒學到。 */
+    var mirrorClaudeLeft: Int
+        get() = sp.getInt("mirror_claude_left", -1)
+        set(v) = sp.edit().putInt("mirror_claude_left", v).apply()
+
     var speechRate: Float
         get() = sp.getFloat("speech_rate", 1.0f).coerceIn(0.5f, 2.0f)
         set(v) = sp.edit().putFloat("speech_rate", v.coerceIn(0.5f, 2.0f)).apply()

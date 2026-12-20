@@ -91,7 +91,11 @@ class MirrorService : AccessibilityService() {
         private const val BLOCK_MAX_CHARS = 1200
 
         /** 隔這麼久才來的字，算新的一批。 */
-        private const val NEW_BATCH_GAP_MS = 5_000L
+        private const val NEW_BATCH_GAP_MS = 3_000L
+        private const val COLUMN_CLAUDE = 0
+        private const val COLUMN_USER = 1
+        private const val COLUMN_OTHER = 2
+        private const val COLUMN_TOLERANCE = 12
 
         /** 這麼久沒有新的字，就不再硬撐著螢幕。 */
         private const val SCREEN_HOLD_IDLE_MS = 180_000L
@@ -181,6 +185,7 @@ class MirrorService : AccessibilityService() {
     /** 螢幕重開或解鎖後：丟掉系統暫存的舊畫面資料，把鏡片上的字重送，再馬上讀一次。 */
     private fun onScreenBack() {
         screenOn = true
+        needPrime = true
         if (Build.VERSION.SDK_INT >= 33) {
             try {
                 clearCache()
@@ -221,8 +226,29 @@ class MirrorService : AccessibilityService() {
             } catch (_: Throwable) {
             }
         }
-        if (!quietScan) logWindowsOnce(active)
+        if (!quietScan) logWindowsOnce(active) else logQuietMiss(active)
         return null
+    }
+
+    private var lastQuietMissAt = 0L
+
+    /** 定時檢查時讀不到 Claude 畫面：每半分鐘記一次當時手機前景是什麼，用來查「卡住」到底卡在哪。 */
+    private fun logQuietMiss(active: AccessibilityNodeInfo?) {
+        val now = System.currentTimeMillis()
+        if (now - lastQuietMissAt < HEARTBEAT_INTERVAL_MS) return
+        lastQuietMissAt = now
+        val sb = StringBuilder("定時檢查讀不到 Claude 畫面。前景=").append(active?.packageName ?: "無")
+        try {
+            val list = windows
+            sb.append(" 視窗數=").append(list.size)
+            for (window in list.take(8)) {
+                sb.append(" [型別").append(window.type).append(' ')
+                    .append(window.root?.packageName ?: "無內容").append(']')
+            }
+        } catch (_: Throwable) {
+        }
+        sb.append(" 距上次 Claude 動靜=").append((now - lastClaudeEventAt) / 1000).append("秒")
+        DiagLog.add("鏡像", sb.toString())
     }
 
     private var sourceRoot: AccessibilityNodeInfo? = null
@@ -351,6 +377,7 @@ class MirrorService : AccessibilityService() {
         if (TalkState.running) return
         val root = findClaudeRoot()
         if (root == null) {
+            needPrime = true
             if (quietScan) return
             issue("找不到 Claude 視窗")
             releaseScreen("Claude App 不在畫面上")
@@ -363,8 +390,9 @@ class MirrorService : AccessibilityService() {
 
         val texts = ArrayList<String>()
         val tops = ArrayList<Int>()
+        val lefts = ArrayList<Int>()
         val shape = StringBuilder()
-        collect(root, texts, tops, shape, intArrayOf(0))
+        collect(root, texts, tops, lefts, shape, intArrayOf(0))
         MirrorState.lastCount = texts.size
         MirrorState.lastIssue = if (texts.isEmpty()) "畫面上沒有可讀的文字" else ""
         ensureGlasses()
@@ -374,6 +402,7 @@ class MirrorService : AccessibilityService() {
         if (!primed) {
             // 第一次看到畫面：上面全是舊內容，不顯示，只記下來當比對基準
             primed = true
+            needPrime = false
             previous = texts.toHashSet()
             for (text in texts) remember(text)
             DiagLog.add("鏡像", "第一次看到 Claude 畫面，文字 ${texts.size} 段")
@@ -384,10 +413,33 @@ class MirrorService : AccessibilityService() {
             return
         }
 
-        // 這次才出現在畫面上的字，分三種：
-        //   從沒看過的        → 新的對話內容。一次可能來好幾段（Claude 的回答每一段是分開的），全部都要
-        //   看過、而且很短的  → 會反覆出現的狀態字樣（聆聽中…），放狀態列
-        //   看過、而且很長的  → 捲動時又露出來的舊訊息，不理它
+        // 換了一個畫面（從別的 App 回來、從分享畫面進到聊天、螢幕重開）：
+        // 這時畫面上一整片都是「沒看過」的舊對話，不能當成新講的話。只記下來，不顯示。
+        var overlap = 0
+        var unseen = 0
+        for (text in texts) {
+            if (text in previous) overlap++ else if (text !in history) unseen++
+        }
+        if (needPrime || (previous.isNotEmpty() && overlap == 0 && unseen >= 3)) {
+            DiagLog.add(
+                "鏡像",
+                "換了畫面，重新認一次（${if (needPrime) "剛回到 Claude" else "內容整片不同"}），文字 ${texts.size} 段"
+            )
+            needPrime = false
+            previous = texts.toHashSet()
+            for (text in texts) remember(text)
+            logSnapshot(shape)
+            MirrorState.changed()
+            return
+        }
+
+        learnClaudeLeft(texts, lefts)
+
+        // 這次才出現在畫面上的字：
+        //   沒看過、位置在 Claude 那一欄  → Claude 新講的話。一次可能來好幾段，全部都要
+        //   沒看過、靠右邊                → 使用者自己講的話。設定有開才顯示
+        //   看過、而且很短                → 反覆出現的狀態字樣（聆聽中…），放狀態列
+        //   其他                          → 捲動露出的舊訊息、底部的提示字，不理它
         var seenContentTop = Int.MIN_VALUE
         for (i in texts.indices) {
             if (texts[i] in previous && texts[i].length > LABEL_MAX_CHARS && tops[i] > seenContentTop) {
@@ -397,6 +449,7 @@ class MirrorService : AccessibilityService() {
         val added = ArrayList<Pair<String, Int>>()
         var label: String? = null
         var anyNew = false
+        var skippedUser = 0
         for (i in texts.indices) {
             val text = texts[i]
             if (text in previous) continue
@@ -410,7 +463,13 @@ class MirrorService : AccessibilityService() {
             if (tops[i] < seenContentTop) continue
             // 語音對話每段都很短。這麼長的多半是以前的長篇文字，不拿來當字幕
             if (text.length > BLOCK_MAX_CHARS) continue
-            added.add(Pair(text, tops[i]))
+            when (columnOf(lefts[i])) {
+                COLUMN_CLAUDE -> added.add(Pair(text, tops[i]))
+                COLUMN_USER -> {
+                    if (Prefs.mirrorShowUser) added.add(Pair("你：$text", tops[i])) else skippedUser++
+                }
+                else -> if (text.length <= LABEL_MAX_CHARS) label = text
+            }
         }
         previous = texts.toHashSet()
         if (!anyNew) {
@@ -421,6 +480,7 @@ class MirrorService : AccessibilityService() {
         lastFreshAt = System.currentTimeMillis()
         newSinceHeartbeat++
         holdScreen()
+        if (skippedUser > 0) userSkippedSinceHeartbeat += skippedUser
 
         if (label != null && label != labelText) {
             labelText = label
@@ -429,6 +489,40 @@ class MirrorService : AccessibilityService() {
         if (added.isEmpty()) return
         added.sortBy { it.second }
         appendBlocks(added)
+    }
+
+    // ───────────── 分辨是誰講的：Claude 的字靠左、使用者的字靠右 ─────────────
+
+    private var needPrime = false
+    private var userSkippedSinceHeartbeat = 0
+    private val leftCounts = HashMap<Int, Int>()
+    private var claudeLeft = -1
+
+    /** Claude 的回答每一段的左緣都一樣，而且出現次數最多。從夠長的段落統計出來。 */
+    private fun learnClaudeLeft(texts: List<String>, lefts: List<Int>) {
+        for (i in texts.indices) {
+            val text = texts[i]
+            if (text.length < 20 || text.length > BLOCK_MAX_CHARS || text in history) continue
+            leftCounts[lefts[i]] = (leftCounts[lefts[i]] ?: 0) + 1
+        }
+        if (leftCounts.size > 60) leftCounts.clear()
+        val best = leftCounts.maxByOrNull { it.value } ?: return
+        if (best.value >= 6 && best.key != claudeLeft) {
+            claudeLeft = best.key
+            Prefs.mirrorClaudeLeft = best.key
+            DiagLog.add("鏡像", "認定 Claude 的字左緣=$claudeLeft")
+        }
+    }
+
+    private fun columnOf(left: Int): Int {
+        if (claudeLeft < 0) claudeLeft = Prefs.mirrorClaudeLeft
+        // 還沒學到位置之前，先全部當成 Claude 的話
+        if (claudeLeft < 0) return COLUMN_CLAUDE
+        return when {
+            left > claudeLeft + COLUMN_TOLERANCE -> COLUMN_USER
+            left < claudeLeft - COLUMN_TOLERANCE -> COLUMN_OTHER
+            else -> COLUMN_CLAUDE
+        }
     }
 
     // ───────────── 看過的字 ─────────────
@@ -683,10 +777,12 @@ class MirrorService : AccessibilityService() {
         lastHeartbeatAt = now
         DiagLog.add(
             "鏡像",
-            "掃描正常 文字=$count 這段新增=$newSinceHeartbeat 眼鏡=${GlassesLink.linkReady} 畫面=${GlassesLink.viewReady}" +
+            "掃描正常 文字=$count 這段新增=$newSinceHeartbeat 略過使用者的話=$userSkippedSinceHeartbeat " +
+                "眼鏡=${GlassesLink.linkReady} 畫面=${GlassesLink.viewReady}" +
                 (if (pocketView != null) " 口袋模式" else "")
         )
         newSinceHeartbeat = 0
+        userSkippedSinceHeartbeat = 0
     }
 
     // ───────────── 畫面結構快照（只記型別、位置、字數，不記內容） ─────────────
@@ -724,14 +820,10 @@ class MirrorService : AccessibilityService() {
      */
     private fun appendBlocks(added: List<Pair<String, Int>>) {
         val now = System.currentTimeMillis()
-        val max = Prefs.mirrorChars
         if (blocks.isNotEmpty()) {
-            val onLastPage = pageStart + max >= pageText.length
-            val remaining = (pageText.length - pageStart).coerceAtLeast(0)
-            val dwell = maxOf(MIN_PAGE_MS, remaining * MS_PER_CHAR)
-            val shownLongEnough = pageShownAt != 0L && now - pageShownAt >= dwell
+            // 字幕只跟最新的一段話。隔了幾秒才來的字是新的一段，直接從它開始，不排在舊的後面
             val isGrowth = added.any { (text, _) -> blocks.any { sameBlock(it, text) } }
-            if (!isGrowth && onLastPage && (shownLongEnough || now - lastAppendAt > NEW_BATCH_GAP_MS)) {
+            if (!isGrowth && now - lastAppendAt > NEW_BATCH_GAP_MS) {
                 blocks.clear()
                 pageStart = 0
                 pageShownAt = 0L
@@ -801,6 +893,7 @@ class MirrorService : AccessibilityService() {
         node: AccessibilityNodeInfo?,
         out: ArrayList<String>,
         tops: ArrayList<Int>,
+        lefts: ArrayList<Int>,
         shape: StringBuilder,
         count: IntArray
     ) {
@@ -815,6 +908,7 @@ class MirrorService : AccessibilityService() {
                 out.add(text)
                 node.getBoundsInScreen(bounds)
                 tops.add(bounds.top)
+                lefts.add(bounds.left)
                 if (out.size <= 40) {
                     shape.append(' ').append(cls.substringAfterLast('.')).append('@')
                         .append(bounds.top).append(',').append(bounds.left).append(':').append(text.length)
@@ -824,7 +918,7 @@ class MirrorService : AccessibilityService() {
             }
         }
         for (i in 0 until node.childCount) {
-            collect(node.getChild(i), out, tops, shape, count)
+            collect(node.getChild(i), out, tops, lefts, shape, count)
         }
     }
 

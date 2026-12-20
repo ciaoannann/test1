@@ -84,7 +84,9 @@ object DiagLog {
             .append(" 鏡像每頁=").append(Prefs.mirrorChars)
             .append(" 對話字體=").append(Prefs.lensTextSize)
             .append(" 對話每頁=").append(Prefs.lensChars)
-            .append(" 紀錄含文字開頭=").append(Prefs.logSnippets).append('\n')
+            .append(" 紀錄含文字開頭=").append(Prefs.logSnippets)
+            .append(" 顯示我的話=").append(Prefs.mirrorShowUser)
+            .append(" Claude左緣=").append(Prefs.mirrorClaudeLeft).append('\n')
         header.append("──────── 紀錄 ────────\n")
         return header.toString() + recent
     }
