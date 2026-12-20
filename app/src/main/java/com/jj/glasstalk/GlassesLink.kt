@@ -497,6 +497,16 @@ object GlassesLink {
         pushIfChanged()
     }
 
+    /** 鏡片現在是不是給 Claude 鏡像用（字比較小、一頁比較多字）。 */
+    private var mirrorLayout = false
+
+    /** 切換鏡片版面：鏡像模式或一般對話。有變才會重開畫面。 */
+    fun useMirrorLayout(on: Boolean) {
+        if (mirrorLayout == on) return
+        mirrorLayout = on
+        if (Prefs.mirrorTextSize != Prefs.lensTextSize) reopenView()
+    }
+
     /** 字體大小改了之後呼叫，會把畫面關掉重開。 */
     fun reopenView() {
         val svc = service ?: return
@@ -509,15 +519,34 @@ object GlassesLink {
         sentStatus = null
         sentBody = null
         lastOpenAt = 0L
+        // 關掉之後留一點時間給眼鏡，這段期間先不要搶著重開
+        holdOpenUntil = System.currentTimeMillis() + 450L
         main.postDelayed({ ensureViewOpen() }, 500L)
+    }
+
+    private var holdOpenUntil = 0L
+    private var lastPushAt = 0L
+
+    /**
+     * 鏡片畫面可能被來電之類的事情蓋掉，而且不一定會通知我們。
+     * 所以隔了一陣子沒更新、又要顯示新內容時，乾脆重開一次。
+     */
+    fun reopenIfIdle(idleMs: Long) {
+        if (!linkReady || !viewReady) return
+        if (System.currentTimeMillis() - lastPushAt < idleMs) return
+        note("鏡片畫面閒置後重開")
+        lastPushAt = System.currentTimeMillis()
+        reopenView()
     }
 
     private fun ensureViewOpen() {
         val svc = service ?: return
         if (!linkReady || viewReady) return
         val now = System.currentTimeMillis()
+        if (now < holdOpenUntil) return
         if (now - lastOpenAt < REOPEN_MIN_INTERVAL_MS) return
         lastOpenAt = now
+        lastPushAt = now
         try {
             val json = buildLayoutJson()
             sentStatus = statusText
@@ -555,6 +584,12 @@ object GlassesLink {
             if (ok) {
                 sentStatus = statusText
                 sentBody = bodyText
+                lastPushAt = System.currentTimeMillis()
+            } else {
+                // 眼鏡不收更新，多半是畫面已經不在了：下次重開
+                viewReady = false
+                sentStatus = null
+                sentBody = null
             }
         } catch (t: Throwable) {
             Log.e(TAG, "updateCustomView failed", t)
@@ -592,7 +627,7 @@ object GlassesLink {
                     .put("layout_height", "wrap_content")
                     .put("text", bodyText)
                     .put("textColor", "#FF00FF00")
-                    .put("textSize", "${Prefs.lensTextSize}sp")
+                    .put("textSize", "${if (mirrorLayout) Prefs.mirrorTextSize else Prefs.lensTextSize}sp")
                     .put("gravity", "start")
             )
         val root = JSONObject()

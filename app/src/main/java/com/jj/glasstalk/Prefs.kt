@@ -69,6 +69,16 @@ object Prefs {
         get() = sp.getInt("lens_chars", 40).coerceIn(10, 200)
         set(v) = sp.edit().putInt("lens_chars", v.coerceIn(10, 200)).apply()
 
+    /** Claude 鏡像模式的鏡片字體大小（sp）。 */
+    var mirrorTextSize: Int
+        get() = sp.getInt("mirror_text_size", 15).coerceIn(10, 40)
+        set(v) = sp.edit().putInt("mirror_text_size", v.coerceIn(10, 40)).apply()
+
+    /** Claude 鏡像模式鏡片一頁顯示幾個字。 */
+    var mirrorChars: Int
+        get() = sp.getInt("mirror_chars", 90).coerceIn(20, 300)
+        set(v) = sp.edit().putInt("mirror_chars", v.coerceIn(20, 300)).apply()
+
     var speechRate: Float
         get() = sp.getFloat("speech_rate", 1.0f).coerceIn(0.5f, 2.0f)
         set(v) = sp.edit().putFloat("speech_rate", v.coerceIn(0.5f, 2.0f)).apply()

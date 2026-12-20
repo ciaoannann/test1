@@ -86,6 +86,32 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
+            android:text="Claude 鏡像：字體大小（10–40，預設 15）" />
+
+        <EditText
+            android:id="@+id/et_mirror_size"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:importantForAutofill="no"
+            android:inputType="number" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Claude 鏡像：一頁顯示幾個字（20–300，預設 90；字被切掉就調小）" />
+
+        <EditText
+            android:id="@+id/et_mirror_chars"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:importantForAutofill="no"
+            android:inputType="number" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
             android:text="朗讀速度（0.5–2.0，1.0 是正常）" />
 
         <EditText

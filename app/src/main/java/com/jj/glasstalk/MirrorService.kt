@@ -63,6 +63,9 @@ class MirrorService : AccessibilityService() {
         private const val RECONNECT_INTERVAL_MS = 10_000L
         private const val MAX_NODES = 3000
         private const val STATUS = "Claude 鏡像"
+        private const val MS_PER_CHAR = 220L
+        private const val MIN_PAGE_MS = 2500L
+        private const val IDLE_REOPEN_MS = 20_000L
 
         /** 使用者有沒有在系統設定裡把這個服務打開。 */
         fun isEnabled(context: Context): Boolean {
@@ -159,6 +162,7 @@ class MirrorService : AccessibilityService() {
 
     override fun onDestroy() {
         main.removeCallbacks(scanRunnable)
+        main.removeCallbacks(pageRunnable)
         MirrorState.active = false
         MirrorState.changed()
         super.onDestroy()
@@ -194,6 +198,7 @@ class MirrorService : AccessibilityService() {
         if (!primed) {
             // 第一次看到畫面：上面全是舊內容，不顯示，只記下來當比對基準
             primed = true
+            GlassesLink.useMirrorLayout(true)
             GlassesLink.setStatusAndBody(STATUS, "已就緒，請在 Claude App 說話")
             MirrorState.changed()
             return
@@ -203,18 +208,59 @@ class MirrorService : AccessibilityService() {
             MirrorState.changed()
             return
         }
-        val body = lastPage(TextChunker.clean(newest), Prefs.lensChars)
-        if (body.isEmpty()) return
-        MirrorState.lastText = body
-        GlassesLink.setStatusAndBody(STATUS, body)
-        MirrorState.changed()
+        val text = TextChunker.clean(newest)
+        if (text.isEmpty()) return
+        showText(text)
     }
 
-    /** 文字超過鏡片一頁時只顯示最後一頁；一頁寫滿才翻頁，字不會一直往左擠。 */
-    private fun lastPage(text: String, max: Int): String {
-        if (text.length <= max) return text
-        val start = ((text.length - 1) / max) * max
-        return text.substring(start)
+    // ───────────── 分頁：長的回答一頁一頁照閱讀速度往下翻，不直接跳到最後 ─────────────
+
+    private var pageText = ""
+    private var pageStart = 0
+    private var pageShownAt = 0L
+
+    private val pageRunnable = Runnable { advancePage() }
+
+    /** 同一則訊息還在變長就留在原頁繼續補字；換了一則就從頭開始。 */
+    private fun showText(text: String) {
+        val growing = pageText.isNotEmpty() && text.startsWith(pageText.take(minOf(pageText.length, 12)))
+        if (!growing) {
+            pageStart = 0
+            pageShownAt = 0L
+            // 新的一則訊息：如果鏡片很久沒更新（例如中間有來電），先把畫面重開
+            GlassesLink.reopenIfIdle(IDLE_REOPEN_MS)
+        }
+        pageText = text
+        if (pageStart >= text.length) pageStart = 0
+        renderPage()
+    }
+
+    private fun renderPage() {
+        val max = Prefs.mirrorChars
+        val end = minOf(pageStart + max, pageText.length)
+        val body = pageText.substring(pageStart, end)
+        val pages = (pageText.length + max - 1) / max
+        val status = if (pages > 1) "$STATUS ${pageStart / max + 1}/$pages" else STATUS
+        if (pageShownAt == 0L) pageShownAt = System.currentTimeMillis()
+        MirrorState.lastText = body
+        GlassesLink.useMirrorLayout(true)
+        GlassesLink.setStatusAndBody(status, body)
+        MirrorState.changed()
+        main.removeCallbacks(pageRunnable)
+        if (end < pageText.length) {
+            // 這一頁寫滿了、後面還有：照大約每秒四到五個字的速度停留，再翻下一頁
+            val dwell = maxOf(MIN_PAGE_MS, body.length * MS_PER_CHAR)
+            val wait = pageShownAt + dwell - System.currentTimeMillis()
+            main.postDelayed(pageRunnable, maxOf(200L, wait))
+        }
+    }
+
+    private fun advancePage() {
+        val max = Prefs.mirrorChars
+        if (pageStart + max >= pageText.length) return
+        pageStart += max
+        pageShownAt = 0L
+        renderPage()
     }
 
     private fun collect(node: AccessibilityNodeInfo?, out: ArrayList<String>, count: IntArray) {

@@ -143,6 +143,7 @@ class TalkService : Service(), RecognitionListener, TextToSpeech.OnInitListener 
 
         routeAudio()
         TalkState.setStatusText("準備中…")
+        GlassesLink.useMirrorLayout(false)
         GlassesLink.setStatusAndBody("準備中…", Prefs.mode.label)
         tts = TextToSpeech(this, this)
         return true

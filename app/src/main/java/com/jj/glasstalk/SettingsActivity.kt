@@ -16,6 +16,8 @@ class SettingsActivity : Activity() {
     private lateinit var spMic: Spinner
     private lateinit var etSize: EditText
     private lateinit var etChars: EditText
+    private lateinit var etMirrorSize: EditText
+    private lateinit var etMirrorChars: EditText
     private lateinit var etRate: EditText
     private lateinit var etPrompt: EditText
 
@@ -32,6 +34,8 @@ class SettingsActivity : Activity() {
         spMic = findViewById(R.id.sp_mic)
         etSize = findViewById(R.id.et_size)
         etChars = findViewById(R.id.et_chars)
+        etMirrorSize = findViewById(R.id.et_mirror_size)
+        etMirrorChars = findViewById(R.id.et_mirror_chars)
         etRate = findViewById(R.id.et_rate)
         etPrompt = findViewById(R.id.et_prompt)
 
@@ -42,6 +46,8 @@ class SettingsActivity : Activity() {
         etKey.setText(Prefs.apiKey)
         etSize.setText(Prefs.lensTextSize.toString())
         etChars.setText(Prefs.lensChars.toString())
+        etMirrorSize.setText(Prefs.mirrorTextSize.toString())
+        etMirrorChars.setText(Prefs.mirrorChars.toString())
         etRate.setText(Prefs.speechRate.toString())
         etPrompt.setText(Prefs.customPrompt)
 
@@ -60,16 +66,19 @@ class SettingsActivity : Activity() {
 
     private fun save() {
         val oldSize = Prefs.lensTextSize
+        val oldMirrorSize = Prefs.mirrorTextSize
         Prefs.apiKey = etKey.text.toString()
         Prefs.model = Prefs.MODELS[spModel.selectedItemPosition.coerceIn(0, Prefs.MODELS.size - 1)]
         Prefs.speechLang = Prefs.SPEECH_LANG_TAGS[spLang.selectedItemPosition.coerceIn(0, Prefs.SPEECH_LANG_TAGS.size - 1)]
         Prefs.micSource = micValues[spMic.selectedItemPosition.coerceIn(0, micValues.size - 1)]
         Prefs.lensTextSize = etSize.text.toString().trim().toIntOrNull() ?: 20
         Prefs.lensChars = etChars.text.toString().trim().toIntOrNull() ?: 40
+        Prefs.mirrorTextSize = etMirrorSize.text.toString().trim().toIntOrNull() ?: 15
+        Prefs.mirrorChars = etMirrorChars.text.toString().trim().toIntOrNull() ?: 90
         Prefs.speechRate = etRate.text.toString().trim().toFloatOrNull() ?: 1.0f
         Prefs.customPrompt = etPrompt.text.toString().trim().ifEmpty { Prefs.DEFAULT_PROMPT }
 
-        if (Prefs.lensTextSize != oldSize) GlassesLink.reopenView()
+        if (Prefs.lensTextSize != oldSize || Prefs.mirrorTextSize != oldMirrorSize) GlassesLink.reopenView()
 
         val note = if (TalkState.running) "已儲存。模型、麥克風、語速要停止對話再重新開始才會生效" else "已儲存"
         Toast.makeText(this, note, Toast.LENGTH_LONG).show()
