@@ -84,6 +84,11 @@ object Prefs {
         get() = sp.getBoolean("mirror_keep_screen_on", true)
         set(v) = sp.edit().putBoolean("mirror_keep_screen_on", v).apply()
 
+    /** 診斷紀錄是否多記畫面上每段文字的前幾個字（預設不記）。 */
+    var logSnippets: Boolean
+        get() = sp.getBoolean("log_snippets", false)
+        set(v) = sp.edit().putBoolean("log_snippets", v).apply()
+
     var speechRate: Float
         get() = sp.getFloat("speech_rate", 1.0f).coerceIn(0.5f, 2.0f)
         set(v) = sp.edit().putFloat("speech_rate", v.coerceIn(0.5f, 2.0f)).apply()

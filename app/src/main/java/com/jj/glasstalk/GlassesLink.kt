@@ -219,9 +219,11 @@ object GlassesLink {
         }
 
         override fun onWearingStatusNotify(wearing: Boolean) {
+            DiagLog.add("眼鏡", "配戴狀態：$wearing")
         }
 
         override fun onCurrentScenesNotify(scenesJson: String?) {
+            DiagLog.add("眼鏡", "眼鏡目前的功能：${(scenesJson ?: "").take(240)}")
         }
     }
 

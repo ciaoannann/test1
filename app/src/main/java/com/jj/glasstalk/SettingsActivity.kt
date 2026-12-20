@@ -20,6 +20,7 @@ class SettingsActivity : Activity() {
     private lateinit var etMirrorSize: EditText
     private lateinit var etMirrorChars: EditText
     private lateinit var cbMirrorScreen: CheckBox
+    private lateinit var cbLogSnippets: CheckBox
     private lateinit var etRate: EditText
     private lateinit var etPrompt: EditText
 
@@ -39,6 +40,7 @@ class SettingsActivity : Activity() {
         etMirrorSize = findViewById(R.id.et_mirror_size)
         etMirrorChars = findViewById(R.id.et_mirror_chars)
         cbMirrorScreen = findViewById(R.id.cb_mirror_screen)
+        cbLogSnippets = findViewById(R.id.cb_log_snippets)
         etRate = findViewById(R.id.et_rate)
         etPrompt = findViewById(R.id.et_prompt)
 
@@ -52,6 +54,7 @@ class SettingsActivity : Activity() {
         etMirrorSize.setText(Prefs.mirrorTextSize.toString())
         etMirrorChars.setText(Prefs.mirrorChars.toString())
         cbMirrorScreen.isChecked = Prefs.mirrorKeepScreenOn
+        cbLogSnippets.isChecked = Prefs.logSnippets
         etRate.setText(Prefs.speechRate.toString())
         etPrompt.setText(Prefs.customPrompt)
 
@@ -80,6 +83,7 @@ class SettingsActivity : Activity() {
         Prefs.mirrorTextSize = etMirrorSize.text.toString().trim().toIntOrNull() ?: 15
         Prefs.mirrorChars = etMirrorChars.text.toString().trim().toIntOrNull() ?: 90
         Prefs.mirrorKeepScreenOn = cbMirrorScreen.isChecked
+        Prefs.logSnippets = cbLogSnippets.isChecked
         Prefs.speechRate = etRate.text.toString().trim().toFloatOrNull() ?: 1.0f
         Prefs.customPrompt = etPrompt.text.toString().trim().ifEmpty { Prefs.DEFAULT_PROMPT }
 

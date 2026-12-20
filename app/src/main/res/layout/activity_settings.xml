@@ -115,6 +115,12 @@
             android:layout_marginTop="8dp"
             android:text="Claude 鏡像：對話進行中讓手機螢幕保持開啟（螢幕一關，鏡片就收不到字；三分鐘沒有新的字會自動放手）" />
 
+        <CheckBox
+            android:id="@+id/cb_log_snippets"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="診斷紀錄多記畫面上每段文字的前 6 個字（幫 Claude 認出哪一塊是對話；預設關閉，查完問題可以再關掉）" />
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

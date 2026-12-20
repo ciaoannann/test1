@@ -75,7 +75,8 @@ class MirrorService : AccessibilityService() {
         private const val MIN_PAGE_MS = 2500L
 
         /** 這麼短、又重複出現的字，當成畫面上的狀態標籤（聆聽中、思考中…），不當成對話。 */
-        private const val LABEL_MAX_CHARS = 10
+        private const val LABEL_MAX_CHARS = 16
+        private const val HISTORY_MAX = 600
 
         /** 這麼久沒有新的字，就不再硬撐著螢幕。 */
         private const val SCREEN_HOLD_IDLE_MS = 180_000L
@@ -275,11 +276,9 @@ class MirrorService : AccessibilityService() {
         }
 
         val texts = ArrayList<String>()
+        val tops = ArrayList<Int>()
         val shape = StringBuilder()
-        collect(root, texts, shape, intArrayOf(0))
-        val fresh = texts.filter { it !in previous }
-        if (fresh.isNotEmpty()) logSnapshot(shape)
-        previous = texts.toHashSet()
+        collect(root, texts, tops, shape, intArrayOf(0))
         MirrorState.lastCount = texts.size
         MirrorState.lastIssue = if (texts.isEmpty()) "畫面上沒有可讀的文字" else ""
         ensureGlasses()
@@ -287,25 +286,47 @@ class MirrorService : AccessibilityService() {
         if (!primed) {
             // 第一次看到畫面：上面全是舊內容，不顯示，只記下來當比對基準
             primed = true
+            previous = texts.toHashSet()
+            for (text in texts) remember(text)
             DiagLog.add("鏡像", "第一次看到 Claude 畫面，文字 ${texts.size} 段")
+            logSnapshot(shape)
             GlassesLink.useMirrorLayout(true)
             GlassesLink.setStatusAndBody(STATUS, "已就緒，請在 Claude App 說話")
             MirrorState.changed()
             return
         }
-        if (fresh.isEmpty()) {
+
+        // 這次才出現在畫面上的字，分三種：
+        //   從沒看過的        → 新的對話內容，取畫面上最下面的那一段
+        //   看過、而且很短的  → 會反覆出現的狀態字樣（聆聽中…），放狀態列
+        //   看過、而且很長的  → 捲動時又露出來的舊訊息，不理它
+        var newest: String? = null
+        var newestTop = Int.MIN_VALUE
+        var label: String? = null
+        var anyNew = false
+        for (i in texts.indices) {
+            val text = texts[i]
+            if (text in previous) continue
+            anyNew = true
+            if (text in history) {
+                if (text.length <= LABEL_MAX_CHARS) label = text
+            } else {
+                remember(text)
+                if (tops[i] >= newestTop) {
+                    newestTop = tops[i]
+                    newest = text
+                }
+            }
+        }
+        previous = texts.toHashSet()
+        if (!anyNew) {
             MirrorState.changed()
             return
         }
+        logSnapshot(shape)
         lastFreshAt = System.currentTimeMillis()
         holdScreen()
 
-        // 新出現的字分兩種：重複出現的短標籤放到狀態列，其餘才是對話內容
-        var newest: String? = null
-        var label: String? = null
-        for (candidate in fresh) {
-            if (isLabel(candidate)) label = candidate else newest = candidate
-        }
         if (label != null && label != labelText) {
             labelText = label
             if (newest == null && pageText.isNotEmpty()) renderPage()
@@ -315,18 +336,22 @@ class MirrorService : AccessibilityService() {
         showText(text)
     }
 
-    // ───────────── 狀態標籤 ─────────────
+    // ───────────── 看過的字 ─────────────
 
-    private val shortSeen = HashMap<String, Int>()
+    private val history = LinkedHashSet<String>()
     private var labelText = ""
 
-    /** 第二次看到同一段短字，就認定它是標籤。真正講的話很少一字不差地重複。 */
-    private fun isLabel(text: String): Boolean {
-        if (text.length > LABEL_MAX_CHARS) return false
-        if (shortSeen.size > 300) shortSeen.clear()
-        val seen = (shortSeen[text] ?: 0) + 1
-        shortSeen[text] = seen
-        return seen >= 2
+    private fun remember(text: String) {
+        history.add(text)
+        if (history.size > HISTORY_MAX) {
+            val it = history.iterator()
+            var drop = history.size - HISTORY_MAX + 50
+            while (drop > 0 && it.hasNext()) {
+                it.next()
+                it.remove()
+                drop--
+            }
+        }
     }
 
     // ───────────── 螢幕：螢幕一關，Claude App 就不再更新畫面，也就沒字可讀 ─────────────
@@ -460,6 +485,7 @@ class MirrorService : AccessibilityService() {
     private fun collect(
         node: AccessibilityNodeInfo?,
         out: ArrayList<String>,
+        tops: ArrayList<Int>,
         shape: StringBuilder,
         count: IntArray
     ) {
@@ -472,15 +498,18 @@ class MirrorService : AccessibilityService() {
             val text = node.text?.toString()?.trim()
             if (text != null && isContent(text)) {
                 out.add(text)
+                node.getBoundsInScreen(bounds)
+                tops.add(bounds.top)
                 if (out.size <= 40) {
-                    node.getBoundsInScreen(bounds)
                     shape.append(' ').append(cls.substringAfterLast('.')).append('@')
                         .append(bounds.top).append(':').append(text.length)
+                    // 使用者在設定裡同意之後，才多記每段的前幾個字
+                    if (Prefs.logSnippets) shape.append('「').append(text.take(6)).append('」')
                 }
             }
         }
         for (i in 0 until node.childCount) {
-            collect(node.getChild(i), out, shape, count)
+            collect(node.getChild(i), out, tops, shape, count)
         }
     }
 
