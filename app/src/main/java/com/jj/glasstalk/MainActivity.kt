@@ -138,12 +138,14 @@ class MainActivity : Activity() {
         val diag = GlassesLink.diagnostics()
         tvDiag.text = diag
         tvDiag.visibility = if (diag.isEmpty()) View.GONE else View.VISIBLE
-        tvMirror.text = when {
+        val mirrorLine = when {
             !MirrorService.isEnabled(this) -> "鏡像：未開啟"
+            !MirrorState.active -> "鏡像：權限已開，但服務沒有啟動。請到無障礙設定把它關掉再開一次"
             !MirrorState.sawClaude -> "鏡像：已開啟，等你打開 Claude App"
-            MirrorState.lastText.isEmpty() -> "鏡像：看到 Claude App 了（${MirrorState.lastCount} 段文字），還沒有新內容"
+            MirrorState.lastText.isEmpty() -> "鏡像：看到 Claude App 了，還沒有新內容"
             else -> "鏡像：${MirrorState.lastText}"
         }
+        tvMirror.text = if (MirrorService.isEnabled(this)) "$mirrorLine\n（${MirrorState.diagnostics()}）" else mirrorLine
         btnTalk.text = if (TalkState.running) "停止對話" else "開始對話"
         btnSkip.isEnabled = TalkState.running
         val text = TalkState.transcript.toString()

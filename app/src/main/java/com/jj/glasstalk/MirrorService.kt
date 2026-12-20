@@ -23,6 +23,23 @@ object MirrorState {
     /** 最近一次掃到幾段文字（診斷用）。 */
     var lastCount = 0
 
+    /** 收到幾次 Claude App 的畫面變化（診斷用）。 */
+    var events = 0
+
+    /** 最近一次畫面變化來自哪個 App（診斷用，只記名稱，不讀內容）。 */
+    var lastPackage = ""
+
+    /** 認到的 Claude App 套件名稱。 */
+    var claudePackage = ""
+
+    /** 最近一次掃描卡在哪一步（診斷用）。 */
+    var lastIssue = ""
+
+    fun diagnostics(): String =
+        "服務=${if (active) "開" else "關"} 事件=$events 文字=$lastCount" +
+            (if (lastPackage.isNotEmpty()) " 畫面=$lastPackage" else "") +
+            (if (lastIssue.isNotEmpty()) " 狀況=$lastIssue" else "")
+
     var listener: (() -> Unit)? = null
 
     fun changed() {
@@ -40,7 +57,8 @@ object MirrorState {
 class MirrorService : AccessibilityService() {
 
     companion object {
-        const val CLAUDE_PKG = "com.anthropic.claude"
+        /** Claude App 的套件名稱開頭。只處理這個開頭的 App，其他 App 的事件直接丟掉。 */
+        private const val CLAUDE_PKG_PREFIX = "com.anthropic"
         private const val SCAN_DELAY_MS = 250L
         private const val RECONNECT_INTERVAL_MS = 10_000L
         private const val MAX_NODES = 3000
@@ -67,9 +85,44 @@ class MirrorService : AccessibilityService() {
         scanPosted = false
         try {
             scan()
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
             // 畫面剛好在切換時節點可能失效，下一次事件再掃就好
+            issue("掃描出錯 ${t.javaClass.simpleName}")
         }
+    }
+
+    private fun issue(text: String) {
+        if (MirrorState.lastIssue == text) return
+        MirrorState.lastIssue = text
+        MirrorState.changed()
+    }
+
+    /** 認到 Claude App 之後，請系統之後只送它的事件過來。 */
+    private fun narrowTo(pkg: String) {
+        try {
+            val info = serviceInfo ?: return
+            info.packageNames = arrayOf(pkg)
+            serviceInfo = info
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** 找出 Claude App 的視窗。語音通話時它不一定是系統認定的「作用中視窗」，所以也逐一找。 */
+    private fun findClaudeRoot(): AccessibilityNodeInfo? {
+        val active = try {
+            rootInActiveWindow
+        } catch (_: Throwable) {
+            null
+        }
+        if (active?.packageName?.toString()?.startsWith(CLAUDE_PKG_PREFIX) == true) return active
+        try {
+            for (window in windows) {
+                val root = window.root ?: continue
+                if (root.packageName?.toString()?.startsWith(CLAUDE_PKG_PREFIX) == true) return root
+            }
+        } catch (_: Throwable) {
+        }
+        return null
     }
 
     override fun onServiceConnected() {
@@ -80,7 +133,22 @@ class MirrorService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null || event.packageName?.toString() != CLAUDE_PKG) return
+        val pkg = event?.packageName?.toString() ?: return
+        if (!pkg.startsWith(CLAUDE_PKG_PREFIX)) {
+            // 別的 App：只在還沒認到 Claude App 之前記下名稱供診斷，內容完全不讀
+            if (MirrorState.claudePackage.isEmpty() && pkg != packageName && pkg != MirrorState.lastPackage) {
+                MirrorState.lastPackage = pkg
+                MirrorState.changed()
+            }
+            return
+        }
+        MirrorState.events++
+        MirrorState.lastPackage = pkg
+        MirrorState.sawClaude = true
+        if (MirrorState.claudePackage != pkg) {
+            MirrorState.claudePackage = pkg
+            narrowTo(pkg)
+        }
         if (scanPosted) return
         scanPosted = true
         main.postDelayed(scanRunnable, SCAN_DELAY_MS)
@@ -109,15 +177,18 @@ class MirrorService : AccessibilityService() {
     private fun scan() {
         // API 對話模式在跑的時候鏡片歸它用
         if (TalkState.running) return
-        val root = rootInActiveWindow ?: return
-        if (root.packageName?.toString() != CLAUDE_PKG) return
+        val root = findClaudeRoot()
+        if (root == null) {
+            issue("找不到 Claude 視窗")
+            return
+        }
 
         val texts = ArrayList<String>()
         collect(root, texts, intArrayOf(0))
         val fresh = texts.filter { it !in previous }
         previous = texts.toHashSet()
         MirrorState.lastCount = texts.size
-        if (!MirrorState.sawClaude) MirrorState.sawClaude = true
+        MirrorState.lastIssue = if (texts.isEmpty()) "畫面上沒有可讀的文字" else ""
         ensureGlasses()
 
         if (!primed) {

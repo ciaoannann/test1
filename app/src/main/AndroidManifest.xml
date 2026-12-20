@@ -13,7 +13,6 @@
         <!-- Rokid 官方 App：海外版 Hi Rokid 與中國版 Rokid AI -->
         <package android:name="com.rokid.sprite.global.aiapp" />
         <package android:name="com.rokid.sprite.aiapp" />
-        <package android:name="com.anthropic.claude" />
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>

@@ -1,10 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 只讀 Claude App 的畫面文字，其他 App 一律不碰。 -->
+<!-- 只讀 Claude App 的畫面文字。認出 Claude App 之後，服務會把接收範圍縮到只剩它。 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowContentChanged|typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:accessibilityFlags="flagDefault|flagIncludeNotImportantViews"
+    android:accessibilityFlags="flagDefault|flagIncludeNotImportantViews|flagRetrieveInteractiveWindows"
     android:canRetrieveWindowContent="true"
     android:description="@string/mirror_desc"
-    android:notificationTimeout="200"
-    android:packageNames="com.anthropic.claude" />
+    android:notificationTimeout="200" />
