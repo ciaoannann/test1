@@ -610,6 +610,13 @@ object GlassesLink {
 
     private var lastResetAt = 0L
 
+    /** 不管眼鏡那邊記得什麼，把目前的字重新送一次（手機螢幕重開之後用）。 */
+    fun resend() {
+        sentStatus = null
+        sentBody = null
+        pushIfChanged()
+    }
+
     private fun pushIfChanged() {
         val svc = service ?: return
         if (!linkReady) return

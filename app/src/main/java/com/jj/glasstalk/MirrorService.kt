@@ -13,6 +13,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
@@ -91,6 +92,12 @@ class MirrorService : AccessibilityService() {
         private const val SNAPSHOT_INTERVAL_MS = 15_000L
         private const val HEARTBEAT_INTERVAL_MS = 30_000L
         private const val WATCH_INTERVAL_MS = 2_000L
+
+        /** 就算系統沒通知畫面有變，也每隔這麼久自己去看一次。 */
+        private const val POLL_INTERVAL_MS = 1_200L
+
+        /** Claude App 這麼久沒動靜，就不再主動去看，省電。 */
+        private const val POLL_ACTIVE_WINDOW_MS = 600_000L
         private const val POCKET_EXIT_HOLD_MS = 2_000L
 
         /** 口袋模式這麼久沒有新的字就自動解除，讓螢幕可以正常關掉。 */
@@ -141,6 +148,49 @@ class MirrorService : AccessibilityService() {
     }
 
     /** 找出 Claude App 的視窗。語音通話時它不一定是系統認定的「作用中視窗」，所以也逐一找。 */
+    private var quietScan = false
+    private var lastClaudeEventAt = 0L
+    private var screenOn = true
+
+    /**
+     * 使用者發現：螢幕關掉再開之後字會卡住，要切到別的畫面再回來才恢復。
+     * 看起來是螢幕重開後系統沒有再通知畫面變化。所以不只等通知，也定時自己去讀。
+     */
+    private val pollRunnable = object : Runnable {
+        override fun run() {
+            val recent = System.currentTimeMillis() - lastClaudeEventAt < POLL_ACTIVE_WINDOW_MS
+            if (screenOn && recent && !scanPosted) {
+                quietScan = true
+                try {
+                    scan()
+                } catch (_: Throwable) {
+                } finally {
+                    quietScan = false
+                }
+            }
+            main.postDelayed(this, POLL_INTERVAL_MS)
+        }
+    }
+
+    /** 螢幕重開或解鎖後：丟掉系統暫存的舊畫面資料，把鏡片上的字重送，再馬上讀一次。 */
+    private fun onScreenBack() {
+        screenOn = true
+        if (Build.VERSION.SDK_INT >= 33) {
+            try {
+                clearCache()
+            } catch (_: Throwable) {
+            }
+        }
+        lastClaudeEventAt = System.currentTimeMillis()
+        GlassesLink.resend()
+        main.postDelayed({
+            try {
+                scan()
+            } catch (_: Throwable) {
+            }
+        }, 600L)
+    }
+
     private fun findClaudeRoot(): AccessibilityNodeInfo? {
         val active = try {
             rootInActiveWindow
@@ -165,7 +215,7 @@ class MirrorService : AccessibilityService() {
             } catch (_: Throwable) {
             }
         }
-        logWindowsOnce(active)
+        if (!quietScan) logWindowsOnce(active)
         return null
     }
 
@@ -219,6 +269,12 @@ class MirrorService : AccessibilityService() {
             registerReceiver(screenReceiver, filter)
         } catch (_: Throwable) {
         }
+        try {
+            screenOn = (getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
+        } catch (_: Throwable) {
+        }
+        main.removeCallbacks(pollRunnable)
+        main.postDelayed(pollRunnable, POLL_INTERVAL_MS)
         MirrorState.changed()
         ensureGlasses()
     }
@@ -234,6 +290,7 @@ class MirrorService : AccessibilityService() {
             return
         }
         MirrorState.events++
+        lastClaudeEventAt = System.currentTimeMillis()
         MirrorState.lastPackage = pkg
         MirrorState.sawClaude = true
         if (MirrorState.claudePackage != pkg) {
@@ -262,6 +319,7 @@ class MirrorService : AccessibilityService() {
         exitPocket("服務停止")
         hideBubble()
         main.removeCallbacks(watchRunnable)
+        main.removeCallbacks(pollRunnable)
         try {
             unregisterReceiver(screenReceiver)
         } catch (_: Throwable) {
@@ -287,6 +345,7 @@ class MirrorService : AccessibilityService() {
         if (TalkState.running) return
         val root = findClaudeRoot()
         if (root == null) {
+            if (quietScan) return
             issue("找不到 Claude 視窗")
             releaseScreen("Claude App 不在畫面上")
             if (!claudeOnScreen()) {
@@ -387,12 +446,19 @@ class MirrorService : AccessibilityService() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 Intent.ACTION_SCREEN_OFF -> {
+                    screenOn = false
                     DiagLog.add("手機", "螢幕關閉（關閉期間讀不到 Claude 的字）")
                     exitPocket("螢幕被關掉")
                     hideBubble()
                 }
-                Intent.ACTION_SCREEN_ON -> DiagLog.add("手機", "螢幕開啟")
-                Intent.ACTION_USER_PRESENT -> DiagLog.add("手機", "已解鎖")
+                Intent.ACTION_SCREEN_ON -> {
+                    DiagLog.add("手機", "螢幕開啟")
+                    onScreenBack()
+                }
+                Intent.ACTION_USER_PRESENT -> {
+                    DiagLog.add("手機", "已解鎖")
+                    onScreenBack()
+                }
             }
         }
     }
