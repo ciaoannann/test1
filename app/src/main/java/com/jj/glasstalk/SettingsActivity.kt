@@ -1,0 +1,78 @@
+package com.jj.glasstalk
+
+import android.app.Activity
+import android.os.Bundle
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.EditText
+import android.widget.Spinner
+import android.widget.Toast
+
+class SettingsActivity : Activity() {
+
+    private lateinit var etKey: EditText
+    private lateinit var spModel: Spinner
+    private lateinit var spLang: Spinner
+    private lateinit var spMic: Spinner
+    private lateinit var etSize: EditText
+    private lateinit var etChars: EditText
+    private lateinit var etRate: EditText
+    private lateinit var etPrompt: EditText
+
+    private val micValues = arrayOf(Prefs.MIC_BLUETOOTH, Prefs.MIC_PHONE)
+    private val micLabels = arrayOf("眼鏡的麥克風和喇叭（藍牙）", "手機的麥克風")
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_settings)
+
+        etKey = findViewById(R.id.et_key)
+        spModel = findViewById(R.id.sp_model)
+        spLang = findViewById(R.id.sp_lang)
+        spMic = findViewById(R.id.sp_mic)
+        etSize = findViewById(R.id.et_size)
+        etChars = findViewById(R.id.et_chars)
+        etRate = findViewById(R.id.et_rate)
+        etPrompt = findViewById(R.id.et_prompt)
+
+        bindSpinner(spModel, Prefs.MODELS, Prefs.MODELS.indexOf(Prefs.model))
+        bindSpinner(spLang, Prefs.SPEECH_LANG_LABELS, Prefs.SPEECH_LANG_TAGS.indexOf(Prefs.speechLang))
+        bindSpinner(spMic, micLabels, micValues.indexOf(Prefs.micSource))
+
+        etKey.setText(Prefs.apiKey)
+        etSize.setText(Prefs.lensTextSize.toString())
+        etChars.setText(Prefs.lensChars.toString())
+        etRate.setText(Prefs.speechRate.toString())
+        etPrompt.setText(Prefs.customPrompt)
+
+        findViewById<Button>(R.id.btn_reset_prompt).setOnClickListener {
+            etPrompt.setText(Prefs.DEFAULT_PROMPT)
+        }
+        findViewById<Button>(R.id.btn_save).setOnClickListener { save() }
+    }
+
+    private fun bindSpinner(spinner: Spinner, labels: Array<String>, selected: Int) {
+        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels)
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        spinner.adapter = adapter
+        spinner.setSelection(if (selected >= 0) selected else 0)
+    }
+
+    private fun save() {
+        val oldSize = Prefs.lensTextSize
+        Prefs.apiKey = etKey.text.toString()
+        Prefs.model = Prefs.MODELS[spModel.selectedItemPosition.coerceIn(0, Prefs.MODELS.size - 1)]
+        Prefs.speechLang = Prefs.SPEECH_LANG_TAGS[spLang.selectedItemPosition.coerceIn(0, Prefs.SPEECH_LANG_TAGS.size - 1)]
+        Prefs.micSource = micValues[spMic.selectedItemPosition.coerceIn(0, micValues.size - 1)]
+        Prefs.lensTextSize = etSize.text.toString().trim().toIntOrNull() ?: 20
+        Prefs.lensChars = etChars.text.toString().trim().toIntOrNull() ?: 40
+        Prefs.speechRate = etRate.text.toString().trim().toFloatOrNull() ?: 1.0f
+        Prefs.customPrompt = etPrompt.text.toString().trim().ifEmpty { Prefs.DEFAULT_PROMPT }
+
+        if (Prefs.lensTextSize != oldSize) GlassesLink.reopenView()
+
+        val note = if (TalkState.running) "已儲存。模型、麥克風、語速要停止對話再重新開始才會生效" else "已儲存"
+        Toast.makeText(this, note, Toast.LENGTH_LONG).show()
+        finish()
+    }
+}

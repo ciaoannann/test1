@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 左鏡片 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#5CFF9D"
+        android:strokeWidth="4"
+        android:pathData="M30,46h18a4,4 0,0 1,4 4v10a8,8 0,0 1,-8 8h-10a8,8 0,0 1,-8 -8v-10a4,4 0,0 1,4 -4z" />
+    <!-- 右鏡片 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#5CFF9D"
+        android:strokeWidth="4"
+        android:pathData="M60,46h18a4,4 0,0 1,4 4v10a8,8 0,0 1,-8 8h-10a8,8 0,0 1,-8 -8v-10a4,4 0,0 1,4 -4z" />
+    <!-- 鼻樑 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#5CFF9D"
+        android:strokeWidth="4"
+        android:pathData="M52,52h4" />
+    <!-- 字幕線 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#5CFF9D"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:pathData="M64,54h12M64,60h8" />
+</vector>

@@ -1,0 +1,97 @@
+package com.jj.glasstalk
+
+import android.content.Context
+import android.content.SharedPreferences
+
+/** 對話模式：一般對話，或「我講中文 → 翻成外語 → 用外語回答」的練習模式。 */
+enum class Mode(val key: String, val label: String, val langName: String?) {
+    NORMAL("normal", "一般對話", null),
+    KOREAN("ko", "韓文練習（我講中文，你用韓文回）", "韓文"),
+    JAPANESE("ja", "日文練習（我講中文，你用日文回）", "日文"),
+    ENGLISH("en", "英文練習（我講中文，你用英文回）", "英文");
+
+    companion object {
+        fun fromKey(key: String?): Mode = entries.firstOrNull { it.key == key } ?: NORMAL
+    }
+}
+
+/** 所有設定都存在 App 私有空間（SharedPreferences），不會備份、不會外傳。 */
+object Prefs {
+
+    const val DEFAULT_MODEL = "claude-sonnet-5-5"
+    val MODELS = arrayOf("claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5")
+
+    val SPEECH_LANG_TAGS = arrayOf("zh-TW", "ko-KR", "ja-JP", "en-US")
+    val SPEECH_LANG_LABELS = arrayOf("中文（台灣）", "한국어", "日本語", "English")
+
+    const val MIC_BLUETOOTH = "bt"
+    const val MIC_PHONE = "phone"
+
+    const val DEFAULT_PROMPT =
+        "你是透過智慧眼鏡和使用者語音對話的助理。你的回答會被朗讀出來，" +
+            "同時以很小的字幕顯示在鏡片上，所以請用口語、簡短的句子，通常一到三句就好。" +
+            "不要使用 Markdown、條列符號、表情符號或網址。" +
+            "除非使用者要求別的語言，否則一律用繁體中文（台灣用語）回答。"
+
+    private lateinit var sp: SharedPreferences
+
+    fun init(context: Context) {
+        sp = context.applicationContext.getSharedPreferences("glasstalk", Context.MODE_PRIVATE)
+    }
+
+    var apiKey: String
+        get() = sp.getString("api_key", "") ?: ""
+        set(v) = sp.edit().putString("api_key", v.trim()).apply()
+
+    var model: String
+        get() = sp.getString("model", DEFAULT_MODEL) ?: DEFAULT_MODEL
+        set(v) = sp.edit().putString("model", v).apply()
+
+    var speechLang: String
+        get() = sp.getString("speech_lang", "zh-TW") ?: "zh-TW"
+        set(v) = sp.edit().putString("speech_lang", v).apply()
+
+    var micSource: String
+        get() = sp.getString("mic", MIC_BLUETOOTH) ?: MIC_BLUETOOTH
+        set(v) = sp.edit().putString("mic", v).apply()
+
+    var mode: Mode
+        get() = Mode.fromKey(sp.getString("mode", Mode.NORMAL.key))
+        set(v) = sp.edit().putString("mode", v.key).apply()
+
+    /** 鏡片字體大小（sp）。 */
+    var lensTextSize: Int
+        get() = sp.getInt("lens_text_size", 20).coerceIn(12, 40)
+        set(v) = sp.edit().putInt("lens_text_size", v.coerceIn(12, 40)).apply()
+
+    /** 鏡片一次最多顯示幾個字，超過就切成下一段。 */
+    var lensChars: Int
+        get() = sp.getInt("lens_chars", 40).coerceIn(10, 200)
+        set(v) = sp.edit().putInt("lens_chars", v.coerceIn(10, 200)).apply()
+
+    var speechRate: Float
+        get() = sp.getFloat("speech_rate", 1.0f).coerceIn(0.5f, 2.0f)
+        set(v) = sp.edit().putFloat("speech_rate", v.coerceIn(0.5f, 2.0f)).apply()
+
+    var customPrompt: String
+        get() = sp.getString("prompt", DEFAULT_PROMPT) ?: DEFAULT_PROMPT
+        set(v) = sp.edit().putString("prompt", v).apply()
+
+    var token: String
+        get() = sp.getString("rokid_token", "") ?: ""
+        set(v) = sp.edit().putString("rokid_token", v).apply()
+
+    /** 依目前模式組出給 Claude 的系統提示。 */
+    fun systemPrompt(): String {
+        val m = mode
+        val lang = m.langName ?: return customPrompt.ifBlank { DEFAULT_PROMPT }
+        return "你是透過智慧眼鏡陪使用者練習${lang}會話的夥伴。使用者會用中文說話。" +
+            "每一輪請固定輸出三行，每行都是完整的一句：\n" +
+            "第一行：把使用者剛剛那句話翻成自然、口語的${lang}，讓他知道這句話用${lang}怎麼說。\n" +
+            "第二行：扮演對話的另一方（例如店員、櫃檯人員、朋友，依情境判斷），" +
+            "用${lang}自然地回應他，一到兩句，難度適合初學者。\n" +
+            "第三行：用繁體中文寫出第二行的意思。\n" +
+            "不要加「第一行」之類的標籤，不要使用 Markdown、括號註解、羅馬拼音、表情符號。" +
+            "如果使用者明確用中文問你文法或單字問題，就改用繁體中文簡短回答。"
+    }
+}
