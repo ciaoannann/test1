@@ -6,16 +6,21 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.TextView
 
 /** 鏡像模式給手機畫面看的狀態。只在主執行緒讀寫。 */
 object MirrorState {
@@ -71,6 +76,9 @@ class MirrorService : AccessibilityService() {
         private const val RECONNECT_INTERVAL_MS = 10_000L
         private const val MAX_NODES = 3000
         private const val STATUS = "Claude 鏡像"
+        private const val POCKET_HINT = "口袋模式\n長按兩秒解除"
+        private const val POCKET_DIM = 0xFF303030.toInt()
+        private const val POCKET_LIT = 0xFF8A8A8A.toInt()
         private const val MS_PER_CHAR = 220L
         private const val MIN_PAGE_MS = 2500L
 
@@ -81,6 +89,12 @@ class MirrorService : AccessibilityService() {
         /** 這麼久沒有新的字，就不再硬撐著螢幕。 */
         private const val SCREEN_HOLD_IDLE_MS = 180_000L
         private const val SNAPSHOT_INTERVAL_MS = 15_000L
+        private const val HEARTBEAT_INTERVAL_MS = 30_000L
+        private const val WATCH_INTERVAL_MS = 2_000L
+        private const val POCKET_EXIT_HOLD_MS = 2_000L
+
+        /** 口袋模式這麼久沒有新的字就自動解除，讓螢幕可以正常關掉。 */
+        private const val POCKET_IDLE_MS = 600_000L
 
         /** 使用者有沒有在系統設定裡把這個服務打開。 */
         fun isEnabled(context: Context): Boolean {
@@ -245,6 +259,9 @@ class MirrorService : AccessibilityService() {
         main.removeCallbacks(pageRunnable)
         DiagLog.add("鏡像", "無障礙服務已停止")
         releaseScreen("服務停止")
+        exitPocket("服務停止")
+        hideBubble()
+        main.removeCallbacks(watchRunnable)
         try {
             unregisterReceiver(screenReceiver)
         } catch (_: Throwable) {
@@ -272,6 +289,10 @@ class MirrorService : AccessibilityService() {
         if (root == null) {
             issue("找不到 Claude 視窗")
             releaseScreen("Claude App 不在畫面上")
+            if (!claudeOnScreen()) {
+                hideBubble()
+                exitPocket("Claude App 不在畫面上")
+            }
             return
         }
 
@@ -282,6 +303,8 @@ class MirrorService : AccessibilityService() {
         MirrorState.lastCount = texts.size
         MirrorState.lastIssue = if (texts.isEmpty()) "畫面上沒有可讀的文字" else ""
         ensureGlasses()
+        showBubble()
+        heartbeat(texts.size)
 
         if (!primed) {
             // 第一次看到畫面：上面全是舊內容，不顯示，只記下來當比對基準
@@ -325,6 +348,7 @@ class MirrorService : AccessibilityService() {
         }
         logSnapshot(shape)
         lastFreshAt = System.currentTimeMillis()
+        newSinceHeartbeat++
         holdScreen()
 
         if (label != null && label != labelText) {
@@ -362,7 +386,11 @@ class MirrorService : AccessibilityService() {
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
-                Intent.ACTION_SCREEN_OFF -> DiagLog.add("手機", "螢幕關閉（關閉期間讀不到 Claude 的字）")
+                Intent.ACTION_SCREEN_OFF -> {
+                    DiagLog.add("手機", "螢幕關閉（關閉期間讀不到 Claude 的字）")
+                    exitPocket("螢幕被關掉")
+                    hideBubble()
+                }
                 Intent.ACTION_SCREEN_ON -> DiagLog.add("手機", "螢幕開啟")
                 Intent.ACTION_USER_PRESENT -> DiagLog.add("手機", "已解鎖")
             }
@@ -414,6 +442,173 @@ class MirrorService : AccessibilityService() {
         } catch (_: Throwable) {
         }
         DiagLog.add("手機", "不再讓螢幕保持開啟：$reason")
+    }
+
+    // ───────────── 口袋模式：螢幕其實開著，但全黑、最暗、擋掉觸控 ─────────────
+
+    private var bubble: TextView? = null
+    private var pocketView: TextView? = null
+    private var lastHeartbeatAt = 0L
+    private var newSinceHeartbeat = 0
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
+
+    private fun windowManager(): WindowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+
+    /** Claude App 現在是不是真的在畫面上（不用備用讀法，避免把背景中的它算進來）。 */
+    private fun claudeOnScreen(): Boolean {
+        try {
+            if (rootInActiveWindow?.packageName?.toString()?.startsWith(CLAUDE_PKG_PREFIX) == true) return true
+        } catch (_: Throwable) {
+        }
+        try {
+            for (window in windows) {
+                if (window.root?.packageName?.toString()?.startsWith(CLAUDE_PKG_PREFIX) == true) return true
+            }
+        } catch (_: Throwable) {
+        }
+        return false
+    }
+
+    /** 每隔幾秒看一下：離開 Claude App 或太久沒有新的字，就把按鈕和黑幕收掉。 */
+    private val watchRunnable = object : Runnable {
+        override fun run() {
+            if (bubble == null && pocketView == null) return
+            if (!claudeOnScreen()) {
+                hideBubble()
+                exitPocket("Claude App 不在畫面上")
+                return
+            }
+            if (pocketView != null && System.currentTimeMillis() - lastFreshAt >= POCKET_IDLE_MS) {
+                exitPocket("十分鐘沒有新的字")
+            }
+            main.postDelayed(this, WATCH_INTERVAL_MS)
+        }
+    }
+
+    private fun startWatching() {
+        main.removeCallbacks(watchRunnable)
+        main.postDelayed(watchRunnable, WATCH_INTERVAL_MS)
+    }
+
+    /** Claude App 在畫面上時，右側邊緣放一顆小按鈕，按下去進口袋模式。 */
+    private fun showBubble() {
+        if (bubble != null || pocketView != null || !Prefs.pocketButton) return
+        try {
+            val view = TextView(this)
+            view.text = "口袋"
+            view.textSize = 12f
+            view.setTextColor(Color.WHITE)
+            view.gravity = Gravity.CENTER
+            val shape = GradientDrawable()
+            shape.shape = GradientDrawable.OVAL
+            shape.setColor(0x99000000.toInt())
+            shape.setStroke(dp(1), 0x66FFFFFF)
+            view.background = shape
+            view.setOnClickListener { enterPocket() }
+            val params = WindowManager.LayoutParams(
+                dp(48),
+                dp(48),
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            )
+            params.gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            params.x = dp(6)
+            windowManager().addView(view, params)
+            bubble = view
+            startWatching()
+        } catch (t: Throwable) {
+            DiagLog.error("口袋", "放不上口袋按鈕", t)
+        }
+    }
+
+    private fun hideBubble() {
+        val view = bubble ?: return
+        bubble = null
+        try {
+            windowManager().removeView(view)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private val pocketExitRunnable = Runnable { exitPocket("長按解除") }
+
+    private fun enterPocket() {
+        if (pocketView != null) return
+        hideBubble()
+        try {
+            val view = TextView(this)
+            view.setBackgroundColor(Color.BLACK)
+            view.text = POCKET_HINT
+            view.textSize = 14f
+            view.setTextColor(POCKET_DIM)
+            view.gravity = Gravity.CENTER
+            view.setOnTouchListener { _, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        view.text = "繼續按住…"
+                        view.setTextColor(POCKET_LIT)
+                        main.postDelayed(pocketExitRunnable, POCKET_EXIT_HOLD_MS)
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        main.removeCallbacks(pocketExitRunnable)
+                        view.text = POCKET_HINT
+                        view.setTextColor(POCKET_DIM)
+                    }
+                }
+                // 所有觸控到這裡為止，不會傳到底下的 Claude App
+                true
+            }
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                    WindowManager.LayoutParams.FLAG_FULLSCREEN,
+                PixelFormat.OPAQUE
+            )
+            // 亮度壓到最低。螢幕是 OLED，全黑幾乎不耗電
+            params.screenBrightness = 0.01f
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                params.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+            windowManager().addView(view, params)
+            pocketView = view
+            lastFreshAt = System.currentTimeMillis()
+            DiagLog.add("口袋", "進入口袋模式")
+            startWatching()
+        } catch (t: Throwable) {
+            DiagLog.error("口袋", "無法進入口袋模式", t)
+        }
+    }
+
+    private fun exitPocket(reason: String) {
+        val view = pocketView ?: return
+        pocketView = null
+        main.removeCallbacks(pocketExitRunnable)
+        try {
+            windowManager().removeView(view)
+        } catch (_: Throwable) {
+        }
+        DiagLog.add("口袋", "離開口袋模式：$reason")
+    }
+
+    /** 每半分鐘記一筆「還在正常掃描」，之後看紀錄才分得出是沒在掃，還是掃了沒有新的字。 */
+    private fun heartbeat(count: Int) {
+        val now = System.currentTimeMillis()
+        if (now - lastHeartbeatAt < HEARTBEAT_INTERVAL_MS) return
+        lastHeartbeatAt = now
+        DiagLog.add(
+            "鏡像",
+            "掃描正常 文字=$count 這段新增=$newSinceHeartbeat 眼鏡=${GlassesLink.linkReady} 畫面=${GlassesLink.viewReady}" +
+                (if (pocketView != null) " 口袋模式" else "")
+        )
+        newSinceHeartbeat = 0
     }
 
     // ───────────── 畫面結構快照（只記型別、位置、字數，不記內容） ─────────────

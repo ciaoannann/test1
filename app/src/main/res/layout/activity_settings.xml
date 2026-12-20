@@ -116,6 +116,12 @@
             android:text="Claude 鏡像：對話進行中讓手機螢幕保持開啟（螢幕一關，鏡片就收不到字；三分鐘沒有新的字會自動放手）" />
 
         <CheckBox
+            android:id="@+id/cb_pocket"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Claude 鏡像：在 Claude App 畫面右側顯示「口袋」按鈕（按下去螢幕全黑並擋掉觸控，長按兩秒解除）" />
+
+        <CheckBox
             android:id="@+id/cb_log_snippets"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

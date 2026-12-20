@@ -89,6 +89,11 @@ object Prefs {
         get() = sp.getBoolean("log_snippets", false)
         set(v) = sp.edit().putBoolean("log_snippets", v).apply()
 
+    /** Claude App 畫面上是否顯示「口袋」按鈕。 */
+    var pocketButton: Boolean
+        get() = sp.getBoolean("pocket_button", true)
+        set(v) = sp.edit().putBoolean("pocket_button", v).apply()
+
     var speechRate: Float
         get() = sp.getFloat("speech_rate", 1.0f).coerceIn(0.5f, 2.0f)
         set(v) = sp.edit().putFloat("speech_rate", v.coerceIn(0.5f, 2.0f)).apply()
