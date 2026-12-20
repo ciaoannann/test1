@@ -87,6 +87,12 @@ class MirrorService : AccessibilityService() {
         private const val LABEL_MAX_CHARS = 16
         private const val HISTORY_MAX = 600
 
+        /** 超過這個長度的一段字不當字幕（語音對話每段都很短）。 */
+        private const val BLOCK_MAX_CHARS = 1200
+
+        /** 隔這麼久才來的字，算新的一批。 */
+        private const val NEW_BATCH_GAP_MS = 5_000L
+
         /** 這麼久沒有新的字，就不再硬撐著螢幕。 */
         private const val SCREEN_HOLD_IDLE_MS = 180_000L
         private const val SNAPSHOT_INTERVAL_MS = 15_000L
@@ -379,11 +385,16 @@ class MirrorService : AccessibilityService() {
         }
 
         // 這次才出現在畫面上的字，分三種：
-        //   從沒看過的        → 新的對話內容，取畫面上最下面的那一段
+        //   從沒看過的        → 新的對話內容。一次可能來好幾段（Claude 的回答每一段是分開的），全部都要
         //   看過、而且很短的  → 會反覆出現的狀態字樣（聆聽中…），放狀態列
         //   看過、而且很長的  → 捲動時又露出來的舊訊息，不理它
-        var newest: String? = null
-        var newestTop = Int.MIN_VALUE
+        var seenContentTop = Int.MIN_VALUE
+        for (i in texts.indices) {
+            if (texts[i] in previous && texts[i].length > LABEL_MAX_CHARS && tops[i] > seenContentTop) {
+                seenContentTop = tops[i]
+            }
+        }
+        val added = ArrayList<Pair<String, Int>>()
         var label: String? = null
         var anyNew = false
         for (i in texts.indices) {
@@ -392,13 +403,14 @@ class MirrorService : AccessibilityService() {
             anyNew = true
             if (text in history) {
                 if (text.length <= LABEL_MAX_CHARS) label = text
-            } else {
-                remember(text)
-                if (tops[i] >= newestTop) {
-                    newestTop = tops[i]
-                    newest = text
-                }
+                continue
             }
+            remember(text)
+            // 新的對話一定出現在已經看過的對話下面。出現在上面的，是往回捲才露出來的舊訊息
+            if (tops[i] < seenContentTop) continue
+            // 語音對話每段都很短。這麼長的多半是以前的長篇文字，不拿來當字幕
+            if (text.length > BLOCK_MAX_CHARS) continue
+            added.add(Pair(text, tops[i]))
         }
         previous = texts.toHashSet()
         if (!anyNew) {
@@ -412,11 +424,11 @@ class MirrorService : AccessibilityService() {
 
         if (label != null && label != labelText) {
             labelText = label
-            if (newest == null && pageText.isNotEmpty()) renderPage()
+            if (added.isEmpty() && pageText.isNotEmpty()) renderPage()
         }
-        val text = TextChunker.clean(newest ?: return)
-        if (text.isEmpty()) return
-        showText(text)
+        if (added.isEmpty()) return
+        added.sortBy { it.second }
+        appendBlocks(added)
     }
 
     // ───────────── 看過的字 ─────────────
@@ -686,7 +698,7 @@ class MirrorService : AccessibilityService() {
         val now = System.currentTimeMillis()
         if (now - lastSnapshotAt < SNAPSHOT_INTERVAL_MS) return
         lastSnapshotAt = now
-        DiagLog.add("鏡像", "畫面結構（型別@上緣:字數）$shape")
+        DiagLog.add("鏡像", "畫面結構（型別@上緣,左緣:字數）$shape")
     }
 
     // ───────────── 分頁：長的回答一頁一頁照閱讀速度往下翻，不直接跳到最後 ─────────────
@@ -697,19 +709,61 @@ class MirrorService : AccessibilityService() {
 
     private val pageRunnable = Runnable { advancePage() }
 
-    /** 同一則訊息還在變長就留在原頁繼續補字；換了一則就從頭開始。 */
-    private fun showText(text: String) {
-        val growing = pageText.isNotEmpty() && text.startsWith(pageText.take(minOf(pageText.length, 12)))
-        if (!growing) {
+    private val blocks = ArrayList<String>()
+    private var lastAppendAt = 0L
+
+    /** 兩段字開頭一樣，就當成同一段還在變長（或語音辨識還在修正）。 */
+    private fun sameBlock(old: String, fresh: String): Boolean {
+        val n = minOf(6, old.length, fresh.length)
+        return n >= 2 && fresh.regionMatches(0, old, 0, n)
+    }
+
+    /**
+     * 把新出現的幾段字接到鏡片要顯示的內容後面，照順序一頁一頁顯示。
+     * 上一批已經整個顯示完、也停留夠久，才換成新的一批從頭開始。
+     */
+    private fun appendBlocks(added: List<Pair<String, Int>>) {
+        val now = System.currentTimeMillis()
+        val max = Prefs.mirrorChars
+        if (blocks.isNotEmpty()) {
+            val onLastPage = pageStart + max >= pageText.length
+            val remaining = (pageText.length - pageStart).coerceAtLeast(0)
+            val dwell = maxOf(MIN_PAGE_MS, remaining * MS_PER_CHAR)
+            val shownLongEnough = pageShownAt != 0L && now - pageShownAt >= dwell
+            val isGrowth = added.any { (text, _) -> blocks.any { sameBlock(it, text) } }
+            if (!isGrowth && onLastPage && (shownLongEnough || now - lastAppendAt > NEW_BATCH_GAP_MS)) {
+                blocks.clear()
+                pageStart = 0
+                pageShownAt = 0L
+            }
+        }
+        for ((raw, _) in added) {
+            val text = TextChunker.clean(raw).trim()
+            if (text.isEmpty()) continue
+            var index = -1
+            for (i in blocks.indices.reversed()) {
+                if (sameBlock(blocks[i], text)) {
+                    index = i
+                    break
+                }
+            }
+            if (index >= 0) {
+                blocks[index] = text
+            } else {
+                blocks.add(text)
+                DiagLog.add(
+                    "鏡像",
+                    "新訊息 長度=${text.length} 累計段數=${blocks.size} 眼鏡=${GlassesLink.linkReady} 畫面=${GlassesLink.viewReady}"
+                )
+            }
+        }
+        if (blocks.isEmpty()) return
+        lastAppendAt = now
+        pageText = blocks.joinToString("\n")
+        if (pageStart >= pageText.length) {
             pageStart = 0
             pageShownAt = 0L
-            DiagLog.add(
-                "鏡像",
-                "新訊息 長度=${text.length} 眼鏡=${GlassesLink.linkReady} 畫面=${GlassesLink.viewReady}"
-            )
         }
-        pageText = text
-        if (pageStart >= text.length) pageStart = 0
         renderPage()
     }
 
@@ -763,7 +817,7 @@ class MirrorService : AccessibilityService() {
                 tops.add(bounds.top)
                 if (out.size <= 40) {
                     shape.append(' ').append(cls.substringAfterLast('.')).append('@')
-                        .append(bounds.top).append(':').append(text.length)
+                        .append(bounds.top).append(',').append(bounds.left).append(':').append(text.length)
                     // 使用者在設定裡同意之後，才多記每段的前幾個字
                     if (Prefs.logSnippets) shape.append('「').append(text.take(6)).append('」')
                 }
