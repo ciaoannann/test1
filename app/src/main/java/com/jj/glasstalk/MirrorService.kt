@@ -73,7 +73,6 @@ class MirrorService : AccessibilityService() {
         private const val STATUS = "Claude 鏡像"
         private const val MS_PER_CHAR = 220L
         private const val MIN_PAGE_MS = 2500L
-        private const val IDLE_REOPEN_MS = 20_000L
 
         /** 這麼短、又重複出現的字，當成畫面上的狀態標籤（聆聽中、思考中…），不當成對話。 */
         private const val LABEL_MAX_CHARS = 10
@@ -364,8 +363,6 @@ class MirrorService : AccessibilityService() {
         if (!growing) {
             pageStart = 0
             pageShownAt = 0L
-            // 新的一則訊息：如果鏡片很久沒更新（例如中間有來電），先把畫面重開
-            GlassesLink.reopenIfIdle(IDLE_REOPEN_MS)
             DiagLog.add(
                 "鏡像",
                 "新訊息 長度=${text.length} 眼鏡=${GlassesLink.linkReady} 畫面=${GlassesLink.viewReady}"

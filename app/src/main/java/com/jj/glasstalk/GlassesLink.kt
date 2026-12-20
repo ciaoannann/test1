@@ -49,6 +49,7 @@ object GlassesLink {
     private const val ID_BODY = "tv_body"
     private const val CONNECT_TIMEOUT_MS = 20_000L
     private const val REOPEN_MIN_INTERVAL_MS = 3_000L
+    private const val MAX_OPEN_RETRIES = 8
     private const val POLL_INTERVAL_MS = 2_000L
 
     private val main = Handler(Looper.getMainLooper())
@@ -522,8 +523,8 @@ object GlassesLink {
         sentBody = null
         lastOpenAt = 0L
         // 關掉之後留一點時間給眼鏡，這段期間先不要搶著重開
-        holdOpenUntil = System.currentTimeMillis() + 450L
-        main.postDelayed({ ensureViewOpen() }, 500L)
+        holdOpenUntil = System.currentTimeMillis() + 900L
+        main.postDelayed({ ensureViewOpen() }, 1000L)
     }
 
     private var holdOpenUntil = 0L
@@ -554,16 +555,40 @@ object GlassesLink {
             sentStatus = statusText
             sentBody = bodyText
             val ok = svc.openCustomView(json)
-            note("要求開啟鏡片畫面：${if (ok) "已送出" else "被拒絕"}")
-            if (!ok) {
+            if (ok) {
+                openRefusals = 0
+                note("要求開啟鏡片畫面：已送出")
+            } else {
                 sentStatus = null
                 sentBody = null
+                retryOpenLater()
             }
         } catch (t: Throwable) {
             note("開啟鏡片畫面失敗：${t.message ?: t.javaClass.simpleName}")
             sentStatus = null
             sentBody = null
+            retryOpenLater()
         }
+    }
+
+    private var openRefusals = 0
+    private val retryOpenRunnable = Runnable { ensureViewOpen() }
+
+    /**
+     * 眼鏡拒絕開畫面，通常是它正忙著別的事（語音助理、通話、剛關掉上一個畫面）。
+     * 以前被拒絕後要等到有新的字才會再試，鏡片就一直空著。現在自己隔幾秒重試。
+     */
+    private fun retryOpenLater() {
+        openRefusals++
+        main.removeCallbacks(retryOpenRunnable)
+        if (openRefusals > MAX_OPEN_RETRIES) {
+            note("要求開啟鏡片畫面：連續被拒絕 $openRefusals 次，先停手，等有新內容再試")
+            openRefusals = 0
+            return
+        }
+        val wait = REOPEN_MIN_INTERVAL_MS + 200L + 1500L * (openRefusals - 1)
+        note("要求開啟鏡片畫面：被拒絕（第 $openRefusals 次），${wait / 1000} 秒後再試")
+        main.postDelayed(retryOpenRunnable, wait)
     }
 
     private fun pushIfChanged() {
