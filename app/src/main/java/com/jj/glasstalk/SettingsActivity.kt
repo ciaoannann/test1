@@ -4,6 +4,7 @@ import android.app.Activity
 import android.os.Bundle
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.Spinner
 import android.widget.Toast
@@ -18,6 +19,7 @@ class SettingsActivity : Activity() {
     private lateinit var etChars: EditText
     private lateinit var etMirrorSize: EditText
     private lateinit var etMirrorChars: EditText
+    private lateinit var cbMirrorScreen: CheckBox
     private lateinit var etRate: EditText
     private lateinit var etPrompt: EditText
 
@@ -36,6 +38,7 @@ class SettingsActivity : Activity() {
         etChars = findViewById(R.id.et_chars)
         etMirrorSize = findViewById(R.id.et_mirror_size)
         etMirrorChars = findViewById(R.id.et_mirror_chars)
+        cbMirrorScreen = findViewById(R.id.cb_mirror_screen)
         etRate = findViewById(R.id.et_rate)
         etPrompt = findViewById(R.id.et_prompt)
 
@@ -48,6 +51,7 @@ class SettingsActivity : Activity() {
         etChars.setText(Prefs.lensChars.toString())
         etMirrorSize.setText(Prefs.mirrorTextSize.toString())
         etMirrorChars.setText(Prefs.mirrorChars.toString())
+        cbMirrorScreen.isChecked = Prefs.mirrorKeepScreenOn
         etRate.setText(Prefs.speechRate.toString())
         etPrompt.setText(Prefs.customPrompt)
 
@@ -75,6 +79,7 @@ class SettingsActivity : Activity() {
         Prefs.lensChars = etChars.text.toString().trim().toIntOrNull() ?: 40
         Prefs.mirrorTextSize = etMirrorSize.text.toString().trim().toIntOrNull() ?: 15
         Prefs.mirrorChars = etMirrorChars.text.toString().trim().toIntOrNull() ?: 90
+        Prefs.mirrorKeepScreenOn = cbMirrorScreen.isChecked
         Prefs.speechRate = etRate.text.toString().trim().toFloatOrNull() ?: 1.0f
         Prefs.customPrompt = etPrompt.text.toString().trim().ifEmpty { Prefs.DEFAULT_PROMPT }
 

@@ -1,11 +1,19 @@
 package com.jj.glasstalk
 
 import android.accessibilityservice.AccessibilityService
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 
@@ -66,6 +74,13 @@ class MirrorService : AccessibilityService() {
         private const val MS_PER_CHAR = 220L
         private const val MIN_PAGE_MS = 2500L
         private const val IDLE_REOPEN_MS = 20_000L
+
+        /** 這麼短、又重複出現的字，當成畫面上的狀態標籤（聆聽中、思考中…），不當成對話。 */
+        private const val LABEL_MAX_CHARS = 10
+
+        /** 這麼久沒有新的字，就不再硬撐著螢幕。 */
+        private const val SCREEN_HOLD_IDLE_MS = 180_000L
+        private const val SNAPSHOT_INTERVAL_MS = 15_000L
 
         /** 使用者有沒有在系統設定裡把這個服務打開。 */
         fun isEnabled(context: Context): Boolean {
@@ -133,6 +148,14 @@ class MirrorService : AccessibilityService() {
         super.onServiceConnected()
         MirrorState.active = true
         DiagLog.add("鏡像", "無障礙服務已啟動")
+        try {
+            val filter = IntentFilter()
+            filter.addAction(Intent.ACTION_SCREEN_OFF)
+            filter.addAction(Intent.ACTION_SCREEN_ON)
+            filter.addAction(Intent.ACTION_USER_PRESENT)
+            registerReceiver(screenReceiver, filter)
+        } catch (_: Throwable) {
+        }
         MirrorState.changed()
         ensureGlasses()
     }
@@ -167,6 +190,11 @@ class MirrorService : AccessibilityService() {
         main.removeCallbacks(scanRunnable)
         main.removeCallbacks(pageRunnable)
         DiagLog.add("鏡像", "無障礙服務已停止")
+        releaseScreen("服務停止")
+        try {
+            unregisterReceiver(screenReceiver)
+        } catch (_: Throwable) {
+        }
         MirrorState.active = false
         MirrorState.changed()
         super.onDestroy()
@@ -189,12 +217,15 @@ class MirrorService : AccessibilityService() {
         val root = findClaudeRoot()
         if (root == null) {
             issue("找不到 Claude 視窗")
+            releaseScreen("Claude App 不在畫面上")
             return
         }
 
         val texts = ArrayList<String>()
-        collect(root, texts, intArrayOf(0))
+        val shape = StringBuilder()
+        collect(root, texts, shape, intArrayOf(0))
         val fresh = texts.filter { it !in previous }
+        if (fresh.isNotEmpty()) logSnapshot(shape)
         previous = texts.toHashSet()
         MirrorState.lastCount = texts.size
         MirrorState.lastIssue = if (texts.isEmpty()) "畫面上沒有可讀的文字" else ""
@@ -209,14 +240,114 @@ class MirrorService : AccessibilityService() {
             MirrorState.changed()
             return
         }
-        val newest = fresh.lastOrNull()
-        if (newest == null) {
+        if (fresh.isEmpty()) {
             MirrorState.changed()
             return
         }
-        val text = TextChunker.clean(newest)
+        lastFreshAt = System.currentTimeMillis()
+        holdScreen()
+
+        // 新出現的字分兩種：重複出現的短標籤放到狀態列，其餘才是對話內容
+        var newest: String? = null
+        var label: String? = null
+        for (candidate in fresh) {
+            if (isLabel(candidate)) label = candidate else newest = candidate
+        }
+        if (label != null && label != labelText) {
+            labelText = label
+            if (newest == null && pageText.isNotEmpty()) renderPage()
+        }
+        val text = TextChunker.clean(newest ?: return)
         if (text.isEmpty()) return
         showText(text)
+    }
+
+    // ───────────── 狀態標籤 ─────────────
+
+    private val shortSeen = HashMap<String, Int>()
+    private var labelText = ""
+
+    /** 第二次看到同一段短字，就認定它是標籤。真正講的話很少一字不差地重複。 */
+    private fun isLabel(text: String): Boolean {
+        if (text.length > LABEL_MAX_CHARS) return false
+        if (shortSeen.size > 300) shortSeen.clear()
+        val seen = (shortSeen[text] ?: 0) + 1
+        shortSeen[text] = seen
+        return seen >= 2
+    }
+
+    // ───────────── 螢幕：螢幕一關，Claude App 就不再更新畫面，也就沒字可讀 ─────────────
+
+    private var lastFreshAt = 0L
+    private var holdView: View? = null
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> DiagLog.add("手機", "螢幕關閉（關閉期間讀不到 Claude 的字）")
+                Intent.ACTION_SCREEN_ON -> DiagLog.add("手機", "螢幕開啟")
+                Intent.ACTION_USER_PRESENT -> DiagLog.add("手機", "已解鎖")
+            }
+        }
+    }
+
+    private val releaseRunnable = object : Runnable {
+        override fun run() {
+            if (holdView == null) return
+            if (System.currentTimeMillis() - lastFreshAt >= SCREEN_HOLD_IDLE_MS) {
+                releaseScreen("三分鐘沒有新的字")
+            } else {
+                main.postDelayed(this, 30_000L)
+            }
+        }
+    }
+
+    /** 放一個看不見、不擋觸控的 1 像素視窗，請系統先不要關螢幕。 */
+    private fun holdScreen() {
+        if (holdView != null || !Prefs.mirrorKeepScreenOn) return
+        try {
+            val view = View(this)
+            val params = WindowManager.LayoutParams(
+                1,
+                1,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+                PixelFormat.TRANSLUCENT
+            )
+            params.gravity = Gravity.TOP or Gravity.START
+            (getSystemService(Context.WINDOW_SERVICE) as WindowManager).addView(view, params)
+            holdView = view
+            DiagLog.add("手機", "開始讓螢幕保持開啟")
+            main.removeCallbacks(releaseRunnable)
+            main.postDelayed(releaseRunnable, 30_000L)
+        } catch (t: Throwable) {
+            DiagLog.error("手機", "無法讓螢幕保持開啟", t)
+        }
+    }
+
+    private fun releaseScreen(reason: String) {
+        val view = holdView ?: return
+        holdView = null
+        main.removeCallbacks(releaseRunnable)
+        try {
+            (getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(view)
+        } catch (_: Throwable) {
+        }
+        DiagLog.add("手機", "不再讓螢幕保持開啟：$reason")
+    }
+
+    // ───────────── 畫面結構快照（只記型別、位置、字數，不記內容） ─────────────
+
+    private var lastSnapshotAt = 0L
+    private val bounds = Rect()
+
+    private fun logSnapshot(shape: StringBuilder) {
+        val now = System.currentTimeMillis()
+        if (now - lastSnapshotAt < SNAPSHOT_INTERVAL_MS) return
+        lastSnapshotAt = now
+        DiagLog.add("鏡像", "畫面結構（型別@上緣:字數）$shape")
     }
 
     // ───────────── 分頁：長的回答一頁一頁照閱讀速度往下翻，不直接跳到最後 ─────────────
@@ -250,7 +381,8 @@ class MirrorService : AccessibilityService() {
         val end = minOf(pageStart + max, pageText.length)
         val body = pageText.substring(pageStart, end)
         val pages = (pageText.length + max - 1) / max
-        val status = if (pages > 1) "$STATUS ${pageStart / max + 1}/$pages" else STATUS
+        val base = if (labelText.isEmpty()) STATUS else "$STATUS · $labelText"
+        val status = if (pages > 1) "$base ${pageStart / max + 1}/$pages" else base
         if (pageShownAt == 0L) pageShownAt = System.currentTimeMillis()
         MirrorState.lastText = body
         GlassesLink.useMirrorLayout(true)
@@ -274,7 +406,12 @@ class MirrorService : AccessibilityService() {
         renderPage()
     }
 
-    private fun collect(node: AccessibilityNodeInfo?, out: ArrayList<String>, count: IntArray) {
+    private fun collect(
+        node: AccessibilityNodeInfo?,
+        out: ArrayList<String>,
+        shape: StringBuilder,
+        count: IntArray
+    ) {
         if (node == null || count[0] >= MAX_NODES) return
         count[0]++
         if (!node.isVisibleToUser) return
@@ -282,10 +419,17 @@ class MirrorService : AccessibilityService() {
         val skipOwnText = node.isEditable || cls.endsWith("Button") || cls.endsWith("EditText")
         if (!skipOwnText) {
             val text = node.text?.toString()?.trim()
-            if (text != null && isContent(text)) out.add(text)
+            if (text != null && isContent(text)) {
+                out.add(text)
+                if (out.size <= 40) {
+                    node.getBoundsInScreen(bounds)
+                    shape.append(' ').append(cls.substringAfterLast('.')).append('@')
+                        .append(bounds.top).append(':').append(text.length)
+                }
+            }
         }
         for (i in 0 until node.childCount) {
-            collect(node.getChild(i), out, count)
+            collect(node.getChild(i), out, shape, count)
         }
     }
 

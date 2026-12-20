@@ -79,6 +79,11 @@ object Prefs {
         get() = sp.getInt("mirror_chars", 90).coerceIn(20, 300)
         set(v) = sp.edit().putInt("mirror_chars", v.coerceIn(20, 300)).apply()
 
+    /** Claude 鏡像進行中，是否讓手機螢幕保持開啟（螢幕一關就讀不到字）。 */
+    var mirrorKeepScreenOn: Boolean
+        get() = sp.getBoolean("mirror_keep_screen_on", true)
+        set(v) = sp.edit().putBoolean("mirror_keep_screen_on", v).apply()
+
     var speechRate: Float
         get() = sp.getFloat("speech_rate", 1.0f).coerceIn(0.5f, 2.0f)
         set(v) = sp.edit().putFloat("speech_rate", v.coerceIn(0.5f, 2.0f)).apply()
