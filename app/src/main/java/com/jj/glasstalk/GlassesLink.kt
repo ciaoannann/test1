@@ -1,29 +1,32 @@
 package com.jj.glasstalk
 
 import android.app.Activity
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.ServiceConnection
 import android.os.Handler
+import android.os.IBinder
 import android.os.Looper
 import android.util.Log
-import com.rokid.cxr.link.CXRLink
-import com.rokid.cxr.link.callbacks.ICXRLinkCbk
-import com.rokid.cxr.link.callbacks.ICustomViewCbk
-import com.rokid.cxr.link.utils.CxrDefs
-import com.rokid.cxr.link.utils.GlassInfo
-import com.rokid.sprite.aiapp.externalapp.auth.AuthResult
-import com.rokid.sprite.aiapp.externalapp.auth.AuthorizationHelper
-import com.rokid.sprite.aiapp.externalapp.auth.GlassPermission
+import com.rokid.sprite.aiapp.externalapp.ICustomViewCallback
+import com.rokid.sprite.aiapp.externalapp.IDeviceStatusCallback
+import com.rokid.sprite.aiapp.externalapp.IMediaStreamService
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * 眼鏡這一端的所有事情：向 Hi Rokid 取得授權、建立連線、在鏡片上開一個文字畫面並更新它。
  *
- * 流程（依 Rokid CXR-L SDK 1.0.4 文件）：
- *   授權拿 token → CXRLink(CUSTOMVIEW).connect(token)
- *   → onCXRLConnected(true) 且 onGlassBtConnected(true) → customViewOpen(JSON)
- *   → onCustomViewOpened → 之後用 customViewUpdate 換文字
+ * 做法：直接綁定 Hi Rokid App 提供的服務（AIDL 介面來自 Rokid 官方 CXR-L SDK）。
+ * 官方 SDK 的高階包裝在海外版 Hi Rokid 上連不起來，所以這裡自己指定要連哪一個 App：
+ * 先找海外版 Hi Rokid（com.rokid.sprite.global.aiapp），沒有才找中國版 Rokid AI。
+ *
+ * 流程：授權拿 token → bindService → 服務連上 + 眼鏡已連線 → openCustomView(JSON)
+ *       → onCustomViewOpened → 之後用 updateCustomView 換文字
  *
  * 所有對外的方法都請在主執行緒呼叫。
  */
@@ -32,17 +35,30 @@ object GlassesLink {
     private const val TAG = "GlassesLink"
     const val AUTH_REQUEST_CODE = 1001
 
+    private const val PKG_GLOBAL = "com.rokid.sprite.global.aiapp"
+    private const val PKG_CN = "com.rokid.sprite.aiapp"
+    private const val AUTH_ACTION = "com.rokid.sprite.aiapp.externalapp.AUTHORIZATION"
+    private const val SERVICE_ACTION = "com.rokid.sprite.aiapp.externalapp.MEDIA_STREAM_SERVICE"
+    private const val EXTRA_AUTH_RESULT = "auth_result"
+    private const val EXTRA_AUTH_TOKEN = "auth_token"
+    private const val EXTRA_AUTH_PACKAGE = "auth_package"
+    private const val AUTH_RESULT_SUCCESS = 2001
+    private const val AUTH_RESULT_CANCEL = 2003
+
     private const val ID_STATUS = "tv_status"
     private const val ID_BODY = "tv_body"
     private const val CONNECT_TIMEOUT_MS = 20_000L
     private const val REOPEN_MIN_INTERVAL_MS = 3_000L
+    private const val POLL_INTERVAL_MS = 2_000L
 
     private val main = Handler(Looper.getMainLooper())
 
+    /** Hi Rokid 的服務有沒有連上。 */
     @Volatile
     var cxrlConnected = false
         private set
 
+    /** Hi Rokid 回報眼鏡有沒有連著。 */
     @Volatile
     var btConnected = false
         private set
@@ -61,6 +77,10 @@ object GlassesLink {
     /** 狀態有變化時通知（主執行緒）。 */
     var onStateChanged: (() -> Unit)? = null
 
+    private var appContext: Context? = null
+    private var service: IMediaStreamService? = null
+    private var bound = false
+
     private var statusText = "GlassTalk"
     private var bodyText = "已連線，可以開始對話"
     private var sentStatus: String? = null
@@ -70,6 +90,55 @@ object GlassesLink {
     val linkReady: Boolean
         get() = cxrlConnected && btConnected
 
+    // ───────────────────────── 診斷紀錄（顯示在手機畫面） ─────────────────────────
+
+    private val events = ArrayList<String>()
+    private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
+
+    private fun note(msg: String) {
+        Log.d(TAG, msg)
+        val line = timeFmt.format(Date()) + " " + msg
+        main.post {
+            events.add(line)
+            while (events.size > 14) events.removeAt(0)
+            onStateChanged?.invoke()
+        }
+    }
+
+    fun diagnostics(): String = events.joinToString("\n")
+
+    // ───────────────────────── 找 Hi Rokid ─────────────────────────
+
+    private fun isInstalled(context: Context, pkg: String): Boolean {
+        return try {
+            context.packageManager.getPackageInfo(pkg, 0)
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /** 回傳手機上裝的 Rokid 官方 App 的套件名稱；沒裝就回傳 null。 */
+    fun hostPackage(context: Context): String? {
+        return when {
+            isInstalled(context, PKG_GLOBAL) -> PKG_GLOBAL
+            isInstalled(context, PKG_CN) -> PKG_CN
+            else -> null
+        }
+    }
+
+    private fun hostLabel(context: Context, pkg: String): String {
+        val version = try {
+            context.packageManager.getPackageInfo(pkg, 0).versionName ?: "?"
+        } catch (_: Throwable) {
+            "?"
+        }
+        val name = if (pkg == PKG_GLOBAL) "Hi Rokid" else "Rokid AI"
+        return "$name $version"
+    }
+
+    fun isOfficialAppInstalled(activity: Activity): Boolean = hostPackage(activity) != null
+
     // ───────────────────────── 授權 ─────────────────────────
 
     sealed class AuthOutcome {
@@ -78,125 +147,86 @@ object GlassesLink {
         data object Cancelled : AuthOutcome()
     }
 
-    /** 手機上有沒有裝 Hi Rokid（海外）或 Rokid AI App（中國大陸）。 */
-    fun isOfficialAppInstalled(activity: Activity): Boolean {
-        return try {
-            AuthorizationHelper.isRequiredRokidAppInstalled(activity) ||
-                AuthorizationHelper.isRequiredHiRokidInstalled(activity)
-        } catch (t: Throwable) {
-            Log.e(TAG, "check official app failed", t)
-            false
-        }
-    }
-
     /**
-     * 開啟 Hi Rokid 的授權畫面。
-     * 如果以前授權過，SDK 可能直接回傳結果，這時會立刻呼叫 onResult 並回傳 true；
-     * 否則回傳 false，結果會從 Activity.onActivityResult 回來，請交給 [handleAuthResult]。
+     * 開啟 Hi Rokid 的授權畫面。結果會從 Activity.onActivityResult 回來，請交給 [handleAuthResult]。
+     * 回傳 true 代表已經直接呼叫過 onResult（開不起來時）。
      */
     fun requestAuthorization(activity: Activity, onResult: (AuthOutcome) -> Unit): Boolean {
-        val pair = try {
-            AuthorizationHelper.requestAuthorization(
-                activity,
-                emptyArray<GlassPermission>(),
-                AUTH_REQUEST_CODE
-            )
+        val host = hostPackage(activity)
+        if (host == null) {
+            note("找不到 Hi Rokid")
+            onResult(AuthOutcome.Failed("手機上找不到 Hi Rokid"))
+            return true
+        }
+        return try {
+            note("向 ${hostLabel(activity, host)} 要求授權")
+            val intent = Intent(AUTH_ACTION).setPackage(host)
+            activity.startActivityForResult(intent, AUTH_REQUEST_CODE)
+            false
         } catch (t: Throwable) {
-            Log.e(TAG, "requestAuthorization failed", t)
-            onResult(AuthOutcome.Failed(t.message ?: "無法開啟授權畫面"))
-            return true
+            note("授權畫面開不起來：${t.javaClass.simpleName} ${t.message ?: ""}")
+            onResult(AuthOutcome.Failed("Hi Rokid 的授權畫面開不起來，請先把 Hi Rokid 更新到最新版"))
+            true
         }
-        if (pair == null) {
-            // 沒有同步結果，等 onActivityResult
-            return false
-        }
-        val resultCode = pair.first
-        val data = pair.second
-        if (resultCode != Activity.RESULT_CANCELED || data != null) {
-            onResult(handleAuthResult(resultCode, data))
-            return true
-        }
-        return false
     }
 
     fun handleAuthResult(resultCode: Int, data: Intent?): AuthOutcome {
-        val result = try {
-            AuthorizationHelper.parseAuthorizationResult(resultCode, data)
-        } catch (t: Throwable) {
-            Log.e(TAG, "parseAuthorizationResult failed", t)
-            return AuthOutcome.Failed(t.message ?: "授權結果解析失敗")
+        if (resultCode != Activity.RESULT_OK || data == null) {
+            note("授權沒有完成（resultCode=$resultCode）")
+            return AuthOutcome.Cancelled
         }
-        return when (result) {
-            is AuthResult.AuthSuccess -> {
-                val token = result.token
+        val code = data.getIntExtra(EXTRA_AUTH_RESULT, -1)
+        return when (code) {
+            AUTH_RESULT_SUCCESS -> {
+                val token = data.getStringExtra(EXTRA_AUTH_TOKEN) ?: ""
                 if (token.isBlank()) {
                     Prefs.token = ""
+                    note("授權成功但沒有拿到授權碼")
                     AuthOutcome.Failed("沒有拿到授權碼")
                 } else {
                     Prefs.token = token
+                    note("授權成功")
                     AuthOutcome.Success(token)
                 }
             }
-            is AuthResult.AuthCancel -> {
-                Prefs.token = ""
+            AUTH_RESULT_CANCEL -> {
+                note("授權被取消")
                 AuthOutcome.Cancelled
             }
             else -> {
                 Prefs.token = ""
-                AuthOutcome.Failed("授權失敗")
+                note("授權失敗（代碼 $code）")
+                AuthOutcome.Failed("授權失敗（代碼 $code）")
             }
         }
     }
 
     // ───────────────────────── 連線 ─────────────────────────
 
-    private val linkCallback = object : ICXRLinkCbk {
-        override fun onCXRLConnected(connected: Boolean) {
-            Log.d(TAG, "onCXRLConnected: $connected")
-            main.post {
-                cxrlConnected = connected
-                onLinkStateChanged()
-            }
-        }
-
-        override fun onGlassBtConnected(connected: Boolean) {
-            Log.d(TAG, "onGlassBtConnected: $connected")
+    private val deviceCallback = object : IDeviceStatusCallback.Stub() {
+        override fun onDeviceConnectChanged(connected: Boolean) {
+            note("眼鏡連線狀態：$connected")
             main.post {
                 btConnected = connected
                 onLinkStateChanged()
             }
         }
 
-        override fun onGlassDeviceInfo(info: GlassInfo) {
-            Log.d(TAG, "onGlassDeviceInfo: $info")
+        override fun onDeviceInfoNotifiy(infoJson: String?) {
         }
 
-        override fun onGlassWearingStatus(wearing: Boolean) {
-            Log.d(TAG, "onGlassWearingStatus: $wearing")
+        override fun onWearingStatusNotify(wearing: Boolean) {
         }
 
-        override fun onGlassAiAssistStart() {
-            Log.d(TAG, "onGlassAiAssistStart")
-        }
-
-        override fun onGlassAiAssistStop() {
-            Log.d(TAG, "onGlassAiAssistStop")
-        }
-
-        override fun onGlassAiInterrupt(interrupt: Boolean) {
-            Log.d(TAG, "onGlassAiInterrupt: $interrupt")
+        override fun onCurrentScenesNotify(scenesJson: String?) {
         }
     }
 
-    private val viewCallback = object : ICustomViewCbk {
-        override fun onCustomViewIconsSent() {
-        }
-
+    private val viewCallback = object : ICustomViewCallback.Stub() {
         override fun onCustomViewOpened() {
-            Log.d(TAG, "onCustomViewOpened")
+            note("鏡片畫面已開啟")
             main.post {
                 viewReady = true
-                // 開啟時用的就是當下的文字
                 pushIfChanged()
                 onStateChanged?.invoke()
             }
@@ -206,7 +236,7 @@ object GlassesLink {
         }
 
         override fun onCustomViewClosed() {
-            Log.d(TAG, "onCustomViewClosed")
+            note("鏡片畫面被關閉")
             main.post {
                 viewReady = false
                 sentStatus = null
@@ -215,8 +245,11 @@ object GlassesLink {
             }
         }
 
+        override fun onCustomViewIconsSent() {
+        }
+
         override fun onCustomViewError(code: Int, msg: String?) {
-            Log.e(TAG, "onCustomViewError: $code $msg")
+            note("鏡片畫面錯誤 $code ${msg ?: ""}")
             main.post {
                 viewReady = false
                 sentStatus = null
@@ -227,10 +260,85 @@ object GlassesLink {
         }
     }
 
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            if (binder == null) {
+                note("Hi Rokid 服務回傳空的連線")
+                markServiceGone("Hi Rokid 沒有提供連線")
+                return
+            }
+            val svc = IMediaStreamService.Stub.asInterface(binder)
+            service = svc
+            try {
+                svc.registerDeviceStatusCallback(deviceCallback)
+            } catch (t: Throwable) {
+                note("註冊眼鏡狀態通知失敗：${t.message ?: t.javaClass.simpleName}")
+            }
+            try {
+                svc.registerCustomViewCallback(viewCallback)
+            } catch (t: Throwable) {
+                note("註冊鏡片畫面通知失敗：${t.message ?: t.javaClass.simpleName}")
+            }
+            val glass = queryDeviceConnected()
+            note("Hi Rokid 服務已連上，眼鏡連線=$glass")
+            cxrlConnected = true
+            btConnected = glass
+            onLinkStateChanged()
+            if (!glass) {
+                main.removeCallbacks(pollRunnable)
+                main.postDelayed(pollRunnable, POLL_INTERVAL_MS)
+            }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            note("Hi Rokid 服務中斷")
+            markServiceGone("和 Hi Rokid 的連線中斷了")
+        }
+
+        override fun onBindingDied(name: ComponentName?) {
+            note("Hi Rokid 服務結束")
+            markServiceGone("Hi Rokid 被關掉了，請重新打開它再連一次")
+        }
+
+        override fun onNullBinding(name: ComponentName?) {
+            note("Hi Rokid 拒絕連線（可能是授權失效）")
+            markServiceGone("Hi Rokid 拒絕連線，請再按一次「連接眼鏡」重新授權")
+        }
+    }
+
+    private fun queryDeviceConnected(): Boolean {
+        val svc = service ?: return false
+        return try {
+            svc.isDeviceConnected()
+        } catch (t: Throwable) {
+            note("查詢眼鏡狀態失敗：${t.message ?: t.javaClass.simpleName}")
+            false
+        }
+    }
+
+    /** 有些情況下 Hi Rokid 不會主動通知眼鏡已連上，所以連上服務後自己再問幾次。 */
+    private val pollRunnable = object : Runnable {
+        override fun run() {
+            if (service == null || btConnected) return
+            if (queryDeviceConnected()) {
+                note("查到眼鏡已連線")
+                btConnected = true
+                onLinkStateChanged()
+            } else {
+                main.postDelayed(this, POLL_INTERVAL_MS)
+            }
+        }
+    }
+
     private val timeoutRunnable = Runnable {
         if (connecting && !linkReady) {
             connecting = false
-            lastError = "連線逾時。請先打開 Hi Rokid，確認眼鏡已經連上，再試一次"
+            lastError = if (!cxrlConnected) {
+                "Hi Rokid 沒有回應。請打開 Hi Rokid 停在它的主畫面幾秒，再回來按「連接眼鏡」"
+            } else {
+                "已連上 Hi Rokid，但它說眼鏡沒有連線。請在 Hi Rokid 確認眼鏡顯示已連接"
+            }
+            note("連線逾時（服務=$cxrlConnected 眼鏡=$btConnected）")
             onStateChanged?.invoke()
         }
     }
@@ -243,33 +351,44 @@ object GlassesLink {
             return
         }
         if (connecting) return
-        if (linkReady && App.sharedLink != null) {
+        if (linkReady && service != null) {
             ensureViewOpen()
             return
         }
         disconnectInternal()
+        val ctx = context.applicationContext
+        appContext = ctx
+        val host = hostPackage(ctx)
+        if (host == null) {
+            lastError = "手機上找不到 Hi Rokid"
+            note("找不到 Hi Rokid")
+            onStateChanged?.invoke()
+            return
+        }
         connecting = true
         lastError = null
         try {
-            val link = CXRLink(context.applicationContext)
-            link.configCXRSession(CxrDefs.CXRSession(CxrDefs.CXRSessionType.CUSTOMVIEW))
-            link.setCXRLinkCbk(linkCallback)
-            link.setCXRCustomViewCbk(viewCallback)
-            App.sharedLink = link
-            val started = link.connect(token)
-            Log.d(TAG, "connect started=$started")
-            if (!started) {
+            val intent = Intent(SERVICE_ACTION)
+                .setPackage(host)
+                .putExtra(EXTRA_AUTH_TOKEN, token)
+                .putExtra(EXTRA_AUTH_PACKAGE, ctx.packageName)
+            bound = ctx.bindService(intent, connection, Context.BIND_AUTO_CREATE)
+            note("連接 ${hostLabel(ctx, host)}：${if (bound) "已送出" else "被拒絕"}")
+            if (!bound) {
                 connecting = false
-                App.sharedLink = null
-                lastError = "無法連到 Hi Rokid，請先打開 Hi Rokid 再試一次"
+                try {
+                    ctx.unbindService(connection)
+                } catch (_: Throwable) {
+                }
+                lastError = "連不上 Hi Rokid。請把 Hi Rokid 更新到最新版，再按一次「連接眼鏡」"
             } else {
                 main.removeCallbacks(timeoutRunnable)
                 main.postDelayed(timeoutRunnable, CONNECT_TIMEOUT_MS)
             }
         } catch (t: Throwable) {
-            Log.e(TAG, "connect failed", t)
+            note("連線發生例外：${t.javaClass.simpleName} ${t.message ?: ""}")
             connecting = false
-            App.sharedLink = null
+            bound = false
             lastError = "連線失敗：${t.message ?: t.javaClass.simpleName}"
         }
         onStateChanged?.invoke()
@@ -277,23 +396,61 @@ object GlassesLink {
 
     fun disconnect() {
         disconnectInternal()
+        note("已中斷眼鏡連線")
         onStateChanged?.invoke()
+    }
+
+    private fun markServiceGone(message: String) {
+        main.post {
+            val ctx = appContext
+            if (bound && ctx != null) {
+                try {
+                    ctx.unbindService(connection)
+                } catch (_: Throwable) {
+                }
+            }
+            bound = false
+            service = null
+            connecting = false
+            cxrlConnected = false
+            btConnected = false
+            viewReady = false
+            sentStatus = null
+            sentBody = null
+            lastError = message
+            main.removeCallbacks(timeoutRunnable)
+            main.removeCallbacks(pollRunnable)
+            onStateChanged?.invoke()
+        }
     }
 
     private fun disconnectInternal() {
         main.removeCallbacks(timeoutRunnable)
-        val link = App.sharedLink
-        if (link != null) {
+        main.removeCallbacks(pollRunnable)
+        val svc = service
+        if (svc != null) {
             try {
-                if (viewReady) link.customViewClose()
+                if (viewReady) svc.closeCustomView()
             } catch (_: Throwable) {
             }
             try {
-                link.disconnect()
+                svc.unregisterDeviceStatusCallback(deviceCallback)
+            } catch (_: Throwable) {
+            }
+            try {
+                svc.unregisterCustomViewCallback(viewCallback)
             } catch (_: Throwable) {
             }
         }
-        App.sharedLink = null
+        val ctx = appContext
+        if (bound && ctx != null) {
+            try {
+                ctx.unbindService(connection)
+            } catch (_: Throwable) {
+            }
+        }
+        bound = false
+        service = null
         connecting = false
         cxrlConnected = false
         btConnected = false
@@ -309,6 +466,7 @@ object GlassesLink {
                 connecting = false
                 main.removeCallbacks(timeoutRunnable)
             }
+            main.removeCallbacks(pollRunnable)
             lastError = null
             ensureViewOpen()
         } else {
@@ -341,10 +499,10 @@ object GlassesLink {
 
     /** 字體大小改了之後呼叫，會把畫面關掉重開。 */
     fun reopenView() {
-        val link = App.sharedLink ?: return
+        val svc = service ?: return
         if (!linkReady) return
         try {
-            if (viewReady) link.customViewClose()
+            if (viewReady) svc.closeCustomView()
         } catch (_: Throwable) {
         }
         viewReady = false
@@ -355,7 +513,7 @@ object GlassesLink {
     }
 
     private fun ensureViewOpen() {
-        val link = App.sharedLink ?: return
+        val svc = service ?: return
         if (!linkReady || viewReady) return
         val now = System.currentTimeMillis()
         if (now - lastOpenAt < REOPEN_MIN_INTERVAL_MS) return
@@ -364,21 +522,21 @@ object GlassesLink {
             val json = buildLayoutJson()
             sentStatus = statusText
             sentBody = bodyText
-            val ok = link.customViewOpen(json)
-            Log.d(TAG, "customViewOpen ok=$ok")
+            val ok = svc.openCustomView(json)
+            note("要求開啟鏡片畫面：${if (ok) "已送出" else "被拒絕"}")
             if (!ok) {
                 sentStatus = null
                 sentBody = null
             }
         } catch (t: Throwable) {
-            Log.e(TAG, "customViewOpen failed", t)
+            note("開啟鏡片畫面失敗：${t.message ?: t.javaClass.simpleName}")
             sentStatus = null
             sentBody = null
         }
     }
 
     private fun pushIfChanged() {
-        val link = App.sharedLink ?: return
+        val svc = service ?: return
         if (!linkReady) return
         if (!viewReady) {
             ensureViewOpen()
@@ -393,13 +551,13 @@ object GlassesLink {
         }
         if (updates.length() == 0) return
         try {
-            val ok = link.customViewUpdate(updates.toString())
+            val ok = svc.updateCustomView(updates.toString())
             if (ok) {
                 sentStatus = statusText
                 sentBody = bodyText
             }
         } catch (t: Throwable) {
-            Log.e(TAG, "customViewUpdate failed", t)
+            Log.e(TAG, "updateCustomView failed", t)
         }
     }
 

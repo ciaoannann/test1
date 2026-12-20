@@ -14,8 +14,8 @@ android {
         // CXR-L SDK 要求 Android 12 以上
         minSdk = 31
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
 
     buildTypes {
@@ -37,6 +37,6 @@ kotlin {
 }
 
 dependencies {
-    // Rokid CXR-L：透過 Hi Rokid / Rokid AI App 授權後，在鏡片上顯示自訂畫面
-    implementation("com.rokid.cxr:client-l:1.0.4")
+    // Rokid CXR-L：只借用它的 AIDL 介面，由 GlassesLink 直接連 Hi Rokid 的服務
+    implementation("com.rokid.cxr:client-l:1.1.0")
 }

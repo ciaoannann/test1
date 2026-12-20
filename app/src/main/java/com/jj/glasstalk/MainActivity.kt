@@ -25,6 +25,7 @@ class MainActivity : Activity() {
 
     private lateinit var tvGlasses: TextView
     private lateinit var tvTalk: TextView
+    private lateinit var tvDiag: TextView
     private lateinit var tvTranscript: TextView
     private lateinit var scroll: ScrollView
     private lateinit var btnConnect: Button
@@ -42,6 +43,7 @@ class MainActivity : Activity() {
 
         tvGlasses = findViewById(R.id.tv_glasses)
         tvTalk = findViewById(R.id.tv_talk)
+        tvDiag = findViewById(R.id.tv_diag)
         tvTranscript = findViewById(R.id.tv_transcript)
         scroll = findViewById(R.id.scroll)
         btnConnect = findViewById(R.id.btn_connect)
@@ -126,6 +128,9 @@ class MainActivity : Activity() {
         tvGlasses.text = glasses
         btnConnect.text = if (GlassesLink.linkReady) "中斷眼鏡" else "連接眼鏡"
         tvTalk.text = "對話：${TalkState.status}"
+        val diag = GlassesLink.diagnostics()
+        tvDiag.text = diag
+        tvDiag.visibility = if (diag.isEmpty()) View.GONE else View.VISIBLE
         btnTalk.text = if (TalkState.running) "停止對話" else "開始對話"
         btnSkip.isEnabled = TalkState.running
         val text = TalkState.transcript.toString()
@@ -145,7 +150,7 @@ class MainActivity : Activity() {
             return
         }
         if (!GlassesLink.isOfficialAppInstalled(this)) {
-            toast("請先在手機安裝 Hi Rokid，並在裡面把眼鏡配對好")
+            toast("手機上找不到 Hi Rokid，請先安裝並在裡面把眼鏡配對好")
             return
         }
         val handled = GlassesLink.requestAuthorization(this) { outcome -> applyAuth(outcome) }
