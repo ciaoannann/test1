@@ -97,6 +97,7 @@ object GlassesLink {
 
     private fun note(msg: String) {
         Log.d(TAG, msg)
+        DiagLog.add("眼鏡", msg)
         val line = timeFmt.format(Date()) + " " + msg
         main.post {
             events.add(line)
@@ -504,6 +505,7 @@ object GlassesLink {
     fun useMirrorLayout(on: Boolean) {
         if (mirrorLayout == on) return
         mirrorLayout = on
+        DiagLog.add("眼鏡", "鏡片版面切換：${if (on) "鏡像" else "對話"}")
         if (Prefs.mirrorTextSize != Prefs.lensTextSize) reopenView()
     }
 
@@ -586,6 +588,7 @@ object GlassesLink {
                 sentBody = bodyText
                 lastPushAt = System.currentTimeMillis()
             } else {
+                DiagLog.add("眼鏡", "眼鏡不收畫面更新，標記為需要重開")
                 // 眼鏡不收更新，多半是畫面已經不在了：下次重開
                 viewReady = false
                 sentStatus = null
@@ -593,6 +596,7 @@ object GlassesLink {
             }
         } catch (t: Throwable) {
             Log.e(TAG, "updateCustomView failed", t)
+            DiagLog.error("眼鏡", "更新鏡片畫面失敗", t)
         }
     }
 

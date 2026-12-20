@@ -96,6 +96,7 @@ class MirrorService : AccessibilityService() {
 
     private fun issue(text: String) {
         if (MirrorState.lastIssue == text) return
+        DiagLog.add("鏡像", "狀況：$text")
         MirrorState.lastIssue = text
         MirrorState.changed()
     }
@@ -131,6 +132,7 @@ class MirrorService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         MirrorState.active = true
+        DiagLog.add("鏡像", "無障礙服務已啟動")
         MirrorState.changed()
         ensureGlasses()
     }
@@ -149,6 +151,7 @@ class MirrorService : AccessibilityService() {
         MirrorState.lastPackage = pkg
         MirrorState.sawClaude = true
         if (MirrorState.claudePackage != pkg) {
+            DiagLog.add("鏡像", "認到 Claude App：$pkg")
             MirrorState.claudePackage = pkg
             narrowTo(pkg)
         }
@@ -163,6 +166,7 @@ class MirrorService : AccessibilityService() {
     override fun onDestroy() {
         main.removeCallbacks(scanRunnable)
         main.removeCallbacks(pageRunnable)
+        DiagLog.add("鏡像", "無障礙服務已停止")
         MirrorState.active = false
         MirrorState.changed()
         super.onDestroy()
@@ -175,6 +179,7 @@ class MirrorService : AccessibilityService() {
         val now = System.currentTimeMillis()
         if (now - lastConnectAt < RECONNECT_INTERVAL_MS) return
         lastConnectAt = now
+        DiagLog.add("鏡像", "眼鏡沒連著，嘗試重新連線")
         GlassesLink.connect(this, token)
     }
 
@@ -198,6 +203,7 @@ class MirrorService : AccessibilityService() {
         if (!primed) {
             // 第一次看到畫面：上面全是舊內容，不顯示，只記下來當比對基準
             primed = true
+            DiagLog.add("鏡像", "第一次看到 Claude 畫面，文字 ${texts.size} 段")
             GlassesLink.useMirrorLayout(true)
             GlassesLink.setStatusAndBody(STATUS, "已就緒，請在 Claude App 說話")
             MirrorState.changed()
@@ -229,6 +235,10 @@ class MirrorService : AccessibilityService() {
             pageShownAt = 0L
             // 新的一則訊息：如果鏡片很久沒更新（例如中間有來電），先把畫面重開
             GlassesLink.reopenIfIdle(IDLE_REOPEN_MS)
+            DiagLog.add(
+                "鏡像",
+                "新訊息 長度=${text.length} 眼鏡=${GlassesLink.linkReady} 畫面=${GlassesLink.viewReady}"
+            )
         }
         pageText = text
         if (pageStart >= text.length) pageStart = 0
@@ -260,6 +270,7 @@ class MirrorService : AccessibilityService() {
         if (pageStart + max >= pageText.length) return
         pageStart += max
         pageShownAt = 0L
+        DiagLog.add("鏡像", "翻頁 ${pageStart / max + 1}/${(pageText.length + max - 1) / max}")
         renderPage()
     }
 

@@ -120,6 +120,7 @@ class TalkService : Service(), RecognitionListener, TextToSpeech.OnInitListener 
             startForeground(NOTIF_ID, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         } catch (t: Throwable) {
             Log.e(TAG, "startForeground failed", t)
+            DiagLog.error("對話", "啟動前景服務失敗", t)
             TalkState.setStatusText("無法啟動：請先允許麥克風權限")
             stopSelf()
             return false
@@ -168,6 +169,7 @@ class TalkService : Service(), RecognitionListener, TextToSpeech.OnInitListener 
             if (!usingBluetoothMic) audio.mode = AudioManager.MODE_NORMAL
         } catch (t: Throwable) {
             Log.e(TAG, "routeAudio failed", t)
+            DiagLog.error("對話", "切換收音裝置失敗", t)
             try {
                 audio.mode = AudioManager.MODE_NORMAL
             } catch (_: Throwable) {
@@ -339,6 +341,7 @@ class TalkService : Service(), RecognitionListener, TextToSpeech.OnInitListener 
             GlassesLink.setStatus("● 聆聽中")
         } catch (t: Throwable) {
             Log.e(TAG, "startListening failed", t)
+            DiagLog.error("對話", "啟動語音辨識失敗", t)
             resetRecognizer()
             resumeListening(1500L)
         }
@@ -472,6 +475,7 @@ class TalkService : Service(), RecognitionListener, TextToSpeech.OnInitListener 
                 main.post { if (myTurn == turn) onStreamFinished(full) }
             } catch (t: Throwable) {
                 Log.e(TAG, "stream failed", t)
+                DiagLog.error("對話", "Claude 回應失敗", t)
                 val msg = t.message ?: t.javaClass.simpleName
                 main.post { if (myTurn == turn) onStreamFailed(msg) }
             }

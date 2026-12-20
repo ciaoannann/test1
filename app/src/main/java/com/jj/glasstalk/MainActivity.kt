@@ -3,6 +3,9 @@ package com.jj.glasstalk
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -58,6 +61,7 @@ class MainActivity : Activity() {
 
         btnConnect.setOnClickListener { onConnectClicked() }
         findViewById<Button>(R.id.btn_mirror).setOnClickListener { onMirrorClicked() }
+        findViewById<Button>(R.id.btn_log).setOnClickListener { onLogClicked() }
         btnTalk.setOnClickListener { onTalkClicked() }
         btnSkip.setOnClickListener {
             if (TalkState.running) startService(TalkService.intent(this, TalkService.ACTION_SKIP))
@@ -221,6 +225,27 @@ class MainActivity : Activity() {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         } catch (_: Throwable) {
             toast("打不開無障礙設定，請從手機的設定手動進去")
+        }
+    }
+
+    // ───────────────────────── 診斷紀錄 ─────────────────────────
+
+    /** 把診斷紀錄複製到剪貼簿，並打開分享選單，可以直接選 Claude 傳出去。 */
+    private fun onLogClicked() {
+        val text = DiagLog.exportText(this)
+        try {
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("GlassTalk 診斷紀錄", text))
+        } catch (_: Throwable) {
+        }
+        try {
+            val send = Intent(Intent.ACTION_SEND)
+                .setType("text/plain")
+                .putExtra(Intent.EXTRA_SUBJECT, "GlassTalk 診斷紀錄")
+                .putExtra(Intent.EXTRA_TEXT, text)
+            startActivity(Intent.createChooser(send, "傳送診斷紀錄（已同時複製）"))
+        } catch (_: Throwable) {
+            toast("已複製診斷紀錄，請到 Claude App 貼上")
         }
     }
 

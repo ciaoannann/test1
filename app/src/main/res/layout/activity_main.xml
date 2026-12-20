@@ -92,6 +92,12 @@
         android:text="鏡像：未開啟"
         android:textSize="13sp" />
 
+    <Button
+        android:id="@+id/btn_log"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="傳送診斷紀錄給 Claude" />
+
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
