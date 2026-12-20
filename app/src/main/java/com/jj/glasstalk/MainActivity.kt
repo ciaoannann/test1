@@ -2,10 +2,12 @@ package com.jj.glasstalk
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.AdapterView
@@ -26,6 +28,7 @@ class MainActivity : Activity() {
     private lateinit var tvGlasses: TextView
     private lateinit var tvTalk: TextView
     private lateinit var tvDiag: TextView
+    private lateinit var tvMirror: TextView
     private lateinit var tvTranscript: TextView
     private lateinit var scroll: ScrollView
     private lateinit var btnConnect: Button
@@ -44,6 +47,7 @@ class MainActivity : Activity() {
         tvGlasses = findViewById(R.id.tv_glasses)
         tvTalk = findViewById(R.id.tv_talk)
         tvDiag = findViewById(R.id.tv_diag)
+        tvMirror = findViewById(R.id.tv_mirror)
         tvTranscript = findViewById(R.id.tv_transcript)
         scroll = findViewById(R.id.scroll)
         btnConnect = findViewById(R.id.btn_connect)
@@ -53,6 +57,7 @@ class MainActivity : Activity() {
         spMode = findViewById(R.id.sp_mode)
 
         btnConnect.setOnClickListener { onConnectClicked() }
+        findViewById<Button>(R.id.btn_mirror).setOnClickListener { onMirrorClicked() }
         btnTalk.setOnClickListener { onTalkClicked() }
         btnSkip.setOnClickListener {
             if (TalkState.running) startService(TalkService.intent(this, TalkService.ACTION_SKIP))
@@ -107,6 +112,7 @@ class MainActivity : Activity() {
         super.onStart()
         TalkState.listener = { render() }
         GlassesLink.onStateChanged = { render() }
+        MirrorState.listener = { render() }
         spMode.setSelection(Mode.entries.indexOf(Prefs.mode))
         render()
     }
@@ -114,6 +120,7 @@ class MainActivity : Activity() {
     override fun onStop() {
         TalkState.listener = null
         GlassesLink.onStateChanged = null
+        MirrorState.listener = null
         super.onStop()
     }
 
@@ -131,6 +138,12 @@ class MainActivity : Activity() {
         val diag = GlassesLink.diagnostics()
         tvDiag.text = diag
         tvDiag.visibility = if (diag.isEmpty()) View.GONE else View.VISIBLE
+        tvMirror.text = when {
+            !MirrorService.isEnabled(this) -> "鏡像：未開啟"
+            !MirrorState.sawClaude -> "鏡像：已開啟，等你打開 Claude App"
+            MirrorState.lastText.isEmpty() -> "鏡像：看到 Claude App 了（${MirrorState.lastCount} 段文字），還沒有新內容"
+            else -> "鏡像：${MirrorState.lastText}"
+        }
         btnTalk.text = if (TalkState.running) "停止對話" else "開始對話"
         btnSkip.isEnabled = TalkState.running
         val text = TalkState.transcript.toString()
@@ -171,6 +184,42 @@ class MainActivity : Activity() {
             GlassesLink.AuthOutcome.Cancelled -> toast("已取消授權")
         }
         render()
+    }
+
+    // ───────────────────────── Claude 鏡像 ─────────────────────────
+
+    private fun onMirrorClicked() {
+        if (MirrorService.isEnabled(this)) {
+            AlertDialog.Builder(this)
+                .setTitle("Claude 鏡像已開啟")
+                .setMessage(
+                    "現在打開 Claude App 用語音或打字對話，新出現的文字會顯示在鏡片上。\n\n" +
+                        "要關掉的話，到無障礙設定把「GlassTalk Claude 鏡像」關閉。"
+                )
+                .setPositiveButton("知道了", null)
+                .setNegativeButton("去設定") { _, _ -> openAccessibilitySettings() }
+                .show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("開啟 Claude 鏡像")
+            .setMessage(
+                "接下來會進到系統的無障礙設定。請找到「GlassTalk Claude 鏡像」並打開。\n\n" +
+                    "它只讀 Claude App 畫面上的文字，用來顯示在鏡片上。\n\n" +
+                    "如果開關是灰的、寫著「受限制的設定」：到手機的 設定 → 應用程式 → GlassTalk 鏡語，" +
+                    "按右上角三個點，選「允許受限制的設定」，再回來開一次。"
+            )
+            .setPositiveButton("前往設定") { _, _ -> openAccessibilitySettings() }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun openAccessibilitySettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        } catch (_: Throwable) {
+            toast("打不開無障礙設定，請從手機的設定手動進去")
+        }
     }
 
     // ───────────────────────── 對話 ─────────────────────────

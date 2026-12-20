@@ -79,6 +79,19 @@
             android:text="設定" />
     </LinearLayout>
 
+    <Button
+        android:id="@+id/btn_mirror"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Claude 鏡像（不扣 API）" />
+
+    <TextView
+        android:id="@+id/tv_mirror"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="鏡像：未開啟"
+        android:textSize="13sp" />
+
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

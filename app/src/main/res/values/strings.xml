@@ -2,4 +2,6 @@
 <resources>
     <string name="app_name">GlassTalk 鏡語</string>
     <string name="settings">設定</string>
+    <string name="mirror_label">GlassTalk Claude 鏡像</string>
+    <string name="mirror_desc">開啟後，GlassTalk 會讀取 Claude App 畫面上的對話文字，並顯示在 Rokid 眼鏡的鏡片上。只讀 Claude App，不讀其他 App，也不會把文字傳到眼鏡以外的地方。</string>
 </resources>
