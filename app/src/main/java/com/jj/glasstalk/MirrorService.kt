@@ -10,6 +10,7 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -102,6 +103,7 @@ class MirrorService : AccessibilityService() {
         private const val SNAPSHOT_INTERVAL_MS = 15_000L
         private const val HEARTBEAT_INTERVAL_MS = 30_000L
         private const val WATCH_INTERVAL_MS = 2_000L
+        private const val OFF_SCREEN_HINT_MS = 4_000L
 
         /** 就算系統沒通知畫面有變，也每隔這麼久自己去看一次。 */
         private const val POLL_INTERVAL_MS = 1_200L
@@ -169,7 +171,8 @@ class MirrorService : AccessibilityService() {
     private val pollRunnable = object : Runnable {
         override fun run() {
             val recent = System.currentTimeMillis() - lastClaudeEventAt < POLL_ACTIVE_WINDOW_MS
-            if (screenOn && recent && !scanPosted) {
+            // 剛啟動時還沒收過 Claude 的動靜，但只要手機正在語音通話中，也要去看
+            if (screenOn && (recent || callActive()) && !scanPosted) {
                 quietScan = true
                 try {
                     scan()
@@ -231,6 +234,36 @@ class MirrorService : AccessibilityService() {
     }
 
     private var lastQuietMissAt = 0L
+    private var offScreenSince = 0L
+    private var hintShown = false
+
+    private fun audioMode(): Int = try {
+        (getSystemService(Context.AUDIO_SERVICE) as AudioManager).mode
+    } catch (_: Throwable) {
+        -1
+    }
+
+    /** 手機是不是正在語音通話（Claude 的語音對話會讓手機進入通話音訊模式）。 */
+    private fun callActive(): Boolean {
+        val mode = audioMode()
+        return mode == AudioManager.MODE_IN_COMMUNICATION || mode == AudioManager.MODE_IN_CALL
+    }
+
+    /**
+     * 語音對話在進行，但手機畫面不在 Claude App：這時讀不到字。
+     * 與其讓鏡片停在舊的字，不如直接在鏡片上說清楚要做什麼。
+     */
+    private fun hintIfTalkingOffScreen() {
+        val now = System.currentTimeMillis()
+        if (offScreenSince == 0L) offScreenSince = now
+        if (hintShown || now - offScreenSince < OFF_SCREEN_HINT_MS) return
+        val talking = callActive() || now - lastClaudeEventAt < 20_000L
+        if (!talking || !screenOn || TalkState.running) return
+        hintShown = true
+        DiagLog.add("鏡像", "語音對話進行中，但手機畫面不在 Claude App。已在鏡片上提示。音訊模式=${audioMode()}")
+        GlassesLink.useMirrorLayout(true)
+        GlassesLink.setStatusAndBody(STATUS, "手機畫面不在 Claude App，讀不到字。\n請打開 Claude App，停在對話那一頁。")
+    }
 
     /** 定時檢查時讀不到 Claude 畫面：每半分鐘記一次當時手機前景是什麼，用來查「卡住」到底卡在哪。 */
     private fun logQuietMiss(active: AccessibilityNodeInfo?) {
@@ -247,7 +280,9 @@ class MirrorService : AccessibilityService() {
             }
         } catch (_: Throwable) {
         }
-        sb.append(" 距上次 Claude 動靜=").append((now - lastClaudeEventAt) / 1000).append("秒")
+        sb.append(" 距上次 Claude 動靜=")
+            .append(if (lastClaudeEventAt == 0L) "從未" else "${(now - lastClaudeEventAt) / 1000}秒")
+        sb.append(" 通話中=").append(callActive()).append(" 音訊模式=").append(audioMode())
         DiagLog.add("鏡像", sb.toString())
     }
 
@@ -378,6 +413,7 @@ class MirrorService : AccessibilityService() {
         val root = findClaudeRoot()
         if (root == null) {
             needPrime = true
+            hintIfTalkingOffScreen()
             if (quietScan) return
             issue("找不到 Claude 視窗")
             releaseScreen("Claude App 不在畫面上")
@@ -387,6 +423,9 @@ class MirrorService : AccessibilityService() {
             }
             return
         }
+
+        offScreenSince = 0L
+        hintShown = false
 
         val texts = ArrayList<String>()
         val tops = ArrayList<Int>()

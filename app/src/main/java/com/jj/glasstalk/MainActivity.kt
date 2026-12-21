@@ -199,10 +199,11 @@ class MainActivity : Activity() {
             AlertDialog.Builder(this)
                 .setTitle("Claude 鏡像已開啟")
                 .setMessage(
-                    "現在打開 Claude App 用語音或打字對話，新出現的文字會顯示在鏡片上。\n\n" +
+                    "手機要停在 Claude App 的對話畫面，新出現的文字才會顯示在鏡片上。" +
+                        "語音對話可以在背景繼續講，但畫面不在 Claude App 就讀不到字。\n\n" +
                         "要關掉的話，到無障礙設定把「GlassTalk Claude 鏡像」關閉。"
                 )
-                .setPositiveButton("知道了", null)
+                .setPositiveButton("打開 Claude App") { _, _ -> openClaude() }
                 .setNegativeButton("去設定") { _, _ -> openAccessibilitySettings() }
                 .show()
             return
@@ -218,6 +219,21 @@ class MainActivity : Activity() {
             .setPositiveButton("前往設定") { _, _ -> openAccessibilitySettings() }
             .setNegativeButton("取消", null)
             .show()
+    }
+
+    /** 把 Claude App 叫到前面，停在它原本的畫面（語音對話不會中斷）。 */
+    private fun openClaude() {
+        val pkg = MirrorState.claudePackage.ifEmpty { "com.anthropic.claude" }
+        try {
+            val intent = packageManager.getLaunchIntentForPackage(pkg)
+            if (intent == null) {
+                toast("找不到 Claude App，請自己打開它")
+                return
+            }
+            startActivity(intent)
+        } catch (_: Throwable) {
+            toast("打不開 Claude App，請自己打開它")
+        }
     }
 
     private fun openAccessibilitySettings() {

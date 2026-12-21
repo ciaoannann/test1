@@ -206,9 +206,15 @@ object GlassesLink {
 
     // ───────────────────────── 連線 ─────────────────────────
 
+    private var lastLoggedConnected: Boolean? = null
+
     private val deviceCallback = object : IDeviceStatusCallback.Stub() {
         override fun onDeviceConnectChanged(connected: Boolean) {
-            note("眼鏡連線狀態：$connected")
+            // 眼鏡沒開的時候 Hi Rokid 會每 40 秒回報一次 false，只在有變化時才記
+            if (lastLoggedConnected != connected) {
+                lastLoggedConnected = connected
+                note("眼鏡連線狀態：$connected")
+            }
             main.post {
                 btConnected = connected
                 onLinkStateChanged()
