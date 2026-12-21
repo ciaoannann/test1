@@ -196,7 +196,10 @@ class MainActivity : Activity() {
 
     private fun applyAuth(outcome: GlassesLink.AuthOutcome) {
         when (outcome) {
-            is GlassesLink.AuthOutcome.Success -> GlassesLink.connect(this, outcome.token)
+            is GlassesLink.AuthOutcome.Success -> {
+                GlassesLink.greet()
+                GlassesLink.connect(this, outcome.token)
+            }
             is GlassesLink.AuthOutcome.Failed -> toast("授權失敗：${outcome.message}")
             GlassesLink.AuthOutcome.Cancelled -> toast("已取消授權")
         }

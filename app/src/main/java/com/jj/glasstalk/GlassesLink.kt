@@ -83,8 +83,17 @@ object GlassesLink {
     private var service: IMediaStreamService? = null
     private var bound = false
 
-    private var statusText = "GlassTalk"
-    private var bodyText = "已連線，可以開始對話"
+    // 一開始是空的。紀錄顯示：手機把 GlassTalk 收掉又叫起來時，會自己重連，
+    // 這時鏡片不該突然跳出「已連線」那句話去吵使用者。
+    private var statusText = ""
+    private var bodyText = ""
+
+    /** 使用者自己按「連接眼鏡」成功時，才在鏡片上打一聲招呼。 */
+    fun greet() {
+        statusText = "GlassTalk"
+        bodyText = "已連線，可以開始對話"
+        pushIfChanged()
+    }
     private var sentStatus: String? = null
     private var sentBody: String? = null
     private var lastOpenAt = 0L
