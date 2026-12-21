@@ -130,7 +130,14 @@ class MainActivity : Activity() {
         MirrorState.listener = { render() }
         spMode.setSelection(Mode.entries.indexOf(Prefs.mode))
         render()
+        // 讀眼鏡電量要「附近裝置」權限（藍牙）。只問一次，不給也不影響其他功能。
+        if (!askedBluetooth && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+            askedBluetooth = true
+            requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), 2002)
+        }
     }
+
+    private var askedBluetooth = false
 
     override fun onStop() {
         TalkState.listener = null

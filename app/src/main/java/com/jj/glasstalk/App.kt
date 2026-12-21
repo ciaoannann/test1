@@ -8,5 +8,6 @@ class App : Application() {
         super.onCreate()
         Prefs.init(this)
         DiagLog.init(this)
+        GlassesBattery.init(this)
     }
 }

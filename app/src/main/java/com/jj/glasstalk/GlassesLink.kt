@@ -47,6 +47,7 @@ object GlassesLink {
 
     private const val ID_STATUS = "tv_status"
     private const val ID_BODY = "tv_body"
+    private const val ID_STEP = "tv_step"
     private const val CONNECT_TIMEOUT_MS = 20_000L
     private const val REOPEN_MIN_INTERVAL_MS = 3_000L
     private const val MAX_OPEN_RETRIES = 8
@@ -701,7 +702,12 @@ object GlassesLink {
         if (layoutOverride != null) return
         val updates = JSONArray()
         if (statusText != sentStatus) {
-            updates.put(updateItem(ID_STATUS, statusText))
+            if (stepLineLayout()) {
+                updates.put(updateItem(ID_STEP, stepPart()))
+                updates.put(updateItem(ID_STATUS, clockPart()))
+            } else {
+                updates.put(updateItem(ID_STATUS, statusText))
+            }
         }
         if (bodyText != sentBody) {
             updates.put(updateItem(ID_BODY, bodyText))
@@ -822,6 +828,13 @@ object GlassesLink {
     }
 
     /** 鏡片畫面：上面一行小字狀態，下面是字幕。鏡片是單色綠光，黑色等於透明。 */
+    /** 字幕底下固定兩行小字的排法：上面一行靠左是「Claude 正在做什麼」，下面一行靠右是電量、天氣、時間。 */
+    private fun stepLineLayout(): Boolean = mirrorLayout && Prefs.mirrorClockPinned
+
+    // 這個排法下，狀態文字是「正在做什麼\n電量 天氣 時間」兩行，送到鏡片時拆給兩個元件
+    private fun stepPart(): String = (if (statusText.contains('\n')) statusText.substringBefore('\n') else "").ifEmpty { " " }
+    private fun clockPart(): String = if (statusText.contains('\n')) statusText.substringAfter('\n') else statusText
+
     private fun buildLayoutJson(): String {
         val status = JSONObject()
             .put("type", "TextView")
@@ -865,11 +878,25 @@ object GlassesLink {
                     .put("paddingBottom", "12dp")
             )
             .put("children", JSONArray().put(status).put(body))
-        if (mirrorLayout && Prefs.mirrorClockPinned) {
-            // 時間（和天氣）釘在字幕正下方、靠右：整塊貼著鏡片底，最底下那行固定是它，字幕從它上面往上長。
-            // 右上角試過（build-51/53），離貼底的字幕太遠，眼睛要跑一大段，所以搬回底下。
-            status.getJSONObject("props").put("gravity", "end").put("marginBottom", "0dp").put("marginTop", "4dp")
-            root.put("children", JSONArray().put(body).put(status))
+        if (stepLineLayout()) {
+            // 整塊貼著鏡片底。由上到下：字幕（往上長）、「Claude 正在做什麼」靠左、電量天氣時間靠右。
+            // 下面兩行位置固定；「正在做什麼」沒事時是一行空白，不拿掉，字幕才不會跟著跳。
+            // 右上角試過（build-51/53），離貼底的字幕太遠，所以放底下。
+            status.getJSONObject("props").put("gravity", "end").put("marginBottom", "0dp").put("text", clockPart())
+            val step = JSONObject()
+                .put("type", "TextView")
+                .put(
+                    "props", JSONObject()
+                        .put("id", ID_STEP)
+                        .put("layout_width", "match_parent")
+                        .put("layout_height", "wrap_content")
+                        .put("text", stepPart())
+                        .put("textColor", "#FF00FF00")
+                        .put("textSize", "14sp")
+                        .put("gravity", "start")
+                        .put("marginTop", "4dp")
+                )
+            root.put("children", JSONArray().put(body).put(step).put(status))
         }
         return root.toString()
     }
