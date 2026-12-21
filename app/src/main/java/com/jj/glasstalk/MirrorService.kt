@@ -561,7 +561,6 @@ class MirrorService : AccessibilityService() {
 
     private var lastRegionBody = ""
     private val rights = ArrayList<Int>()
-    private var claudeColumn = -1
     private var lastRegionLogAt = 0L
 
     private fun screenHeight(): Int = try {
@@ -587,11 +586,8 @@ class MirrorService : AccessibilityService() {
         showRegionMark(bandTop, bandBottom)
         // 分區：依照紀錄裡量到的版面，分出 Claude 的話、使用者的話、工作步驟、其他
         val width = resources.displayMetrics.widthPixels.coerceAtLeast(1)
-        for (i in 0 until texts.size) {
-            val l = lefts[i]
-            if (l > width * 10 / 100 && l < width * 13 / 100 && (claudeColumn < 0 || l < claudeColumn)) claudeColumn = l
-        }
-        val base = if (claudeColumn > 0) claudeColumn else width * 1146 / 10000
+        // 不再「學」Claude 那一欄在哪：上一版看過打字畫面的條列之後學錯位置，回到語音畫面就把所有話都當成步驟藏掉了
+        val base = width * 1157 / 10000
         val kinds = IntArray(texts.size)
         var nUser = 0
         var nStep = 0
@@ -601,15 +597,14 @@ class MirrorService : AccessibilityService() {
             val l = lefts[i]
             val rightGap = width - (rights.getOrNull(i) ?: width)
             kinds[i] = when {
+                // 使用者的泡泡：靠右，右邊留的空隙固定
                 l >= width * 17 / 100 && rightGap >= width * 80 / 1000 && rightGap <= width * 95 / 1000 -> KIND_USER
-                // 比語音對話的那一欄更靠左：打字聊天畫面裡 Claude 的話就排在這裡（左緣約 70）。
-                // 只有很短的零碎字才藏起來；語音對話時最底下那行是使用者正在講的話。
-                l < base - width * 2 / 100 -> when {
-                    tops[i] > screen * 80 / 100 && claudeColumn > 0 -> KIND_USER
-                    texts[i].length <= 8 -> KIND_HIDDEN
-                    else -> KIND_CLAUDE
-                }
-                l > base && l <= base + width * 4 / 100 -> KIND_STEP
+                // 語音對話時最底下那行：使用者正在講的話
+                l >= width * 52 / 1000 && l <= width * 65 / 1000 && tops[i] > screen * 80 / 100 -> KIND_USER
+                // 工作步驟（思考中、正在搜尋…）：比 Claude 的話偏右一點點
+                l > base && l <= width * 155 / 1000 -> KIND_STEP
+                // 貼著左邊的很短的字：零碎的標籤
+                l < width * 10 / 100 && texts[i].length <= 8 -> KIND_HIDDEN
                 else -> KIND_CLAUDE
             }
             when (kinds[i]) {
@@ -704,7 +699,7 @@ class MirrorService : AccessibilityService() {
         val now = System.currentTimeMillis()
         if (now - lastRegionLogAt > 10_000L) {
             lastRegionLogAt = now
-            DiagLog.add("鏡像", "區域：畫面 ${texts.size} 段，範圍 $bandTop–$bandBottom，取 $picked 句（其中表格 $tableRows 列），共 ${body.length} 字；分區：使用者 $nUser 步驟 $nStep 隱藏 $nHidden Claude欄=$base")
+            DiagLog.add("鏡像", "區域：畫面 ${texts.size} 段，範圍 $bandTop–$bandBottom，取 $picked 句（其中表格 $tableRows 列），共 ${body.length} 字；分區：使用者 $nUser 步驟 $nStep 隱藏 $nHidden 步驟界線=$base")
         }
         if (status + "\n" + body == lastRegionBody) {
             MirrorState.changed()
