@@ -560,7 +560,7 @@ object GlassesLink {
         lastOpenAt = now
         lastPushAt = now
         try {
-            val json = buildLayoutJson()
+            val json = layoutOverride ?: buildLayoutJson()
             sentStatus = statusText
             sentBody = bodyText
             val ok = svc.openCustomView(json)
@@ -630,6 +630,8 @@ object GlassesLink {
             ensureViewOpen()
             return
         }
+        // 圖形測試畫面開著的時候，不要用字幕去更新它（它沒有字幕那兩個元件）
+        if (layoutOverride != null) return
         val updates = JSONArray()
         if (statusText != sentStatus) {
             updates.put(updateItem(ID_STATUS, statusText))
@@ -662,6 +664,93 @@ object GlassesLink {
             .put("action", "update")
             .put("id", id)
             .put("props", JSONObject().put("text", text))
+    }
+
+    // ───────────── 圖形測試：看鏡片畫不畫得出並排的欄位、長條和符號 ─────────────
+
+    private var layoutOverride: String? = null
+    private val endTestRunnable = Runnable {
+        layoutOverride = null
+        note("圖形測試結束，換回字幕畫面")
+        reopenView()
+    }
+
+    /** 在鏡片上畫一張範例圖卡 40 秒，之後自動換回字幕。回傳 false 代表眼鏡還沒連上。 */
+    fun showTestCard(): Boolean {
+        if (service == null || !linkReady) return false
+        layoutOverride = buildTestCardJson()
+        note("圖形測試：送出範例圖卡")
+        reopenView()
+        main.removeCallbacks(endTestRunnable)
+        main.postDelayed(endTestRunnable, 40_000L)
+        return true
+    }
+
+    private fun textNode(text: String, size: Int, width: String = "wrap_content"): JSONObject =
+        JSONObject().put("type", "TextView").put(
+            "props", JSONObject()
+                .put("layout_width", width)
+                .put("layout_height", "wrap_content")
+                .put("text", text)
+                .put("textColor", "#FF00FF00")
+                .put("textSize", "${size}sp")
+                .put("gravity", "center")
+        )
+
+    private fun buildTestCardJson(): String {
+        val days = arrayOf("一", "二", "三", "四", "五", "六", "日")
+        val highs = intArrayOf(16, 21, 24, 23, 19, 12, 14)
+        val marks = arrayOf("☂", "☁", "☀", "☁", "☂", "☂", "☁")
+        val columns = JSONArray()
+        for (i in days.indices) {
+            val bar = JSONObject().put("type", "TextView").put(
+                "props", JSONObject()
+                    .put("layout_width", "16dp")
+                    .put("layout_height", "${(highs[i] - 8) * 4}dp")
+                    .put("text", "")
+                    .put("backgroundColor", "#FF00FF00")
+            )
+            val column = JSONObject().put("type", "LinearLayout").put(
+                "props", JSONObject()
+                    .put("layout_width", "40dp")
+                    .put("layout_height", "wrap_content")
+                    .put("orientation", "vertical")
+                    .put("gravity", "center_horizontal")
+            ).put(
+                "children", JSONArray()
+                    .put(textNode(marks[i], 14))
+                    .put(textNode(highs[i].toString(), 13))
+                    .put(bar)
+                    .put(textNode(days[i], 13))
+            )
+            columns.put(column)
+        }
+        val chart = JSONObject().put("type", "LinearLayout").put(
+            "props", JSONObject()
+                .put("layout_width", "match_parent")
+                .put("layout_height", "wrap_content")
+                .put("orientation", "horizontal")
+                .put("gravity", "bottom")
+        ).put("children", columns)
+        val root = JSONObject().put("type", "LinearLayout").put(
+            "props", JSONObject()
+                .put("id", "root")
+                .put("layout_width", "match_parent")
+                .put("layout_height", "match_parent")
+                .put("orientation", "vertical")
+                .put("gravity", "bottom")
+                .put("backgroundColor", "#FF000000")
+                .put("paddingLeft", "12dp")
+                .put("paddingRight", "12dp")
+                .put("paddingTop", "8dp")
+                .put("paddingBottom", "12dp")
+        ).put(
+            "children", JSONArray()
+                .put(textNode("圖形測試：基隆一週高溫", 14, "match_parent"))
+                .put(chart)
+                .put(textNode("符號 ☀☁☂❄ ↑↓ ▁▃▅▇ ●○", 13, "match_parent"))
+        )
+        return root.toString()
     }
 
     /** 鏡片畫面：上面一行小字狀態，下面是字幕。鏡片是單色綠光，黑色等於透明。 */

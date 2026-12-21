@@ -104,6 +104,12 @@
         android:layout_height="wrap_content"
         android:text="傳送診斷紀錄給 Claude" />
 
+    <Button
+        android:id="@+id/btn_draw_test"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="鏡片圖形測試（畫一張範例圖卡）" />
+
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

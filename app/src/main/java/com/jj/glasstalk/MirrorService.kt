@@ -448,7 +448,7 @@ class MirrorService : AccessibilityService() {
             // 區域模式：不猜哪一段是新的，手機螢幕中間是什麼字，鏡片就顯示什麼字
             primed = true
             needPrime = true
-            renderRegion(texts, tops, bottoms, shape)
+            renderRegion(texts, tops, lefts, bottoms, shape)
             return
         }
 
@@ -570,19 +570,63 @@ class MirrorService : AccessibilityService() {
      * 區域模式：手機螢幕上有一段固定的區域（畫一個綠色的框標出來）。
      * 落在區域裡的句子整句顯示，滑出去就整句消失，不再用字數去切。
      */
-    private fun renderRegion(texts: List<String>, tops: List<Int>, bottoms: List<Int>, shape: StringBuilder) {
+    private fun renderRegion(texts: List<String>, tops: List<Int>, lefts: List<Int>, bottoms: List<Int>, shape: StringBuilder) {
         // 區域模式不翻頁：之前排著的翻頁一律取消，免得舊頁碼又跳回來
         main.removeCallbacks(pageRunnable)
         val screen = screenHeight()
         val bandTop = screen * Prefs.mirrorRegionPercent / 100
         val bandBottom = minOf(screen, bandTop + screen * Prefs.mirrorRegionHeight / 100)
         showRegionMark(bandTop, bandBottom)
-        val order = (0 until texts.size).sortedWith(compareBy({ tops[it] }, { it }))
+        val order = (0 until texts.size)
+            .filter { bottoms[it] > bandTop && tops[it] < bandBottom }
+            .sortedWith(compareBy({ tops[it] }, { lefts[it] }))
+        // 同一個高度、左右並排的字算同一列（表格、圖卡的一列）
+        val rows = ArrayList<ArrayList<Int>>()
+        for (i in order) {
+            val last = rows.lastOrNull()
+            val head = last?.first()
+            if (head != null && tops[i] < (tops[head] + bottoms[head]) / 2 &&
+                texts[i] != texts[head] && lefts[i] > lefts[last.last()]
+            ) {
+                last.add(i)
+            } else {
+                rows.add(arrayListOf(i))
+            }
+        }
+        // 表格每一欄的寬度：取各列同一欄裡最寬的那個
+        val colWidths = ArrayList<Int>()
+        for (row in rows) {
+            if (row.size < 2) continue
+            for ((c, i) in row.withIndex()) {
+                val w = displayWidth(TextChunker.clean(texts[i]).trim())
+                if (c >= colWidths.size) colWidths.add(w) else if (w > colWidths[c]) colWidths[c] = w
+            }
+        }
         val sb = StringBuilder()
         var picked = 0
+        var tableRows = 0
         var lastAdded = ""
-        outer@ for (i in order) {
-            if (bottoms[i] <= bandTop || tops[i] >= bandBottom) continue
+        outer@ for (row in rows) {
+            if (row.size >= 2) {
+                val line = StringBuilder()
+                for ((c, i) in row.withIndex()) {
+                    val cell = TextChunker.clean(texts[i]).trim().replace('\n', ' ')
+                    line.append(cell)
+                    if (c < row.size - 1) {
+                        // 用全形空白把欄位補齊，鏡片上才會對成一欄一欄
+                        var pad = colWidths[c] - displayWidth(cell) + 2
+                        while (pad >= 2) { line.append('\u3000'); pad -= 2 }
+                        if (pad == 1) line.append(' ')
+                    }
+                }
+                if (sb.isNotEmpty() && sb.length + line.length > REGION_MAX_CHARS) break@outer
+                if (sb.isNotEmpty()) sb.append('\n')
+                sb.append(line)
+                picked++
+                tableRows++
+                continue
+            }
+            val i = row[0]
             val text = TextChunker.clean(texts[i]).trim()
             if (text.isEmpty() || text == lastAdded) continue
             lastAdded = text
@@ -614,7 +658,7 @@ class MirrorService : AccessibilityService() {
         val now = System.currentTimeMillis()
         if (now - lastRegionLogAt > 10_000L) {
             lastRegionLogAt = now
-            DiagLog.add("鏡像", "區域：畫面 ${texts.size} 段，範圍 $bandTop–$bandBottom，取 $picked 句，共 ${body.length} 字")
+            DiagLog.add("鏡像", "區域：畫面 ${texts.size} 段，範圍 $bandTop–$bandBottom，取 $picked 句（其中表格 $tableRows 列），共 ${body.length} 字")
         }
         if (body == lastRegionBody) {
             MirrorState.changed()
@@ -634,6 +678,13 @@ class MirrorService : AccessibilityService() {
         MirrorState.lastText = body
         GlassesLink.setStatusAndBody("$STATUS · 區域", body)
         MirrorState.changed()
+    }
+
+    /** 一段字在鏡片上大約佔幾個半形字寬：中日韓文字算 2，其他算 1。 */
+    private fun displayWidth(text: String): Int {
+        var w = 0
+        for (c in text) w += if (c.code >= 0x2E80) 2 else 1
+        return w
     }
 
     // ───────────── 區域記號：手機畫面上一個綠色的框，標出鏡片讀的是哪一段 ─────────────

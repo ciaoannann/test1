@@ -62,6 +62,14 @@ class MainActivity : Activity() {
         btnConnect.setOnClickListener { onConnectClicked() }
         findViewById<Button>(R.id.btn_mirror).setOnClickListener { onMirrorClicked() }
         findViewById<Button>(R.id.btn_log).setOnClickListener { onLogClicked() }
+        findViewById<Button>(R.id.btn_draw_test).setOnClickListener {
+            val ok = GlassesLink.showTestCard()
+            android.widget.Toast.makeText(
+                this,
+                if (ok) "已送出範例圖卡，請看鏡片（40 秒後自動換回字幕）" else "眼鏡還沒連上，請先按「連接眼鏡」",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+        }
         findViewById<Button>(R.id.btn_teach).setOnClickListener { onTeachClicked() }
         btnTalk.setOnClickListener { onTalkClicked() }
         btnSkip.setOnClickListener {
