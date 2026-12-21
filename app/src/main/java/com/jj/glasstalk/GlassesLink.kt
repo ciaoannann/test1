@@ -749,6 +749,7 @@ object GlassesLink {
                 .put(textNode("圖形測試：基隆一週高溫", 14, "match_parent"))
                 .put(chart)
                 .put(textNode("符號 ☀☁☂❄ ↑↓ ▁▃▅▇ ●○", 13, "match_parent"))
+                .put(textNode("卡片候選 1✉ 2📄 3❏ 4☰ 5✎ 6▤ 7📝", 15, "match_parent"))
         )
         return root.toString()
     }
