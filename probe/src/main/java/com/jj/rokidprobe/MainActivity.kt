@@ -2,7 +2,10 @@ package com.jj.rokidprobe
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Context
 import android.content.Intent
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
 import android.graphics.Typeface
 import android.os.Bundle
 import android.text.InputType
@@ -14,6 +17,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -77,6 +82,118 @@ echo
 echo "== 結束 =="
 """.trimIndent()
 
+    // 第二種探測：眼鏡用 WiFi 跟手機連著的時候，看它在網路上是誰、偵錯的門有沒有開
+    private val netScript = """
+P=com.rokid.sprite.global.aiapp
+echo "== 手機現在的網路介面 =="
+ip -4 addr 2>/dev/null | grep -E "^[0-9]+:|inet " | cut -c1-120
+echo
+echo "== 路由 =="
+ip route 2>/dev/null | cut -c1-120 | head -20
+echo
+echo "== 同一個網路上看得到的裝置（NEIGH）=="
+ip -4 neigh 2>/dev/null | sed -E 's/([0-9A-Fa-f]{2}:){4}/XX:XX:XX:XX:/g' | head -40
+echo
+echo "== WiFi 直連（P2P）狀態 =="
+dumpsys wifip2p 2>/dev/null | grep -iE "groupFormed|isGroupOwner|mNetworkInfo|interface:|deviceName|GO:|Client:|curState" | sed -E 's/([0-9A-Fa-f]{2}:){4}/XX:XX:XX:XX:/g' | cut -c1-200 | head -30
+echo
+echo "== Hi Rokid 紀錄裡跟 WiFi 連線有關的行（含密碼字眼的行不收）=="
+for pid in ${'$'}(ps -A 2>/dev/null | grep -i rokid | grep -v rokidprobe | awk '{print ${'$'}2}'); do
+  logcat -d --pid=${'$'}pid -t 8000 2>/dev/null | grep -iE "wifi|p2p|hotspot|softap|adb|debug" | grep -viE "pass|psk|pwd|secret|token|key" | sed -E 's/([0-9A-Fa-f]{2}:){4}/XX:XX:XX:XX:/g' | cut -c1-220 | tail -40
+done
+echo
+echo "== 結束 =="
+""".trimIndent()
+
+    private fun runSu(sc: String, seconds: Long): String = try {
+        val p = ProcessBuilder("su").redirectErrorStream(true).start()
+        p.outputStream.use { it.write((sc + "\nexit\n").toByteArray()) }
+        val sb = StringBuilder()
+        val reader = Thread {
+            try {
+                p.inputStream.bufferedReader().forEachLine { if (sb.length < 200_000) sb.append(it).append('\n') }
+            } catch (_: Exception) {
+            }
+        }
+        reader.start()
+        if (!p.waitFor(seconds, TimeUnit.SECONDS)) {
+            p.destroy()
+            sb.append("\n（超過 ${'$'}seconds 秒，先停下來）\n")
+        }
+        reader.join(2000)
+        if (sb.isBlank()) "沒有拿到任何內容。可能是 root 權限被拒絕了。\n" else sb.toString()
+    } catch (e: Exception) {
+        "跑不起來：${'$'}{e.javaClass.simpleName}\n"
+    }
+
+    private fun knock(ip: String, port: Int): String = try {
+        Socket().use { it.connect(InetSocketAddress(ip, port), 700) }
+        "開著"
+    } catch (e: java.net.ConnectException) {
+        "關著"
+    } catch (e: java.net.SocketTimeoutException) {
+        "沒回應"
+    } catch (e: Exception) {
+        e.javaClass.simpleName
+    }
+
+    /** 用系統的服務搜尋，找有沒有裝置在廣播「我可以無線偵錯」。 */
+    private fun findAdbServices(sb: StringBuilder) {
+        val nsd = getSystemService(Context.NSD_SERVICE) as NsdManager
+        val found = java.util.Collections.synchronizedList(ArrayList<String>())
+        val listeners = ArrayList<NsdManager.DiscoveryListener>()
+        for (type in listOf("_adb-tls-connect._tcp", "_adb-tls-pairing._tcp", "_adb._tcp")) {
+            val l = object : NsdManager.DiscoveryListener {
+                override fun onStartDiscoveryFailed(t: String?, e: Int) { found.add("${'$'}type：搜尋開不起來（${'$'}e）") }
+                override fun onStopDiscoveryFailed(t: String?, e: Int) {}
+                override fun onDiscoveryStarted(t: String?) {}
+                override fun onDiscoveryStopped(t: String?) {}
+                override fun onServiceFound(i: NsdServiceInfo) { found.add("${'$'}type：找到 ${'$'}{i.serviceName}") }
+                override fun onServiceLost(i: NsdServiceInfo) {}
+            }
+            try {
+                nsd.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, l)
+                listeners.add(l)
+            } catch (e: Exception) {
+                found.add("${'$'}type：${'$'}{e.javaClass.simpleName}")
+            }
+        }
+        Thread.sleep(6000)
+        for (l in listeners) try { nsd.stopServiceDiscovery(l) } catch (_: Exception) {}
+        sb.append("== 有沒有裝置在廣播無線偵錯（找 6 秒）==\n")
+        if (found.isEmpty()) sb.append("沒有找到\n") else found.distinct().forEach { sb.append(it).append('\n') }
+        sb.append('\n')
+    }
+
+    private fun runNet() {
+        btnRun.isEnabled = false
+        out.text = "正在找眼鏡的 WiFi 門，大概二十秒…"
+        Thread {
+            val sb = StringBuilder()
+            val base = runSu(netScript, 60)
+            sb.append(base).append('\n')
+            // 候選：同網路上看得到的裝置和預設閘道。只碰區域網路的位址。
+            val ips = LinkedHashSet<String>()
+            Regex("(?m)^(\\d+\\.\\d+\\.\\d+\\.\\d+) dev (\\S+)").findAll(base).forEach { ips.add(it.groupValues[1]) }
+            Regex("via (\\d+\\.\\d+\\.\\d+\\.\\d+)").findAll(base).forEach { ips.add(it.groupValues[1]) }
+            val local = ips.filter { it.startsWith("192.168.") || it.startsWith("10.") || Regex("^172\\.(1[6-9]|2\\d|3[01])\\.").containsMatchIn(it) }.take(12)
+            sb.append("== 敲門（5555 是偵錯常用的埠）==\n")
+            if (local.isEmpty()) sb.append("網路上沒有看到別的裝置。眼鏡可能還沒用 WiFi 連上手機。\n")
+            for (ip in local) {
+                val r = listOf(5555, 5037, 8080, 80).joinToString("  ") { "${'$'}it ${'$'}{knock(ip, it)}" }
+                sb.append("${'$'}ip → ${'$'}r\n")
+            }
+            sb.append('\n')
+            try { findAdbServices(sb) } catch (e: Exception) { sb.append("服務搜尋出錯：${'$'}{e.javaClass.simpleName}\n") }
+            val stamp = SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date())
+            report = "Rokid 探測報告（WiFi）${'$'}stamp\n\n${'$'}sb"
+            runOnUiThread {
+                out.text = report
+                btnRun.isEnabled = true
+            }
+        }.start()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val pad = (16 * resources.displayMetrics.density).toInt()
@@ -91,10 +208,14 @@ echo "== 結束 =="
             textSize = 15f
         })
         btnRun = Button(this).apply {
-            text = "開始找"
+            text = "開始找（電量 / 充電資料）"
             setOnClickListener { run() }
         }
         root.addView(btnRun, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        root.addView(Button(this).apply {
+            text = "找眼鏡的 WiFi 門（先在 Hi Rokid 用 WiFi 連上眼鏡）"
+            setOnClickListener { runNet() }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(Button(this).apply {
             text = "用 Gmail 把報告寄給自己"
             setOnClickListener { send(false) }
