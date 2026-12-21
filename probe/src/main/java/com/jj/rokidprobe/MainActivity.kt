@@ -125,12 +125,12 @@ echo "== 結束 =="
         reader.start()
         if (!p.waitFor(seconds, TimeUnit.SECONDS)) {
             p.destroy()
-            sb.append("\n（超過 ${'$'}seconds 秒，先停下來）\n")
+            sb.append("\n（超過 $seconds 秒，先停下來）\n")
         }
         reader.join(2000)
         if (sb.isBlank()) "沒有拿到任何內容。可能是 root 權限被拒絕了。\n" else sb.toString()
     } catch (e: Exception) {
-        "跑不起來：${'$'}{e.javaClass.simpleName}\n"
+        "跑不起來：${e.javaClass.simpleName}\n"
     }
 
     private fun knock(ip: String, port: Int): String = try {
@@ -151,18 +151,18 @@ echo "== 結束 =="
         val listeners = ArrayList<NsdManager.DiscoveryListener>()
         for (type in listOf("_adb-tls-connect._tcp", "_adb-tls-pairing._tcp", "_adb._tcp")) {
             val l = object : NsdManager.DiscoveryListener {
-                override fun onStartDiscoveryFailed(t: String?, e: Int) { found.add("${'$'}type：搜尋開不起來（${'$'}e）") }
+                override fun onStartDiscoveryFailed(t: String?, e: Int) { found.add("$type：搜尋開不起來（$e）") }
                 override fun onStopDiscoveryFailed(t: String?, e: Int) {}
                 override fun onDiscoveryStarted(t: String?) {}
                 override fun onDiscoveryStopped(t: String?) {}
-                override fun onServiceFound(i: NsdServiceInfo) { found.add("${'$'}type：找到 ${'$'}{i.serviceName}") }
+                override fun onServiceFound(i: NsdServiceInfo) { found.add("$type：找到 ${i.serviceName}") }
                 override fun onServiceLost(i: NsdServiceInfo) {}
             }
             try {
                 nsd.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, l)
                 listeners.add(l)
             } catch (e: Exception) {
-                found.add("${'$'}type：${'$'}{e.javaClass.simpleName}")
+                found.add("$type：${e.javaClass.simpleName}")
             }
         }
         Thread.sleep(6000)
@@ -179,7 +179,7 @@ echo "== 結束 =="
      * 全部只讀不改。截圖存到手機相簿的 Pictures/RokidProbe，不會自動寄出去。
      */
     private fun adbProbe(ip: String, sb: StringBuilder) {
-        sb.append("== 連進 ${'$'}ip:5555 看看 ==\n")
+        sb.append("== 連進 $ip:5555 看看 ==\n")
         val worker = Thread {
             try {
                 val priv = File(filesDir, "adbkey")
@@ -188,8 +188,8 @@ echo "== 結束 =="
                 val key = AdbKeyPair.read(priv, pub)
                 Dadb.create(ip, 5555, key).use { d ->
                     fun sh(label: String, cmd: String, max: Int = 600) {
-                        val o = try { d.shell(cmd).allOutput.trim() } catch (e: Exception) { "（失敗：${'$'}{e.javaClass.simpleName}）" }
-                        sb.append("${'$'}label：${'$'}{o.take(max)}\n")
+                        val o = try { d.shell(cmd).allOutput.trim() } catch (e: Exception) { "（失敗：${e.javaClass.simpleName}）" }
+                        sb.append("$label：${o.take(max)}\n")
                     }
                     sh("型號", "getprop ro.product.model")
                     sh("系統版本", "getprop ro.build.version.release; getprop ro.build.version.sdk")
@@ -206,7 +206,7 @@ echo "== 結束 =="
                         val bytes = d.open("exec:screencap -p").use { it.source.readByteArray() }
                         val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                         if (bmp == null) {
-                            sb.append("截圖：拿到 ${'$'}{bytes.size} 位元組，但不是看得懂的圖\n")
+                            sb.append("截圖：拿到 ${bytes.size} 位元組，但不是看得懂的圖\n")
                         } else {
                             val name = "lens-" + SimpleDateFormat("MMdd-HHmmss", Locale.US).format(Date()) + ".png"
                             val v = ContentValues().apply {
@@ -216,15 +216,15 @@ echo "== 結束 =="
                             }
                             val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v)
                             if (uri != null) contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
-                            sb.append("截圖：成功，${'$'}{bmp.width}×${'$'}{bmp.height}，存到相簿 Pictures/RokidProbe/${'$'}name\n")
+                            sb.append("截圖：成功，${bmp.width}×${bmp.height}，存到相簿 Pictures/RokidProbe/$name\n")
                             runOnUiThread { shot?.setImageBitmap(bmp) }
                         }
                     } catch (e: Exception) {
-                        sb.append("截圖：失敗（${'$'}{e.javaClass.simpleName} ${'$'}{(e.message ?: "").take(80)}）\n")
+                        sb.append("截圖：失敗（${e.javaClass.simpleName} ${(e.message ?: "").take(80)}）\n")
                     }
                 }
             } catch (e: Exception) {
-                sb.append("連不進去：${'$'}{e.javaClass.simpleName} ${'$'}{(e.message ?: "").take(120)}\n")
+                sb.append("連不進去：${e.javaClass.simpleName} ${(e.message ?: "").take(120)}\n")
                 sb.append("如果鏡片上有跳出「要不要允許偵錯」之類的畫面，請允許之後再按一次。\n")
             }
         }
@@ -255,17 +255,17 @@ echo "== 結束 =="
             for (ip in local) {
                 val res = listOf(5555, 5037, 8080, 80).map { it to knock(ip, it) }
                 if (res.first().second == "開著") open.add(ip)
-                sb.append("${'$'}ip → " + res.joinToString("  ") { "${'$'}{it.first} ${'$'}{it.second}" } + "\n")
+                sb.append("$ip → " + res.joinToString("  ") { "${it.first} ${it.second}" } + "\n")
             }
             sb.append('\n')
             if (open.isEmpty()) sb.append("沒有哪個裝置的 5555 是開著的，這次不連進去。\n\n")
             for (ip in open.take(2)) {
-                runOnUiThread { out.text = "找到開著的門（${'$'}ip），正在連進去…如果鏡片跳出要不要允許，請允許。" }
+                runOnUiThread { out.text = "找到開著的門（$ip），正在連進去…如果鏡片跳出要不要允許，請允許。" }
                 adbProbe(ip, sb)
             }
-            try { findAdbServices(sb) } catch (e: Exception) { sb.append("服務搜尋出錯：${'$'}{e.javaClass.simpleName}\n") }
+            try { findAdbServices(sb) } catch (e: Exception) { sb.append("服務搜尋出錯：${e.javaClass.simpleName}\n") }
             val stamp = SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date())
-            report = "Rokid 探測報告（WiFi）${'$'}stamp\n\n${'$'}sb"
+            report = "Rokid 探測報告（WiFi）$stamp\n\n$sb"
             runOnUiThread {
                 out.text = report
                 btnRun.isEnabled = true
