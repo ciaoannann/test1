@@ -148,7 +148,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="字幕模式：時間固定在鏡片右上角，像手機最上面那一列，不跟著字幕上下移（拿掉這個勾，時間會改成緊貼在字幕上面那行）" />
+            android:text="字幕模式：時間和天氣固定在鏡片最底下靠右，緊貼在最新那句字幕的下面（拿掉這個勾，會改成在字幕上面那行）" />
 
         <CheckBox
             android:id="@+id/cb_weather"

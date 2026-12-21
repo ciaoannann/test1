@@ -808,21 +808,10 @@ object GlassesLink {
             )
             .put("children", JSONArray().put(status).put(body))
         if (mirrorLayout && Prefs.mirrorClockPinned) {
-            // 時間（和天氣）釘在鏡片右上角，像手機最上面那一列：
-            // 最上面一行靠右放小字，下面剩下的空間整塊給字幕，字幕貼著底。（build-51 在鏡片上確認過這個排法可行）
-            status.getJSONObject("props").put("gravity", "end").put("marginBottom", "0dp")
-            val lower = JSONObject()
-                .put("type", "LinearLayout")
-                .put(
-                    "props", JSONObject()
-                        .put("layout_width", "match_parent")
-                        .put("layout_height", "match_parent")
-                        .put("orientation", "vertical")
-                        .put("gravity", "bottom")
-                )
-                .put("children", JSONArray().put(body))
-            root.getJSONObject("props").put("gravity", "top")
-            root.put("children", JSONArray().put(status).put(lower))
+            // 時間（和天氣）釘在字幕正下方、靠右：整塊貼著鏡片底，最底下那行固定是它，字幕從它上面往上長。
+            // 右上角試過（build-51/53），離貼底的字幕太遠，眼睛要跑一大段，所以搬回底下。
+            status.getJSONObject("props").put("gravity", "end").put("marginBottom", "0dp").put("marginTop", "4dp")
+            root.put("children", JSONArray().put(body).put(status))
         }
         return root.toString()
     }
