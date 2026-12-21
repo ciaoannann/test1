@@ -168,6 +168,11 @@ object Prefs {
         get() = sp.getInt("measured_rate_x10", 0)
         set(v) = sp.edit().putInt("measured_rate_x10", v).apply()
 
+    /** 字幕模式：字幕上面那行小字顯示現在幾點幾分。 */
+    var mirrorClock: Boolean
+        get() = sp.getBoolean("mirror_clock", true)
+        set(v) = sp.edit().putBoolean("mirror_clock", v).apply()
+
     /** 使用者按了「讓 Claude 看懂畫面」之後，到這個時間點為止紀錄會多記文字開頭。 */
     var logSnippetsUntil: Long
         get() = sp.getLong("log_snippets_until", 0L)

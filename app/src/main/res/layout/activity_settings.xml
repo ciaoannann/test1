@@ -137,6 +137,13 @@
             android:text="字幕模式：自動配合語速。GlassTalk 量 Claude 每次講話講多久、講了幾個字，算出實際語速來放字；聲音一停就把剩下的字放完（量不到的時候用上面那個數字）" />
 
         <CheckBox
+            android:id="@+id/cb_clock"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="字幕模式：在字幕上面那行小字顯示現在時間（有字幕的時候才顯示；鏡片清空時一起消失）" />
+
+        <CheckBox
             android:id="@+id/cb_region"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

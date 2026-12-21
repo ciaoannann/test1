@@ -857,6 +857,7 @@ class MirrorService : AccessibilityService() {
     private var transcriptLive = ""
     private var transcriptStep = ""
     private var transcriptShown = ""
+    private var transcriptStatusShown = ""
     private var transcriptChangedAt = 0L
     private var transcriptHidden = false
     private var transcriptLogAt = 0L
@@ -1023,9 +1024,18 @@ class MirrorService : AccessibilityService() {
         }
         // 字幕模式只放對話。「正在執行指令」這類工作步驟不顯示：
         // 它一出現、一消失，字幕上面就多一行、少一行，看起來像跳行。
-        val status = if (transcriptBack > 0) "往回看（音量下鍵回到最新）" else ""
-        val key = status + "\n" + body
+        val clock = if (Prefs.mirrorClock) java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(now)) else ""
+        val status = when {
+            transcriptBack > 0 -> "往回看（音量下鍵回到最新）"
+            else -> clock
+        }
+        // 時間每分鐘會變，但那不算「有新的字」，不能讓它把自動清空的倒數重新算
+        val key = (if (transcriptBack > 0) status else "") + "\n" + body
         if (key == transcriptShown) {
+            if (!transcriptHidden && status != transcriptStatusShown && body.isNotEmpty()) {
+                transcriptStatusShown = status
+                GlassesLink.setStatusAndBody(status, body)
+            }
             val idle = Prefs.mirrorAutoHide
             // 量得到聲音起停的話，還在出聲就先不清空（Claude 還在唸）
             val stillTalking = Prefs.mirrorAutoRate && soundTransitions >= 2 && soundPlaying && now - soundStartedAt < 120_000L
@@ -1042,7 +1052,9 @@ class MirrorService : AccessibilityService() {
         transcriptHidden = false
         MirrorState.lastText = body
         GlassesLink.useMirrorLayout(true)
-        GlassesLink.setStatusAndBody(status, body)
+        transcriptStatusShown = status
+        // 沒有字幕的時候連時間也不顯示，鏡片才是乾淨的
+        GlassesLink.setStatusAndBody(if (body.isEmpty()) "" else status, body)
         MirrorState.changed()
     }
 
