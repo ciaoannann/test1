@@ -268,9 +268,11 @@ class MirrorService : AccessibilityService() {
         val talking = callActive() || now - lastClaudeEventAt < 20_000L
         if (!talking || !screenOn || TalkState.running) return
         hintShown = true
-        DiagLog.add("鏡像", "語音對話進行中，但手機畫面不在 Claude App。已在鏡片上提示。音訊模式=${audioMode()}")
-        GlassesLink.useMirrorLayout(true)
-        GlassesLink.setStatusAndBody(STATUS, "手機畫面不在 Claude App，讀不到字。\n請打開 Claude App，停在對話那一頁。")
+        // 使用者說這個提示不用了：離開 Claude App 就把鏡片清空，回來自動接上
+        DiagLog.add("鏡像", "手機畫面不在 Claude App，鏡片清空（回到 Claude App 會自動接上）。音訊模式=${audioMode()}")
+        lastRegionBody = ""
+        regionHidden = false
+        GlassesLink.setStatusAndBody("", "")
     }
 
     /** 定時檢查時讀不到 Claude 畫面：每半分鐘記一次當時手機前景是什麼，用來查「卡住」到底卡在哪。 */
