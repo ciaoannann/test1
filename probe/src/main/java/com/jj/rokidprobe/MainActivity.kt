@@ -181,14 +181,13 @@ echo "== 結束 =="
         sb.append('\n')
     }
 
-    /** 對一台有回應的裝置，把常見範圍的埠掃一遍，看它到底開了哪些門。只做連線測試，不送資料。 */
-    private fun scanPorts(ip: String): List<Int> {
-        val ports = (1..10000) + (30000..49999)
+    /** 對一台裝置把一段範圍的埠敲一遍，看它開了哪些門。只做連線測試，不送資料。 */
+    private fun scanPorts(ip: String, ports: List<Int> = (1..10000) + (30000..49999), timeoutMs: Int = 600): List<Int> {
         val open = java.util.Collections.synchronizedList(ArrayList<Int>())
         val pool = java.util.concurrent.Executors.newFixedThreadPool(256)
         for (p in ports) pool.execute {
             try {
-                Socket().use { it.connect(InetSocketAddress(ip, p), 600) }
+                Socket().use { it.connect(InetSocketAddress(ip, p), timeoutMs) }
                 open.add(p)
             } catch (_: Exception) {
             }
@@ -197,6 +196,47 @@ echo "== 結束 =="
         pool.awaitTermination(150, TimeUnit.SECONDS)
         pool.shutdownNow()
         return open.sorted()
+    }
+
+    /** 畫面上那一行「現在在做什麼」。 */
+    private fun status(msg: String) = runOnUiThread { out.text = msg }
+
+    // 只開一次 root，之後的指令都丟給同一個，手機才不會每秒跳一次「已授予」
+    private var rootProc: Process? = null
+    private var rootIn: java.io.BufferedReader? = null
+    private fun rootCmd(cmd: String): String = synchronized(this) {
+        try {
+            var p = rootProc
+            if (p == null || !p.isAlive) {
+                p = ProcessBuilder("su").redirectErrorStream(true).start()
+                rootProc = p
+                rootIn = p.inputStream.bufferedReader()
+            }
+            val mark = "__END_" + System.nanoTime() + "__"
+            p!!.outputStream.write((cmd + "\necho " + mark + "\n").toByteArray())
+            p.outputStream.flush()
+            val sb = StringBuilder()
+            while (true) {
+                val line = rootIn!!.readLine() ?: break
+                if (line.contains(mark)) break
+                if (sb.length < 100_000) sb.append(line).append('\n')
+            }
+            sb.toString()
+        } catch (e: Exception) {
+            rootProc = null
+            ""
+        }
+    }
+
+    /** 家裡 WiFi 上現在有回應的裝置（用 root 一次 PING 整個網段，大概 3 秒）。 */
+    private fun homeAlive(): List<String> {
+        val my = Regex("inet (\\d+\\.\\d+\\.\\d+)\\.(\\d+)/24").find(rootCmd("ip -4 addr show wlan0")) ?: return emptyList()
+        val prefix = my.groupValues[1]
+        val self = my.groupValues[2]
+        if (!(prefix.startsWith("192.168.") || prefix.startsWith("10.") || Regex("^172\\.(1[6-9]|2\\d|3[01])\\.").containsMatchIn(prefix))) return emptyList()
+        val o = rootCmd("for i in \$(seq 1 254); do (ping -c 1 -W 2 $prefix.\$i >/dev/null 2>&1 && echo ALIVE $prefix.\$i) & done; wait")
+        return Regex("ALIVE (\\S+)").findAll(o).map { it.groupValues[1] }
+            .filter { it != "$prefix.$self" && !it.endsWith(".1") }.toList()
     }
 
     /**
@@ -239,15 +279,15 @@ echo "== 結束 =="
      * 5555 開著的話，真的連進去看一下：眼鏡是什麼系統、螢幕多大、電量，並截一張鏡片畫面。
      * 全部只讀不改。截圖存到手機相簿的 Pictures/RokidProbe，不會自動寄出去。
      */
-    private fun adbProbe(ip: String, sb: StringBuilder) {
-        sb.append("== 連進 $ip:5555 看看 ==\n")
+    private fun adbProbe(ip: String, sb: StringBuilder, port: Int = 5555) {
+        sb.append("== 連進 $ip:$port 看看 ==\n")
         val worker = Thread {
             try {
                 val priv = File(filesDir, "adbkey")
                 val pub = File(filesDir, "adbkey.pub")
                 if (!priv.exists() || !pub.exists()) AdbKeyPair.generate(priv, pub)
                 val key = AdbKeyPair.read(priv, pub)
-                Dadb.create(ip, 5555, key).use { d ->
+                Dadb.create(ip, port, key).use { d ->
                     fun sh(label: String, cmd: String, max: Int = 600) {
                         val o = try { d.shell(cmd).allOutput.trim() } catch (e: Exception) { "（失敗：${e.javaClass.simpleName}）" }
                         sb.append("$label：${o.take(max)}\n")
@@ -306,58 +346,64 @@ echo "== 結束 =="
     }
 
     /**
-     * 守著等：眼鏡連上手機熱點只有二三十秒，用手按來不及，所以這裡每秒看一次，
-     * 一看到熱點上出現活的裝置就立刻去敲門。最多守 3 分鐘。
+     * 守著等，最多 3 分鐘，兩邊都看：
+     * 手機熱點那邊每秒看一次有沒有裝置出現；家裡 WiFi 那邊先找出有回應的裝置，
+     * 再敲它們的偵錯門（5555，以及 30000–49999 這段，無線偵錯常用很大的號碼）。
+     * 門開著就用偵錯協定連，確認是 Rokid 眼鏡才繼續。
      */
     private fun runWatch() {
         btnRun.isEnabled = false
-        out.text = "守著等眼鏡連上（最多 3 分鐘）。現在去 Hi Rokid 讓眼鏡用 WiFi 連線…"
+        status("開始了。第一步：要 root 權限…")
         Thread {
             val sb = StringBuilder()
             val t0 = System.currentTimeMillis()
             fun at() = "+" + (System.currentTimeMillis() - t0) / 1000 + "秒"
+            val adbPorts = listOf(5555) + (30000..49999)
             val scanned = HashSet<String>()
-            var seenAny = false
+            var seen = 0
             var done = false
             var rounds = 0
+
+            fun tryDevice(ip: String, where: String) {
+                if (!scanned.add(ip)) return
+                seen++
+                status("${at()}　$where 的 $ip 有回應，正在敲它的偵錯門（約 20 秒）…")
+                val found = scanPorts(ip, adbPorts, 400)
+                sb.append("${at()} $where $ip 開著的門：" + (if (found.isEmpty()) "沒有" else found.joinToString(", ")) + "\n")
+                for (port in found.take(4)) {
+                    status("${at()}　$ip 的 $port 開著，試著連進去…鏡片如果問要不要允許，請允許")
+                    val before = sb.length
+                    adbProbe(ip, sb, port)
+                    if (sb.indexOf("截圖：成功", before) >= 0) { done = true; return }
+                }
+            }
+
+            status("第二步：找家裡 WiFi 上有回應的裝置（約 5 秒）…")
+            val home = homeAlive()
+            sb.append("${at()} 家裡 WiFi 上有回應的裝置：${home.size} 台\n")
+            for ((i, ip) in home.take(10).withIndex()) {
+                if (done) break
+                status("${at()}　家裡 WiFi 第 ${i + 1}/${minOf(home.size, 10)} 台…")
+                tryDevice(ip, "家裡 WiFi")
+            }
+
             while (!done && System.currentTimeMillis() - t0 < 180_000L) {
                 rounds++
-                if (rounds % 20 == 1) {
-                    val home = sweep5555()
-                    if (home.isNotEmpty()) {
-                        seenAny = true
-                        sb.append("${at()} 家裡 WiFi 上 5555 開著的：${home.joinToString(", ")}\n")
-                        for (ip in home.take(3)) adbProbe(ip, sb)
-                        done = true
-                        break
-                    }
-                }
-                val neigh = runSu("ip -4 neigh show", 5)
-                val live = Regex("(?m)^(\\d+\\.\\d+\\.\\d+\\.\\d+) dev (\\S+) lladdr \\S+ (\\S+)").findAll(neigh)
+                val left = (180_000L - (System.currentTimeMillis() - t0)) / 1000
+                status("第三步：守著手機熱點，看眼鏡有沒有連上來。\n已經看了 $rounds 次，還會再守 $left 秒。\n現在可以去 Hi Rokid 把眼鏡的 WiFi 重連一次。")
+                val neigh = rootCmd("ip -4 neigh show")
+                Regex("(?m)^(\\d+\\.\\d+\\.\\d+\\.\\d+) dev (\\S+) lladdr \\S+ (\\S+)").findAll(neigh)
                     .filter { it.groupValues[2] != "wlan0" && it.groupValues[3] != "FAILED" }
                     .map { it.groupValues[1] }.toList()
-                for (ip in live) {
-                    val k = knock(ip, 5555)
-                    if (k == "沒回應") continue
-                    if (!seenAny) {
-                        seenAny = true
-                        runOnUiThread { out.text = "看到 $ip 了，正在敲門…" }
+                    .forEach { ip ->
+                        if (!done && ip !in scanned && knock(ip, 5555) != "沒回應") tryDevice(ip, "手機熱點")
                     }
-                    sb.append("${at()} $ip 活著，5555 $k\n")
-                    if (k == "開著") {
-                        adbProbe(ip, sb)
-                        done = true
-                        break
-                    }
-                    if (scanned.add(ip)) {
-                        val found = scanPorts(ip)
-                        sb.append("${at()} $ip 開著的埠：" + (if (found.isEmpty()) "一個都沒有" else found.joinToString(", ")) + "\n")
-                    }
-                }
-                if (!done) Thread.sleep(700)
+                if (!done) Thread.sleep(800)
             }
-            if (!seenAny) sb.append("守了 3 分鐘（看了 $rounds 次），手機熱點上沒有出現活的裝置，家裡 WiFi 上也沒有裝置開著 5555。\n")
-            else if (!done) sb.append("有看到裝置，可是 5555 沒開，所以沒連進去。\n")
+            sb.append("\n")
+            if (done) sb.append("結果：連進眼鏡了，有截到圖。\n")
+            else if (seen == 0) sb.append("結果：家裡 WiFi 和手機熱點上，都沒有找到有回應的裝置（守了 $rounds 次）。\n")
+            else sb.append("結果：看到 $seen 台裝置，可是沒有一台是開著偵錯門的 Rokid 眼鏡。\n")
             val stamp = SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date())
             report = "Rokid 探測報告（守著等）$stamp\n\n$sb"
             runOnUiThread {
