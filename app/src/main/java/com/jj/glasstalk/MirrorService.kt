@@ -602,7 +602,13 @@ class MirrorService : AccessibilityService() {
             val rightGap = width - (rights.getOrNull(i) ?: width)
             kinds[i] = when {
                 l >= width * 17 / 100 && rightGap >= width * 80 / 1000 && rightGap <= width * 95 / 1000 -> KIND_USER
-                l < base - width * 2 / 100 -> if (tops[i] > screen * 80 / 100) KIND_USER else KIND_HIDDEN
+                // 比語音對話的那一欄更靠左：打字聊天畫面裡 Claude 的話就排在這裡（左緣約 70）。
+                // 只有很短的零碎字才藏起來；語音對話時最底下那行是使用者正在講的話。
+                l < base - width * 2 / 100 -> when {
+                    tops[i] > screen * 80 / 100 && claudeColumn > 0 -> KIND_USER
+                    texts[i].length <= 8 -> KIND_HIDDEN
+                    else -> KIND_CLAUDE
+                }
                 l > base && l <= base + width * 4 / 100 -> KIND_STEP
                 else -> KIND_CLAUDE
             }
