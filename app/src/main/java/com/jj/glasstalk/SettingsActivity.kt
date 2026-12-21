@@ -138,7 +138,7 @@ class SettingsActivity : Activity() {
         Prefs.mirrorRevealRate = etRevealRate.text.toString().trim().toIntOrNull() ?: 5
         Prefs.mirrorRegionPercent = etRegionPercent.text.toString().trim().toIntOrNull() ?: 40
         Prefs.mirrorRegionHeight = etRegionHeight.text.toString().trim().toIntOrNull() ?: 20
-        Prefs.mirrorAutoHide = etAutoHide.text.toString().trim().toIntOrNull() ?: 8
+        Prefs.mirrorAutoHide = etAutoHide.text.toString().trim().toIntOrNull() ?: 15
         Prefs.mirrorOnlyClaude = cbShowUser.isChecked
         Prefs.speechRate = etRate.text.toString().trim().toFloatOrNull() ?: 1.0f
         Prefs.customPrompt = etPrompt.text.toString().trim().ifEmpty { Prefs.DEFAULT_PROMPT }

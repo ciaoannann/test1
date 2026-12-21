@@ -131,7 +131,16 @@ object Prefs {
 
     /** 區域模式：幾秒沒有新的字就把鏡片清空（0 = 不自動清空）。 */
     var mirrorAutoHide: Int
-        get() = sp.getInt("mirror_auto_hide", 8).coerceIn(0, 600)
+        get() {
+            // 預設從 8 秒改成 15 秒（使用者覺得 8 秒太快）。手機上原本存著舊預設 8 的，也一起換成 15，只換這一次。
+            if (!sp.getBoolean("auto_hide_default_15", false)) {
+                val e = sp.edit().putBoolean("auto_hide_default_15", true)
+                if (sp.getInt("mirror_auto_hide", 8) == 8) e.putInt("mirror_auto_hide", 15)
+                e.apply()
+                if (sp.getInt("mirror_auto_hide", 8) == 8) return 15
+            }
+            return sp.getInt("mirror_auto_hide", 15).coerceIn(0, 600)
+        }
         set(v) = sp.edit().putInt("mirror_auto_hide", v.coerceIn(0, 600)).apply()
 
     /** 區域模式：只有在口袋模式（手機螢幕全黑）時鏡片才顯示字。 */
