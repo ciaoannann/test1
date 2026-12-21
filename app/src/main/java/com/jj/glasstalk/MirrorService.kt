@@ -552,6 +552,7 @@ class MirrorService : AccessibilityService() {
     // ───────────── 區域模式：鏡片顯示手機螢幕上某個高度開始的那一段字 ─────────────
 
     private var lastRegionBody = ""
+    private var lastRegionLogAt = 0L
 
     private fun screenHeight(): Int = try {
         val metrics = android.util.DisplayMetrics()
@@ -567,21 +568,18 @@ class MirrorService : AccessibilityService() {
      * 使用者滑動手機畫面，鏡片上的字就跟著移動；新的話把舊的往上推，鏡片也會跟著換。
      */
     private fun renderRegion(texts: List<String>, tops: List<Int>, bottoms: List<Int>, shape: StringBuilder) {
-        // 對話清單是由上往下排的；第一次往回跳之後的是標題列之類的東西，不算
-        var end = texts.size
-        for (i in 1 until texts.size) {
-            if (tops[i] < tops[i - 1]) {
-                end = i
-                break
-            }
-        }
+        // 照畫面上的位置由上往下排。（上一版只取「一路往下」的前幾段，
+        // 遇到條列符號這類高度差幾個像素的東西就提早停住，結果只剩一句。）
+        val order = (0 until texts.size).sortedWith(compareBy({ tops[it] }, { it }))
         val anchor = screenHeight() * Prefs.mirrorRegionPercent / 100
         val max = Prefs.mirrorChars
         val sb = StringBuilder()
-        for (i in 0 until end) {
+        var picked = 0
+        var lastAdded = ""
+        for (i in order) {
             if (bottoms[i] <= anchor) continue
             val text = TextChunker.clean(texts[i]).trim()
-            if (text.isEmpty()) continue
+            if (text.isEmpty() || text == lastAdded) continue
             var start = 0
             if (sb.isEmpty() && tops[i] < anchor) {
                 // 起點落在這一段的中間：照高度比例估計是第幾個字，再往回對齊到標點後面
@@ -592,10 +590,26 @@ class MirrorService : AccessibilityService() {
             if (start >= text.length) continue
             if (sb.isNotEmpty()) sb.append('\n')
             sb.append(text, start, text.length)
+            lastAdded = text
+            picked++
             if (sb.length >= max) break
         }
         val body = if (sb.length > max) sb.substring(0, max) else sb.toString()
-        if (body.isEmpty() || body == lastRegionBody) {
+        val now = System.currentTimeMillis()
+        if (now - lastRegionLogAt > 10_000L) {
+            lastRegionLogAt = now
+            DiagLog.add("鏡像", "區域：畫面 ${texts.size} 段，起點 $anchor，取 $picked 段，共 ${body.length} 字")
+        }
+        if (body == lastRegionBody) {
+            MirrorState.changed()
+            return
+        }
+        if (body.isEmpty()) {
+            // 起點以下沒有字：也要把狀態列換成「區域」，不要留著舊的頁碼
+            lastRegionBody = body
+            main.removeCallbacks(pageRunnable)
+            GlassesLink.useMirrorLayout(true)
+            GlassesLink.setStatusAndBody("$STATUS · 區域", "（螢幕這個位置以下沒有文字，請滑動畫面）")
             MirrorState.changed()
             return
         }
