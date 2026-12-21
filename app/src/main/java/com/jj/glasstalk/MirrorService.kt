@@ -1024,7 +1024,11 @@ class MirrorService : AccessibilityService() {
         }
         // 字幕模式只放對話。「正在執行指令」這類工作步驟不顯示：
         // 它一出現、一消失，字幕上面就多一行、少一行，看起來像跳行。
-        val clock = if (Prefs.mirrorClock) java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(now)) else ""
+        var clock = if (Prefs.mirrorClock) java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(now)) else ""
+        if (Prefs.mirrorWeather) {
+            val w = Weather.current()
+            if (w.isNotEmpty()) clock = if (clock.isEmpty()) w else "$clock  $w"
+        }
         val status = when {
             transcriptBack > 0 -> "往回看（音量下鍵回到最新）"
             else -> clock

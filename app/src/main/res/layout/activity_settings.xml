@@ -148,7 +148,27 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="字幕模式：時間固定在鏡片右上角，不跟著字幕上下移（實驗性。勾了之後如果字幕不見或位置怪怪的，把這個勾拿掉就回到原本的排法）" />
+            android:text="字幕模式：時間固定在字幕正下方的右下角，不跟著字幕上下移（拿掉這個勾，時間會回到字幕上面那行）" />
+
+        <CheckBox
+            android:id="@+id/cb_weather"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="字幕模式：時間旁邊顯示現在的天氣（符號和溫度，每 20 分鐘更新一次，需要網路）" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="天氣要查哪裡：填「緯度,經度」。預設 25.13,121.74 是基隆；龍平是 37.64,128.68" />
+
+        <EditText
+            android:id="@+id/et_weather_place"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:importantForAutofill="no"
+            android:inputType="text" />
 
         <CheckBox
             android:id="@+id/cb_region"

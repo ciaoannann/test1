@@ -178,6 +178,16 @@ object Prefs {
         get() = sp.getBoolean("mirror_clock_pinned", true)
         set(v) = sp.edit().putBoolean("mirror_clock_pinned", v).apply()
 
+    /** 字幕模式：時間旁邊顯示現在的天氣。 */
+    var mirrorWeather: Boolean
+        get() = sp.getBoolean("mirror_weather", true)
+        set(v) = sp.edit().putBoolean("mirror_weather", v).apply()
+
+    /** 天氣要查哪裡：緯度,經度（預設基隆）。 */
+    var weatherPlace: String
+        get() = sp.getString("weather_place", "25.13,121.74") ?: "25.13,121.74"
+        set(v) = sp.edit().putString("weather_place", v.trim()).apply()
+
     /** 使用者按了「讓 Claude 看懂畫面」之後，到這個時間點為止紀錄會多記文字開頭。 */
     var logSnippetsUntil: Long
         get() = sp.getLong("log_snippets_until", 0L)
