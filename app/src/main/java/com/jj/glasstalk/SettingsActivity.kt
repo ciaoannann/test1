@@ -25,6 +25,7 @@ class SettingsActivity : Activity() {
     private lateinit var cbRegion: CheckBox
     private lateinit var cbPocketOnly: CheckBox
     private lateinit var cbTranscript: CheckBox
+    private lateinit var cbAutoRate: CheckBox
     private lateinit var etRevealRate: EditText
     private lateinit var etRegionPercent: EditText
     private lateinit var etRegionHeight: EditText
@@ -54,6 +55,7 @@ class SettingsActivity : Activity() {
         cbRegion = findViewById(R.id.cb_region)
         cbPocketOnly = findViewById(R.id.cb_pocket_only)
         cbTranscript = findViewById(R.id.cb_transcript)
+        cbAutoRate = findViewById(R.id.cb_auto_rate)
         etRevealRate = findViewById(R.id.et_reveal_rate)
         etRegionPercent = findViewById(R.id.et_region_percent)
         etRegionHeight = findViewById(R.id.et_region_height)
@@ -77,6 +79,7 @@ class SettingsActivity : Activity() {
         cbRegion.isChecked = Prefs.mirrorRegion
         cbPocketOnly.isChecked = Prefs.mirrorPocketOnly
         cbTranscript.isChecked = Prefs.mirrorTranscript
+        cbAutoRate.isChecked = Prefs.mirrorAutoRate
         etRevealRate.setText(Prefs.mirrorRevealRate.toString())
         etRegionPercent.setText(Prefs.mirrorRegionPercent.toString())
         etRegionHeight.setText(Prefs.mirrorRegionHeight.toString())
@@ -131,6 +134,7 @@ class SettingsActivity : Activity() {
         Prefs.mirrorRegion = cbRegion.isChecked
         Prefs.mirrorPocketOnly = cbPocketOnly.isChecked
         Prefs.mirrorTranscript = cbTranscript.isChecked
+        Prefs.mirrorAutoRate = cbAutoRate.isChecked
         Prefs.mirrorRevealRate = etRevealRate.text.toString().trim().toIntOrNull() ?: 5
         Prefs.mirrorRegionPercent = etRegionPercent.text.toString().trim().toIntOrNull() ?: 40
         Prefs.mirrorRegionHeight = etRegionHeight.text.toString().trim().toIntOrNull() ?: 20

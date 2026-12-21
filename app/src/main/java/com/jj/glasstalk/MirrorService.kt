@@ -338,6 +338,7 @@ class MirrorService : AccessibilityService() {
     }
 
     override fun onServiceConnected() {
+        startSoundWatch()
         super.onServiceConnected()
         MirrorState.active = true
         DiagLog.add("鏡像", "無障礙服務已啟動")
@@ -395,6 +396,7 @@ class MirrorService : AccessibilityService() {
         main.removeCallbacks(scanRunnable)
         main.removeCallbacks(pageRunnable)
         main.removeCallbacks(revealRunnable)
+        stopSoundWatch()
         DiagLog.add("鏡像", "無障礙服務已停止")
         releaseScreen("服務停止")
         exitPocket("服務停止")
@@ -773,6 +775,81 @@ class MirrorService : AccessibilityService() {
         return w
     }
 
+    // ───────────── 量 Claude 講話的速度：看手機什麼時候在出聲、什麼時候停 ─────────────
+
+    private var soundPlaying = false
+    private var soundStartedAt = 0L
+    private var soundTransitions = 0
+    private var claudeCharsAtLastStop = -1
+    private var playbackCallback: android.media.AudioManager.AudioPlaybackCallback? = null
+
+    private fun claudeChars(): Int = transcript.entries.sumOf { if (!it.user && !it.card) it.text.length else 0 }
+
+    private fun effectiveRate(): Int {
+        val measured = Prefs.measuredRateX10
+        return if (Prefs.mirrorAutoRate && measured > 0) ((measured + 5) / 10).coerceIn(2, 12) else Prefs.mirrorRevealRate
+    }
+
+    private fun startSoundWatch() {
+        if (playbackCallback != null) return
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+            val cb = object : android.media.AudioManager.AudioPlaybackCallback() {
+                override fun onPlaybackConfigChanged(configs: MutableList<android.media.AudioPlaybackConfiguration>?) {
+                    onSoundChanged((configs?.size ?: 0) > 0, configs?.size ?: 0)
+                }
+            }
+            am.registerAudioPlaybackCallback(cb, main)
+            playbackCallback = cb
+            DiagLog.add("語速", "開始留意手機有沒有在出聲（目前 ${am.activePlaybackConfigurations.size} 個）")
+        } catch (t: Throwable) {
+            DiagLog.error("語速", "沒辦法留意手機出聲", t)
+        }
+    }
+
+    private fun stopSoundWatch() {
+        val cb = playbackCallback ?: return
+        playbackCallback = null
+        try {
+            (getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager).unregisterAudioPlaybackCallback(cb)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun onSoundChanged(playing: Boolean, count: Int) {
+        if (playing == soundPlaying) return
+        soundPlaying = playing
+        soundTransitions++
+        val now = System.currentTimeMillis()
+        if (playing) {
+            soundStartedAt = now
+            if (claudeCharsAtLastStop < 0) claudeCharsAtLastStop = claudeChars()
+            DiagLog.add("語速", "出聲開始（$count 個來源）")
+            return
+        }
+        val seconds = (now - soundStartedAt) / 1000.0
+        val total = claudeChars()
+        val chars = if (claudeCharsAtLastStop >= 0) total - claudeCharsAtLastStop else 0
+        claudeCharsAtLastStop = total
+        val rate = if (seconds > 0) chars / seconds else 0.0
+        var note = "不採用"
+        // 夠長的一段、算出來的速度也合理，才拿來用；跟之前量的平均一下，不要一次就大變
+        if (Prefs.mirrorTranscript && seconds >= 4.0 && chars >= 20 && rate >= 2.5 && rate <= 9.0) {
+            val old = Prefs.measuredRateX10
+            val fresh = (rate * 10).toInt()
+            Prefs.measuredRateX10 = if (old <= 0) fresh else (old * 2 + fresh) / 3
+            note = "採用，之後用每秒 ${Prefs.measuredRateX10 / 10.0} 個字"
+        }
+        DiagLog.add("語速", "出聲結束：${"%.1f".format(seconds)} 秒，這段 Claude 的字 $chars 個，每秒 ${"%.1f".format(rate)} 個（$note）")
+        // 聲音停了：還沒放出來的字不用再等
+        if (Prefs.mirrorTranscript && Prefs.mirrorAutoRate && transcript.pending()) {
+            main.removeCallbacks(revealRunnable)
+            revealWaiting = false
+            transcript.revealAll()
+            showTranscript()
+        }
+    }
+
     // ───────────── 字幕模式：自己記一份對話，鏡片上的字由這裡排 ─────────────
 
     private val transcript = Transcript()
@@ -878,7 +955,7 @@ class MirrorService : AccessibilityService() {
 
     /** 放出下一句，並排好再過多久放下一句（大約是這一句唸完的時間）。 */
     private fun revealStep() {
-        val wait = transcript.revealNext(Prefs.mirrorRevealRate)
+        val wait = transcript.revealNext(effectiveRate())
         showTranscript()
         if (transcript.pending()) {
             revealWaiting = true
@@ -913,7 +990,9 @@ class MirrorService : AccessibilityService() {
         val key = status + "\n" + body
         if (key == transcriptShown) {
             val idle = Prefs.mirrorAutoHide
-            if (idle > 0 && !transcriptHidden && !transcript.pending() && now - transcriptChangedAt > idle * 1000L) {
+            // 量得到聲音起停的話，還在出聲就先不清空（Claude 還在唸）
+            val stillTalking = Prefs.mirrorAutoRate && soundTransitions >= 2 && soundPlaying && now - soundStartedAt < 120_000L
+            if (idle > 0 && !transcriptHidden && !transcript.pending() && !stillTalking && now - transcriptChangedAt > idle * 1000L) {
                 transcriptHidden = true
                 DiagLog.add("鏡像", "字幕：$idle 秒沒有新的字，鏡片清空")
                 GlassesLink.setStatusAndBody("", "")

@@ -144,6 +144,16 @@ object Prefs {
         get() = sp.getInt("mirror_reveal_rate", 5).coerceIn(0, 30)
         set(v) = sp.edit().putInt("mirror_reveal_rate", v.coerceIn(0, 30)).apply()
 
+    /** 字幕模式：自動量 Claude 講話的速度，用量到的速度放字。 */
+    var mirrorAutoRate: Boolean
+        get() = sp.getBoolean("mirror_auto_rate", true)
+        set(v) = sp.edit().putBoolean("mirror_auto_rate", v).apply()
+
+    /** 量到的語速（每秒幾個字的十倍；0 = 還沒量到）。 */
+    var measuredRateX10: Int
+        get() = sp.getInt("measured_rate_x10", 0)
+        set(v) = sp.edit().putInt("measured_rate_x10", v).apply()
+
     /** 使用者按了「讓 Claude 看懂畫面」之後，到這個時間點為止紀錄會多記文字開頭。 */
     var logSnippetsUntil: Long
         get() = sp.getLong("log_snippets_until", 0L)

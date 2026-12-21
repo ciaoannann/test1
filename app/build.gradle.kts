@@ -14,8 +14,8 @@ android {
         // CXR-L SDK 要求 Android 12 以上
         minSdk = 31
         targetSdk = 34
-        versionCode = 39
-        versionName = "0.19.1"
+        versionCode = 40
+        versionName = "0.20.0"
     }
 
     buildTypes {
