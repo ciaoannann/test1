@@ -717,14 +717,15 @@ object GlassesLink {
         if (bodyText != sentBody) {
             updates.put(updateItem(ID_BODY, bodyText))
         }
-        // 電池小圖：外框是一個綠底的小盒子，裡面一格黑底；充電時黑底那格放一個閃電。
+        // 電池小圖，照手機狀態列的樣子：外框是一個綠底的小盒子，裡面一格黑底寫電量數字，右邊一個小凸點。
+        // 充電中的閃電放在凸點右邊（在文字那一段裡）。
         // 鏡片清空或不知道電量時，把外框改成黑色（等於看不見）。
         val batt = battState()
         if (stepLineLayout() && (sentStatus == null || batt != sentBatt)) {
             val color = if (batt.isEmpty()) BLACK else GREEN
             updates.put(updateProps(ID_BATT_BOX, JSONObject().put("backgroundColor", color)))
             updates.put(updateProps(ID_BATT_NUB, JSONObject().put("backgroundColor", color)))
-            updates.put(updateItem(ID_BATT_IN, if (batt == "c") "⚡" else " "))
+            updates.put(updateItem(ID_BATT_IN, batt.ifEmpty { " " }))
         }
         if (updates.length() == 0) return
         try {
@@ -751,21 +752,20 @@ object GlassesLink {
         JSONObject().put("action", "update").put("id", id).put("props", props)
 
     // ───────── 電池小圖 ─────────
-    private var battKnown = false
-    private var battCharging = false
+    private var battNum = ""
     private var sentBatt = ""
 
-    /** ""＝不畫（不知道電量，或鏡片現在是清空的）；"n"＝只有外框；"c"＝外框裡有閃電。 */
+    /** ""＝不畫（不知道電量，或鏡片現在是清空的）；其他＝要寫在外框裡的數字，例如「54」或「?70」。 */
     private fun battState(): String =
-        if (!battKnown || !stepLineLayout() || clockPart().isEmpty()) "" else if (battCharging) "c" else "n"
+        if (battNum.isEmpty() || !stepLineLayout() || clockPart().isEmpty()) "" else battNum
 
-    /** 這個排法下電池是用畫的（外框＋閃電），文字那邊就不用再放電池符號。 */
+    /** 這個排法下電池是用畫的（外框裡寫數字），文字那邊就不用再放電池符號和趴數。 */
     fun drawsBattery(): Boolean = stepLineLayout()
 
-    fun setBattery(known: Boolean, charging: Boolean) {
-        if (known == battKnown && charging == battCharging) return
-        battKnown = known
-        battCharging = charging
+    /** num 是要寫在電池外框裡的數字；空字串代表不知道電量。 */
+    fun setBattery(num: String) {
+        if (num == battNum) return
+        battNum = num
         pushIfChanged()
     }
 
@@ -933,16 +933,16 @@ object GlassesLink {
                         .put("gravity", "start")
                         .put("marginTop", "4dp")
                 )
-            // 最底下那行：靠右一排，由左到右是電池小圖、電量趴數＋天氣＋時間
+            // 最底下那行：靠右一排，由左到右是電池小圖（數字在框裡）、充電閃電＋天氣＋時間
             val bs = battState()
             val bcolor = if (bs.isEmpty()) BLACK else GREEN
             status.getJSONObject("props").put("layout_width", "wrap_content").put("gravity", "start")
             val battIn = JSONObject().put("type", "TextView").put(
                 "props", JSONObject()
                     .put("id", ID_BATT_IN)
-                    .put("layout_width", "22dp")
+                    .put("layout_width", "28dp")
                     .put("layout_height", "wrap_content")
-                    .put("text", if (bs == "c") "⚡" else " ")
+                    .put("text", bs.ifEmpty { " " })
                     .put("textColor", GREEN)
                     .put("textSize", "11sp")
                     .put("gravity", "center")

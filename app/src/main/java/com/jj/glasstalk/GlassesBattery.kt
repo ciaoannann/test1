@@ -114,8 +114,10 @@ object GlassesBattery {
         }.apply { isDaemon = true; name = "glasses-battery-root" }.start()
     }
 
-    /** 給鏡片用：趴數文字（退回藍牙時前面多一個問號）和有沒有在充電。完全不知道就是 null。 */
-    class State(val text: String, val charging: Boolean)
+    /** 給鏡片用：電量數字（退回藍牙時前面多一個問號）和有沒有在充電。完全不知道就是 null。 */
+    class State(val num: String, val charging: Boolean) {
+        val text: String get() = "$num%"
+    }
 
     fun state(): State? {
         if (Prefs.rootBattery) {
@@ -123,12 +125,12 @@ object GlassesBattery {
             val lv = rootLevel
             if (lv != null && System.currentTimeMillis() - rootAt < ROOT_FRESH_MS) {
                 note2("來源：Hi Rokid 的紀錄")
-                return State("$lv%", rootCharging)
+                return State("$lv", rootCharging)
             }
         }
         val bt = current() ?: return null
         note2(if (Prefs.rootBattery) "來源：藍牙（Hi Rokid 的紀錄超過 6 分鐘沒有新的）" else "來源：藍牙")
-        return State(if (Prefs.rootBattery) "?$bt%" else "$bt%", false)
+        return State(if (Prefs.rootBattery) "?$bt" else "$bt", false)
     }
 
     private var lastSource = ""
