@@ -109,6 +109,26 @@
             android:inputType="number" />
 
         <CheckBox
+            android:id="@+id/cb_region"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Claude 鏡像：區域模式。鏡片顯示手機螢幕中間那一段文字，手指滑動畫面就能換內容（關閉時是自動跟最新的話）" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="區域模式：從螢幕高度的百分之幾開始讀（5–90，預設 40；50 是正中間，數字越大越靠下面）" />
+
+        <EditText
+            android:id="@+id/et_region_percent"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:importantForAutofill="no"
+            android:inputType="number" />
+
+        <CheckBox
             android:id="@+id/cb_mirror_screen"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

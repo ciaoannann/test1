@@ -104,6 +104,16 @@ object Prefs {
         get() = sp.getInt("mirror_claude_left", -1)
         set(v) = sp.edit().putInt("mirror_claude_left", v).apply()
 
+    /** 區域模式：鏡片顯示手機螢幕上固定高度開始的那一段字，不去猜哪一段是新的。 */
+    var mirrorRegion: Boolean
+        get() = sp.getBoolean("mirror_region", false)
+        set(v) = sp.edit().putBoolean("mirror_region", v).apply()
+
+    /** 區域模式的起點在螢幕高度的百分之幾（0 是最上面，100 是最下面）。 */
+    var mirrorRegionPercent: Int
+        get() = sp.getInt("mirror_region_percent", 40).coerceIn(5, 90)
+        set(v) = sp.edit().putInt("mirror_region_percent", v.coerceIn(5, 90)).apply()
+
     var speechRate: Float
         get() = sp.getFloat("speech_rate", 1.0f).coerceIn(0.5f, 2.0f)
         set(v) = sp.edit().putFloat("speech_rate", v.coerceIn(0.5f, 2.0f)).apply()

@@ -85,7 +85,9 @@ object DiagLog {
             .append(" 對話字體=").append(Prefs.lensTextSize)
             .append(" 對話每頁=").append(Prefs.lensChars)
             .append(" 紀錄含文字開頭=").append(Prefs.logSnippets)
-            .append(" 只顯示Claude=").append(Prefs.mirrorOnlyClaude).append('\n')
+            .append(" 只顯示Claude=").append(Prefs.mirrorOnlyClaude)
+            .append(" 區域模式=").append(Prefs.mirrorRegion)
+            .append(" 區域起點=").append(Prefs.mirrorRegionPercent).append("%\n")
         header.append("──────── 紀錄 ────────\n")
         return header.toString() + recent
     }

@@ -78,6 +78,7 @@ class MirrorService : AccessibilityService() {
         private const val RECONNECT_INTERVAL_MS = 10_000L
         private const val MAX_NODES = 3000
         private const val STATUS = "Claude 鏡像"
+        private const val SENTENCE_BREAKS = "。！？，、；：\n.!?,;"
         private const val POCKET_HINT = "口袋模式\n長按兩秒解除"
         private const val POCKET_DIM = 0xFF303030.toInt()
         private const val POCKET_LIT = 0xFF8A8A8A.toInt()
@@ -431,13 +432,22 @@ class MirrorService : AccessibilityService() {
         val texts = ArrayList<String>()
         val tops = ArrayList<Int>()
         val lefts = ArrayList<Int>()
+        val bottoms = ArrayList<Int>()
         val shape = StringBuilder()
-        collect(root, texts, tops, lefts, shape, intArrayOf(0))
+        collect(root, texts, tops, lefts, bottoms, shape, intArrayOf(0))
         MirrorState.lastCount = texts.size
         MirrorState.lastIssue = if (texts.isEmpty()) "畫面上沒有可讀的文字" else ""
         ensureGlasses()
         showBubble()
         heartbeat(texts.size)
+
+        if (Prefs.mirrorRegion) {
+            // 區域模式：不猜哪一段是新的，手機螢幕中間是什麼字，鏡片就顯示什麼字
+            primed = true
+            needPrime = true
+            renderRegion(texts, tops, bottoms, shape)
+            return
+        }
 
         if (!primed) {
             // 第一次看到畫面：上面全是舊內容，不顯示，只記下來當比對基準
@@ -536,6 +546,76 @@ class MirrorService : AccessibilityService() {
         if (added.isEmpty()) return
         added.sortBy { it.second }
         appendBlocks(added)
+    }
+
+    // ───────────── 區域模式：鏡片顯示手機螢幕上某個高度開始的那一段字 ─────────────
+
+    private var lastRegionBody = ""
+
+    private fun screenHeight(): Int = try {
+        val metrics = android.util.DisplayMetrics()
+        @Suppress("DEPRECATION")
+        (getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
+        metrics.heightPixels
+    } catch (_: Throwable) {
+        resources.displayMetrics.heightPixels
+    }
+
+    /**
+     * 從螢幕上「起點高度」那一行開始，往下取到鏡片放得下為止。
+     * 使用者滑動手機畫面，鏡片上的字就跟著移動；新的話把舊的往上推，鏡片也會跟著換。
+     */
+    private fun renderRegion(texts: List<String>, tops: List<Int>, bottoms: List<Int>, shape: StringBuilder) {
+        // 對話清單是由上往下排的；第一次往回跳之後的是標題列之類的東西，不算
+        var end = texts.size
+        for (i in 1 until texts.size) {
+            if (tops[i] < tops[i - 1]) {
+                end = i
+                break
+            }
+        }
+        val anchor = screenHeight() * Prefs.mirrorRegionPercent / 100
+        val max = Prefs.mirrorChars
+        val sb = StringBuilder()
+        for (i in 0 until end) {
+            if (bottoms[i] <= anchor) continue
+            val text = TextChunker.clean(texts[i]).trim()
+            if (text.isEmpty()) continue
+            var start = 0
+            if (sb.isEmpty() && tops[i] < anchor) {
+                // 起點落在這一段的中間：照高度比例估計是第幾個字，再往回對齊到標點後面
+                val height = (bottoms[i] - tops[i]).coerceAtLeast(1)
+                start = ((anchor - tops[i]).toLong() * text.length / height).toInt().coerceIn(0, text.length)
+                start = snapToSentence(text, start)
+            }
+            if (start >= text.length) continue
+            if (sb.isNotEmpty()) sb.append('\n')
+            sb.append(text, start, text.length)
+            if (sb.length >= max) break
+        }
+        val body = if (sb.length > max) sb.substring(0, max) else sb.toString()
+        if (body.isEmpty() || body == lastRegionBody) {
+            MirrorState.changed()
+            return
+        }
+        lastRegionBody = body
+        lastFreshAt = System.currentTimeMillis()
+        newSinceHeartbeat++
+        holdScreen()
+        logSnapshot(shape)
+        main.removeCallbacks(pageRunnable)
+        MirrorState.lastText = body
+        GlassesLink.useMirrorLayout(true)
+        GlassesLink.setStatusAndBody("$STATUS · 區域", body)
+        MirrorState.changed()
+    }
+
+    private fun snapToSentence(text: String, index: Int): Int {
+        val from = (index - 12).coerceAtLeast(0)
+        for (i in index downTo from + 1) {
+            if (SENTENCE_BREAKS.indexOf(text[i - 1]) >= 0) return i
+        }
+        return index
     }
 
     // ───────────── 分辨是誰講的：Claude 的字靠左、使用者的字靠右 ─────────────
@@ -838,7 +918,8 @@ class MirrorService : AccessibilityService() {
         lastHeartbeatAt = now
         DiagLog.add(
             "鏡像",
-            "掃描正常 文字=$count 這段新增=$newSinceHeartbeat 略過使用者的話=$userSkippedSinceHeartbeat " +
+            "掃描正常${if (Prefs.mirrorRegion) "（區域模式 ${Prefs.mirrorRegionPercent}%）" else ""} " +
+                "文字=$count 這段新增=$newSinceHeartbeat 略過使用者的話=$userSkippedSinceHeartbeat " +
                 "眼鏡=${GlassesLink.linkReady} 畫面=${GlassesLink.viewReady}" +
                 (if (pocketView != null) " 口袋模式" else "")
         )
@@ -973,6 +1054,7 @@ class MirrorService : AccessibilityService() {
         out: ArrayList<String>,
         tops: ArrayList<Int>,
         lefts: ArrayList<Int>,
+        bottoms: ArrayList<Int>,
         shape: StringBuilder,
         count: IntArray
     ) {
@@ -988,6 +1070,7 @@ class MirrorService : AccessibilityService() {
                 node.getBoundsInScreen(bounds)
                 tops.add(bounds.top)
                 lefts.add(bounds.left)
+                bottoms.add(bounds.bottom)
                 if (out.size <= 40) {
                     shape.append(' ').append(cls.substringAfterLast('.')).append('@')
                         .append(bounds.top).append(',').append(bounds.left).append('-').append(bounds.right)
@@ -998,7 +1081,7 @@ class MirrorService : AccessibilityService() {
             }
         }
         for (i in 0 until node.childCount) {
-            collect(node.getChild(i), out, tops, lefts, shape, count)
+            collect(node.getChild(i), out, tops, lefts, bottoms, shape, count)
         }
     }
 
