@@ -25,11 +25,22 @@ class Transcript(private val maxEntries: Int = 400) {
     var lastSyncNewUser = false
         private set
 
+    private fun commonPrefix(a: String, b: String): Int {
+        val n = minOf(a.length, b.length)
+        var i = 0
+        while (i < n && a[i] == b[i]) i++
+        return i
+    }
+
+    /**
+     * 是不是同一段話：一模一樣，或是同一段話還在變長（短的是長的開頭）。
+     * 不用「開頭很像」來認：兩段不同的話常常開頭一樣（「新版在聊天裡…」），會認錯。
+     * 被改寫的字交給「清掉過期的尾巴」那一步處理。
+     */
     private fun related(a: String, b: String): Boolean {
         if (a == b) return true
         val short = if (a.length <= b.length) a else b
         val long = if (a.length <= b.length) b else a
-        // 同一段話正在變長：短的是長的開頭，而且至少有幾個字，免得「好。」這種短句亂配
         return short.length >= 4 && long.startsWith(short)
     }
 
@@ -71,8 +82,13 @@ class Transcript(private val maxEntries: Int = 400) {
         }
         var changed = false
         fun adopt(e: Entry, b: Block) {
-            if (b.text.length > e.text.length) {
+            if (b.text != e.text) {
+                // 以畫面上現在的字為準；已經放出來的部分只保留到還相同的地方
+                val same = commonPrefix(e.text, b.text)
+                if (e.shown > same && b.text.length < e.text.length) e.shown = same
+                if (e.shown >= e.text.length && b.text.length > e.text.length) e.shown = e.text.length
                 e.text = b.text
+                if (e.shown > e.text.length) e.shown = e.text.length
                 changed = true
             }
         }
@@ -119,6 +135,22 @@ class Transcript(private val maxEntries: Int = 400) {
                 adopt(entries[found], b)
                 lower = found
             } else {
+                // 紀錄尾巴上如果留著幾筆「現在畫面上已經沒有」的東西（講到一半被改寫的字、暫時出現的字），
+                // 新的話就會被當成插在中間的舊話，鏡片上變成「字從中間冒出來」。
+                // 所以：後面只剩少少幾筆、而且畫面上剩下的段落都對不到它們，就把那幾筆當成過期的清掉。
+                val trailing = entries.size - (lower + 1)
+                if (trailing in 1..6) {
+                    var anyVisible = false
+                    for (rest in bi until blocks.size) {
+                        for (k in lower + 1 until entries.size) {
+                            if (entries[k].user == blocks[rest].user && related(entries[k].text, blocks[rest].text)) anyVisible = true
+                        }
+                    }
+                    if (!anyVisible) {
+                        while (entries.size > lower + 1) entries.removeAt(entries.size - 1)
+                        changed = true
+                    }
+                }
                 val atEnd = lower + 1 == entries.size
                 // 插在中間的是舊話；紀錄裡已經有一模一樣的就不要再插一次（免得越記越亂）
                 if (!atEnd && entries.any { it.user == b.user && it.text == b.text }) continue
