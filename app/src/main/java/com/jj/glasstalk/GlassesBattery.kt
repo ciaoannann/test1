@@ -63,6 +63,84 @@ object GlassesBattery {
         }
     }
 
+    // ───────── 準的來源：用 root 讀 Hi Rokid 寫在系統紀錄裡的那行 ─────────
+    // Hi Rokid 每一分半左右會寫一行 {"level":64,"isCharging":false}（探測 App 在這支手機上看到的）。
+    // 只取這兩個數值，那幾行其他的內容不讀、不存、不寫進診斷紀錄。
+
+    private val reLevel = Regex("\"(?:level|batteryLevel)\":(\\d{1,3})")
+    private val reCharging = Regex("\"isCharging\":(true|false)")
+    private val reStamp = Regex("^\\s*(\\d{9,11})\\.\\d+\\s")
+
+    @Volatile private var rootLevel: Int? = null
+    @Volatile private var rootCharging = false
+    @Volatile private var rootAt = 0L          // 那一行是什麼時候寫的
+    @Volatile private var rootRunning = false
+    private var rootTriedAt = 0L
+    private const val ROOT_FRESH_MS = 6 * 60_000L
+    private const val ROOT_RETRY_MS = 10 * 60_000L
+
+    private fun ensureRootReader() {
+        if (rootRunning) return
+        val now = System.currentTimeMillis()
+        if (rootTriedAt != 0L && now - rootTriedAt < ROOT_RETRY_MS) return
+        rootTriedAt = now
+        rootRunning = true
+        Thread {
+            var lines = 0
+            try {
+                // 只收 CxrController 這個標籤的行；先倒出手機裡還留著的舊紀錄，再一直等新的
+                val p = ProcessBuilder("su", "-c", "logcat -v epoch -s CxrController:I").redirectErrorStream(true).start()
+                note("root：開始讀 Hi Rokid 的電量紀錄")
+                var stamp = 0L
+                p.inputStream.bufferedReader().forEachLine { line ->
+                    lines++
+                    reStamp.find(line)?.let { stamp = it.groupValues[1].toLong() * 1000L }
+                    if (line.contains("isCharging")) {
+                        val lv = reLevel.find(line)?.groupValues?.get(1)?.toIntOrNull()
+                        val ch = reCharging.find(line)?.groupValues?.get(1)
+                        if (lv != null && lv in 0..100 && ch != null) {
+                            rootLevel = lv
+                            rootCharging = ch == "true"
+                            rootAt = if (stamp > 0) stamp else System.currentTimeMillis()
+                        }
+                    }
+                }
+                p.waitFor()
+            } catch (e: Exception) {
+                note("root：讀不起來（${e.javaClass.simpleName}），這台可能沒有 su 或權限被拒絕")
+            }
+            rootRunning = false
+            note("root：電量紀錄的讀取結束了（讀到 $lines 行），十分鐘後再試")
+        }.apply { isDaemon = true; name = "glasses-battery-root" }.start()
+    }
+
+    /**
+     * 給鏡片用的電量文字，例如「🔋54%」；充電中是「🔋⚡54%」；
+     * 讀不到 Hi Rokid 的紀錄、改用藍牙數字時是「🔋?70%」（問號表示這個數字比較不準）。
+     * 完全不知道就回空字串。
+     */
+    fun label(): String {
+        if (Prefs.rootBattery) {
+            ensureRootReader()
+            val lv = rootLevel
+            if (lv != null && System.currentTimeMillis() - rootAt < ROOT_FRESH_MS) {
+                note2("來源：Hi Rokid 的紀錄")
+                return if (rootCharging) "🔋⚡$lv%" else "🔋$lv%"
+            }
+        }
+        val bt = current() ?: return ""
+        note2(if (Prefs.rootBattery) "來源：藍牙（Hi Rokid 的紀錄超過 6 分鐘沒有新的）" else "來源：藍牙")
+        return if (Prefs.rootBattery) "🔋?$bt%" else "🔋$bt%"
+    }
+
+    private var lastSource = ""
+    private fun note2(s: String) {
+        if (s != lastSource) {
+            lastSource = s
+            DiagLog.add("電量", s)
+        }
+    }
+
     /** 現在的眼鏡電量；不知道就是 null。每分鐘最多問手機一次。 */
     @SuppressLint("MissingPermission")
     fun current(): Int? {

@@ -151,6 +151,13 @@
             android:text="字幕模式：時間和天氣固定在鏡片最底下靠右，緊貼在最新那句字幕的下面（拿掉這個勾，會改成在字幕上面那行）" />
 
         <CheckBox
+            android:id="@+id/cb_root_battery"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="眼鏡電量：用 root 讀 Hi Rokid 的電量紀錄（一趴一趴、看得出有沒有在充電；手機要 root 過，第一次會問權限）。讀不到的時候會改用藍牙的數字，旁邊多一個問號" />
+
+        <CheckBox
             android:id="@+id/cb_weather"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

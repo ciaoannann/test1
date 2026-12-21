@@ -183,6 +183,11 @@ object Prefs {
         get() = sp.getBoolean("mirror_weather", true)
         set(v) = sp.edit().putBoolean("mirror_weather", v).apply()
 
+    /** 用 root 讀 Hi Rokid 寫在系統紀錄裡的眼鏡電量和充電狀態（比藍牙的數字準）。 */
+    var rootBattery: Boolean
+        get() = sp.getBoolean("root_battery", true)
+        set(v) = sp.edit().putBoolean("root_battery", v).apply()
+
     /** 天氣要查哪裡：緯度,經度（預設基隆）。 */
     var weatherPlace: String
         get() = sp.getString("weather_place", "25.13,121.74") ?: "25.13,121.74"

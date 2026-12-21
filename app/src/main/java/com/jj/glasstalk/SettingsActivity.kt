@@ -29,6 +29,7 @@ class SettingsActivity : Activity() {
     private lateinit var cbClock: CheckBox
     private lateinit var cbClockPinned: CheckBox
     private lateinit var cbWeather: CheckBox
+    private lateinit var cbRootBattery: CheckBox
     private lateinit var etWeatherPlace: EditText
     private lateinit var etRevealRate: EditText
     private lateinit var etRegionPercent: EditText
@@ -63,6 +64,7 @@ class SettingsActivity : Activity() {
         cbClock = findViewById(R.id.cb_clock)
         cbClockPinned = findViewById(R.id.cb_clock_pinned)
         cbWeather = findViewById(R.id.cb_weather)
+        cbRootBattery = findViewById(R.id.cb_root_battery)
         etWeatherPlace = findViewById(R.id.et_weather_place)
         etRevealRate = findViewById(R.id.et_reveal_rate)
         etRegionPercent = findViewById(R.id.et_region_percent)
@@ -91,6 +93,7 @@ class SettingsActivity : Activity() {
         cbClock.isChecked = Prefs.mirrorClock
         cbClockPinned.isChecked = Prefs.mirrorClockPinned
         cbWeather.isChecked = Prefs.mirrorWeather
+        cbRootBattery.isChecked = Prefs.rootBattery
         etWeatherPlace.setText(Prefs.weatherPlace)
         etRevealRate.setText(Prefs.mirrorRevealRate.toString())
         etRegionPercent.setText(Prefs.mirrorRegionPercent.toString())
@@ -149,6 +152,7 @@ class SettingsActivity : Activity() {
         Prefs.mirrorAutoRate = cbAutoRate.isChecked
         Prefs.mirrorClock = cbClock.isChecked
         Prefs.mirrorWeather = cbWeather.isChecked
+        Prefs.rootBattery = cbRootBattery.isChecked
         Prefs.weatherPlace = etWeatherPlace.text.toString().ifBlank { "25.13,121.74" }
         val oldPinned = Prefs.mirrorClockPinned
         Prefs.mirrorClockPinned = cbClockPinned.isChecked
