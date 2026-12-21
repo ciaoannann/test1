@@ -101,6 +101,15 @@ echo
 echo "== 同一個網路上看得到的裝置（NEIGH）=="
 ip -4 neigh 2>/dev/null | sed -E 's/([0-9A-Fa-f]{2}:){4}/XX:XX:XX:XX:/g' | head -40
 echo
+echo "== 連在手機熱點上的裝置（名稱）=="
+dumpsys tethering 2>/dev/null | grep -iE "hostname|client|downstream" | sed -E 's/([0-9A-Fa-f]{2}:){4}/XX:XX:XX:XX:/g' | cut -c1-200 | head -20
+dumpsys wifi 2>/dev/null | grep -iE "WifiClient|mConnectedClients|SoftApInfo|softap.*client" | sed -E 's/([0-9A-Fa-f]{2}:){4}/XX:XX:XX:XX:/g' | cut -c1-200 | head -12
+echo
+echo "== 誰有回應（PING，每台等 1 秒）=="
+for ip in ${'$'}(ip -4 neigh 2>/dev/null | awk '{print ${'$'}1}' | head -16); do
+  if ping -c 1 -W 1 ${'$'}ip >/dev/null 2>&1; then echo "${'$'}ip 有回應"; else echo "${'$'}ip 沒回應"; fi
+done
+echo
 echo "== WiFi 直連（P2P）狀態 =="
 dumpsys wifip2p 2>/dev/null | grep -iE "groupFormed|isGroupOwner|mNetworkInfo|interface:|deviceName|GO:|Client:|curState" | sed -E 's/([0-9A-Fa-f]{2}:){4}/XX:XX:XX:XX:/g' | cut -c1-200 | head -30
 echo
@@ -172,6 +181,24 @@ echo "== 結束 =="
         sb.append('\n')
     }
 
+    /** 對一台有回應的裝置，把常見範圍的埠掃一遍，看它到底開了哪些門。只做連線測試，不送資料。 */
+    private fun scanPorts(ip: String): List<Int> {
+        val ports = (1..10000) + (30000..49999)
+        val open = java.util.Collections.synchronizedList(ArrayList<Int>())
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(256)
+        for (p in ports) pool.execute {
+            try {
+                Socket().use { it.connect(InetSocketAddress(ip, p), 600) }
+                open.add(p)
+            } catch (_: Exception) {
+            }
+        }
+        pool.shutdown()
+        pool.awaitTermination(150, TimeUnit.SECONDS)
+        pool.shutdownNow()
+        return open.sorted()
+    }
+
     private var shot: ImageView? = null
 
     /**
@@ -239,7 +266,7 @@ echo "== 結束 =="
 
     private fun runNet() {
         btnRun.isEnabled = false
-        out.text = "正在找眼鏡的 WiFi 門，大概二十秒…"
+        out.text = "正在找眼鏡的 WiFi 門，大概半分鐘；找到有回應的裝置會再多一兩分鐘…"
         Thread {
             val sb = StringBuilder()
             val base = runSu(netScript, 60)
@@ -259,6 +286,21 @@ echo "== 結束 =="
             }
             sb.append('\n')
             if (open.isEmpty()) sb.append("沒有哪個裝置的 5555 是開著的，這次不連進去。\n\n")
+            // 有回應、又不是家裡路由器的裝置，才值得把門整排掃一遍
+            // 只掃手機熱點那一邊的裝置（眼鏡是連到手機熱點上的），家裡 WiFi 上的其他東西不碰
+            val hotspotSide = Regex("(?m)^(\\d+\\.\\d+\\.\\d+\\.\\d+) dev (\\S+)").findAll(base)
+                .filter { it.groupValues[2] != "wlan0" }.map { it.groupValues[1] }.toSet()
+            val gateways = Regex("via (\\d+\\.\\d+\\.\\d+\\.\\d+)").findAll(base).map { it.groupValues[1] }.toSet()
+            val alive = Regex("(?m)^(\\d+\\.\\d+\\.\\d+\\.\\d+) 有回應").findAll(base).map { it.groupValues[1] }
+                .filter { it !in gateways && !it.endsWith(".1") && it in local && it in hotspotSide }.toList().take(3)
+            sb.append("== 整排掃門（1–10000 和 30000–49999）==\n")
+            if (alive.isEmpty()) sb.append("沒有裝置回應 PING，不掃。眼鏡這時候多半不在 WiFi 上。\n")
+            for (ip in alive) {
+                runOnUiThread { out.text = "$ip 有回應，正在把它的門掃一遍，大概一分鐘…" }
+                val found = scanPorts(ip)
+                sb.append("$ip 開著的埠：" + (if (found.isEmpty()) "一個都沒有" else found.joinToString(", ")) + "\n")
+            }
+            sb.append('\n')
             for (ip in open.take(2)) {
                 runOnUiThread { out.text = "找到開著的門（$ip），正在連進去…如果鏡片跳出要不要允許，請允許。" }
                 adbProbe(ip, sb)
