@@ -434,6 +434,7 @@ class MirrorService : AccessibilityService() {
         val lefts = ArrayList<Int>()
         val bottoms = ArrayList<Int>()
         val shape = StringBuilder()
+        snippets = Prefs.snippetsOn()
         collect(root, texts, tops, lefts, bottoms, shape, intArrayOf(0))
         MirrorState.lastCount = texts.size
         MirrorState.lastIssue = if (texts.isEmpty()) "畫面上沒有可讀的文字" else ""
@@ -930,11 +931,14 @@ class MirrorService : AccessibilityService() {
     // ───────────── 畫面結構快照（只記型別、位置、字數，不記內容） ─────────────
 
     private var lastSnapshotAt = 0L
+    private var snippets = false
     private val bounds = Rect()
 
     private fun logSnapshot(shape: StringBuilder) {
         val now = System.currentTimeMillis()
-        if (now - lastSnapshotAt < SNAPSHOT_INTERVAL_MS) return
+        // 使用者請 Claude 認畫面的那幾分鐘，記得密一點
+        val interval = if (Prefs.snippetsOn()) 4_000L else SNAPSHOT_INTERVAL_MS
+        if (now - lastSnapshotAt < interval) return
         lastSnapshotAt = now
         DiagLog.add("鏡像", "畫面結構（型別@上緣,左緣-右緣:字數）$shape")
     }
@@ -1076,7 +1080,7 @@ class MirrorService : AccessibilityService() {
                         .append(bounds.top).append(',').append(bounds.left).append('-').append(bounds.right)
                         .append(':').append(text.length)
                     // 使用者在設定裡同意之後，才多記每段的前幾個字
-                    if (Prefs.logSnippets) shape.append('「').append(text.take(6)).append('」')
+                    if (snippets) shape.append('「').append(text.take(8)).append('」')
                 }
             }
         }

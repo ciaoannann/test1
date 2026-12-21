@@ -93,6 +93,12 @@
         android:textSize="13sp" />
 
     <Button
+        android:id="@+id/btn_teach"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="讓 Claude 看懂畫面（記錄 3 分鐘）" />
+
+    <Button
         android:id="@+id/btn_log"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

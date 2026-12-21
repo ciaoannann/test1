@@ -114,6 +114,14 @@ object Prefs {
         get() = sp.getInt("mirror_region_percent", 40).coerceIn(5, 90)
         set(v) = sp.edit().putInt("mirror_region_percent", v.coerceIn(5, 90)).apply()
 
+    /** 使用者按了「讓 Claude 看懂畫面」之後，到這個時間點為止紀錄會多記文字開頭。 */
+    var logSnippetsUntil: Long
+        get() = sp.getLong("log_snippets_until", 0L)
+        set(v) = sp.edit().putLong("log_snippets_until", v).apply()
+
+    /** 現在是否要在紀錄裡多記每段文字的開頭（設定裡長期打開，或剛按過那顆按鈕）。 */
+    fun snippetsOn(): Boolean = logSnippets || System.currentTimeMillis() < logSnippetsUntil
+
     var speechRate: Float
         get() = sp.getFloat("speech_rate", 1.0f).coerceIn(0.5f, 2.0f)
         set(v) = sp.edit().putFloat("speech_rate", v.coerceIn(0.5f, 2.0f)).apply()

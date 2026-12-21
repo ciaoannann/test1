@@ -62,6 +62,7 @@ class MainActivity : Activity() {
         btnConnect.setOnClickListener { onConnectClicked() }
         findViewById<Button>(R.id.btn_mirror).setOnClickListener { onMirrorClicked() }
         findViewById<Button>(R.id.btn_log).setOnClickListener { onLogClicked() }
+        findViewById<Button>(R.id.btn_teach).setOnClickListener { onTeachClicked() }
         btnTalk.setOnClickListener { onTalkClicked() }
         btnSkip.setOnClickListener {
             if (TalkState.running) startService(TalkService.intent(this, TalkService.ACTION_SKIP))
@@ -245,6 +246,26 @@ class MainActivity : Activity() {
     }
 
     // ───────────────────────── 診斷紀錄 ─────────────────────────
+
+    /** 接下來三分鐘，紀錄多記畫面上每段文字的前 8 個字，讓 Claude 對得出哪一塊是什麼。 */
+    private fun onTeachClicked() {
+        AlertDialog.Builder(this)
+            .setTitle("讓 Claude 看懂畫面")
+            .setMessage(
+                "接下來 3 分鐘，診斷紀錄會多記 Claude App 畫面上每段文字的前 8 個字和它的位置。" +
+                    "Claude 靠這個才分得出哪一塊是它講的、哪一塊是你講的、哪一塊是按鈕。\n\n" +
+                    "按下後會打開 Claude App，請照平常跟它語音對話一兩分鐘，" +
+                    "然後回來按「傳送診斷紀錄給 Claude」。\n\n" +
+                    "3 分鐘後自動停止，不用自己關。"
+            )
+            .setPositiveButton("開始記錄") { _, _ ->
+                Prefs.logSnippetsUntil = System.currentTimeMillis() + 180_000L
+                DiagLog.add("鏡像", "使用者同意：接下來 3 分鐘紀錄含文字開頭")
+                openClaude()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
 
     /** 把診斷紀錄複製到剪貼簿，並打開分享選單，可以直接選 Claude 傳出去。 */
     private fun onLogClicked() {
