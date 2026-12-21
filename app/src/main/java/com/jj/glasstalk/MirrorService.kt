@@ -988,10 +988,9 @@ class MirrorService : AccessibilityService() {
             // 使用者正在講、還沒變成泡泡的那一行，放在最下面
             body = (if (body.isEmpty()) "" else body + "\n") + "我：" + liveText
         }
-        val status = when {
-            transcriptBack > 0 -> "往回看（音量下鍵回到最新）"
-            else -> transcriptStep
-        }
+        // 字幕模式只放對話。「正在執行指令」這類工作步驟不顯示：
+        // 它一出現、一消失，字幕上面就多一行、少一行，看起來像跳行。
+        val status = if (transcriptBack > 0) "往回看（音量下鍵回到最新）" else ""
         val key = status + "\n" + body
         if (key == transcriptShown) {
             val idle = Prefs.mirrorAutoHide
