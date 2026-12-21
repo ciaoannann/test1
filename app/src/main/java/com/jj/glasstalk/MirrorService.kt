@@ -1288,7 +1288,6 @@ class MirrorService : AccessibilityService() {
             shape.setColor(0x99000000.toInt())
             shape.setStroke(dp(1), 0x66FFFFFF)
             view.background = shape
-            view.setOnClickListener { enterPocket() }
             val params = WindowManager.LayoutParams(
                 dp(48),
                 dp(48),
@@ -1298,6 +1297,43 @@ class MirrorService : AccessibilityService() {
             )
             params.gravity = Gravity.END or Gravity.CENTER_VERTICAL
             params.x = dp(6)
+            val limit = screenHeight() / 2 - dp(80)
+            // 預設放在螢幕偏下的地方；使用者拖過就用他拖的位置
+            val saved = Prefs.bubbleOffsetY
+            params.y = (if (saved == Int.MIN_VALUE) screenHeight() / 4 else saved).coerceIn(-limit, limit)
+            // 按一下進口袋模式；按住上下拖可以移動位置
+            var downY = 0f
+            var startY = 0
+            var moved = false
+            view.setOnTouchListener { _, e ->
+                when (e.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        downY = e.rawY
+                        startY = params.y
+                        moved = false
+                    }
+                    android.view.MotionEvent.ACTION_MOVE -> {
+                        val dy = (e.rawY - downY).toInt()
+                        if (moved || kotlin.math.abs(dy) > dp(8)) {
+                            moved = true
+                            params.y = (startY + dy).coerceIn(-limit, limit)
+                            try {
+                                windowManager().updateViewLayout(view, params)
+                            } catch (_: Throwable) {
+                            }
+                        }
+                    }
+                    android.view.MotionEvent.ACTION_UP -> {
+                        if (moved) {
+                            Prefs.bubbleOffsetY = params.y
+                            DiagLog.add("口袋", "口袋按鈕移到離中間 ${params.y} 像素")
+                        } else {
+                            enterPocket()
+                        }
+                    }
+                }
+                true
+            }
             windowManager().addView(view, params)
             bubble = view
             startWatching()

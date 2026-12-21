@@ -94,6 +94,11 @@ object Prefs {
         get() = sp.getString("log_email", "") ?: ""
         set(v) = sp.edit().putString("log_email", v.trim()).apply()
 
+    /** 「口袋」按鈕離螢幕正中間往下多少像素（使用者自己拖的位置；預設偏下，不擋到通知欄的快捷開關）。 */
+    var bubbleOffsetY: Int
+        get() = sp.getInt("bubble_offset_y", Int.MIN_VALUE)
+        set(v) = sp.edit().putInt("bubble_offset_y", v).apply()
+
     /** Claude App 畫面上是否顯示「口袋」按鈕。 */
     var pocketButton: Boolean
         get() = sp.getBoolean("pocket_button", true)
