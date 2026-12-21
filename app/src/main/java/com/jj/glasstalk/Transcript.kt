@@ -48,9 +48,17 @@ class Transcript(private val maxEntries: Int = 400) {
      * 把目前畫面上看到的段落併進紀錄。
      * 回傳：有沒有任何改變。
      */
-    fun sync(blocks: List<Block>): Boolean {
+    fun sync(screen: List<Block>): Boolean {
         lastSyncReset = false
         lastSyncNewUser = false
+        // Claude 在背後做事的時候，畫面最下面會釘著一顆「正在處理的那句話」，內容跟使用者前面講的那句一樣。
+        // 它不是新講的話。留著的話，之後所有新的話都會被排到它前面，鏡片最下面就一直是它。
+        // 同一個畫面上出現兩顆一樣的，後面那顆不要。
+        val blocks = ArrayList<Block>()
+        for (b in screen) {
+            if (b.user && b.text.length >= PINNED_MIN && blocks.any { it.user && it.text == b.text }) continue
+            blocks.add(b)
+        }
         if (blocks.isEmpty()) return false
         if (entries.isEmpty()) {
             // 第一次看到畫面：上面都是已經講過的話，直接當成看過了，不重播
@@ -61,7 +69,11 @@ class Transcript(private val maxEntries: Int = 400) {
         // 找一個定位點：畫面上最長、而且紀錄裡找得到的那一段（長的不容易重複）
         var anchorBlock = -1
         var anchorEntry = -1
-        val byLength = blocks.indices.sortedByDescending { blocks[it].text.length }
+        // 最後一段如果是使用者的話，可能就是那顆釘著的，不拿來定位（除非沒有別的可用）
+        val lastIsUser = blocks.last().user
+        val byLength = blocks.indices.sortedWith(
+            compareBy<Int> { if (lastIsUser && it == blocks.size - 1) 1 else 0 }.thenByDescending { blocks[it].text.length }
+        )
         for (bi in byLength) {
             val t = blocks[bi].text
             for (ei in entries.indices.reversed()) {
@@ -134,6 +146,11 @@ class Transcript(private val maxEntries: Int = 400) {
             if (found >= 0) {
                 adopt(entries[found], b)
                 lower = found
+            } else if (b.user && b.text.length >= PINNED_MIN &&
+                entries.subList(maxOf(0, entries.size - 20), entries.size).any { it.user && it.text == b.text }
+            ) {
+                // 釘在最下面的那顆（前面已經記過同一句），跳過
+                continue
             } else {
                 // 紀錄尾巴上如果留著幾筆「現在畫面上已經沒有」的東西（講到一半被改寫的字、暫時出現的字），
                 // 新的話就會被當成插在中間的舊話，鏡片上變成「字從中間冒出來」。
@@ -267,5 +284,6 @@ class Transcript(private val maxEntries: Int = 400) {
 
     companion object {
         private const val ENDS = "。！？!?\n"
+        private const val PINNED_MIN = 10
     }
 }

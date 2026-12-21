@@ -894,7 +894,9 @@ class MirrorService : AccessibilityService() {
             val isUserBubble = l >= width * 17 / 100 && rightGap >= width * 80 / 1000 && rightGap <= width * 95 / 1000
             val isLive = l >= width * 52 / 1000 && l <= width * 65 / 1000 && tops[i] > screen * 60 / 100
             val isStep = !isUserBubble && !isLive && l > base && l <= width * 155 / 1000
-            val isJunk = !isUserBubble && !isLive && !isStep && l < width * 10 / 100 && text.length <= 8
+            // 零碎的字：貼左邊的短標籤，或是靠右邊的短標籤（像釘在最下面那顆旁邊的三個字）
+            val isJunk = !isUserBubble && !isLive && !isStep && text.length <= 8 &&
+                (l < width * 10 / 100 || l > width * 60 / 100)
             if (isLive) {
                 live = text
                 continue
