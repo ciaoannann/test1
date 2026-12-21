@@ -188,6 +188,16 @@ object Prefs {
         get() = sp.getBoolean("root_battery", true)
         set(v) = sp.edit().putBoolean("root_battery", v).apply()
 
+    /** 天氣跟著手機的大概位置走；關掉就用下面那格固定的地點。 */
+    var weatherAuto: Boolean
+        get() = sp.getBoolean("weather_auto", true)
+        set(v) = sp.edit().putBoolean("weather_auto", v).apply()
+
+    /** 上一次定到的大概位置（緯度,經度，取到小數兩位，約一公里）。還沒定到過是空的。 */
+    var weatherAutoPlace: String
+        get() = sp.getString("weather_auto_place", "") ?: ""
+        set(v) = sp.edit().putString("weather_auto_place", v).apply()
+
     /** 天氣要查哪裡：緯度,經度（預設基隆）。 */
     var weatherPlace: String
         get() = sp.getString("weather_place", "25.13,121.74") ?: "25.13,121.74"

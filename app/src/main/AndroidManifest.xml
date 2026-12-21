@@ -10,6 +10,9 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- 讀眼鏡（藍牙耳機）的電量用 -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- 天氣跟著人走：只要大概位置（差一兩公里沒關係）。背景那個是選用的，給了才會在口袋裡自己更新位置 -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
 
     <queries>
         <!-- Rokid 官方 App：海外版 Hi Rokid 與中國版 Rokid AI -->

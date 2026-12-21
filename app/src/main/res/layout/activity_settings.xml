@@ -164,11 +164,18 @@
             android:layout_marginTop="8dp"
             android:text="字幕模式：時間旁邊顯示現在的天氣（符號和溫度，每 20 分鐘更新一次，需要網路）" />
 
+        <CheckBox
+            android:id="@+id/cb_weather_auto"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="天氣跟著我的位置走（用手機的大概位置，約一公里的精度；要給定位權限。想在口袋裡也自己更新位置，到系統的權限頁把定位改成「一律允許」）" />
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:text="天氣要查哪裡：填「緯度,經度」。預設 25.13,121.74 是基隆；龍平是 37.64,128.68" />
+            android:text="沒開上面那個勾、或手機還沒定到位置時，天氣查這裡：填「緯度,經度」。預設 25.13,121.74 是基隆；龍平是 37.64,128.68" />
 
         <EditText
             android:id="@+id/et_weather_place"

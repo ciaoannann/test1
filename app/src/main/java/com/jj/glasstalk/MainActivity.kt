@@ -130,14 +130,24 @@ class MainActivity : Activity() {
         MirrorState.listener = { render() }
         spMode.setSelection(Mode.entries.indexOf(Prefs.mode))
         render()
-        // 讀眼鏡電量要「附近裝置」權限（藍牙）。只問一次，不給也不影響其他功能。
-        if (!askedBluetooth && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
-            askedBluetooth = true
-            requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), 2002)
+        // 兩個選用的權限，各只問一次，不給也不影響其他功能：
+        // 「附近裝置」（藍牙）用來讀眼鏡電量；「大概位置」用來讓天氣跟著人走。
+        if (!askedExtras) {
+            askedExtras = true
+            val want = ArrayList<String>()
+            if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+                want.add(Manifest.permission.BLUETOOTH_CONNECT)
+            }
+            if (Prefs.weatherAuto && checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                want.add(Manifest.permission.ACCESS_COARSE_LOCATION)
+            }
+            if (want.isNotEmpty()) requestPermissions(want.toTypedArray(), 2002)
         }
+        // 主畫面開著的時候一定拿得到位置，順便更新一次
+        if (Prefs.weatherAuto) Weather.refreshLocation()
     }
 
-    private var askedBluetooth = false
+    private var askedExtras = false
 
     override fun onStop() {
         TalkState.listener = null

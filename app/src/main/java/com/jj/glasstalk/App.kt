@@ -9,5 +9,6 @@ class App : Application() {
         Prefs.init(this)
         DiagLog.init(this)
         GlassesBattery.init(this)
+        Weather.init(this)
     }
 }
