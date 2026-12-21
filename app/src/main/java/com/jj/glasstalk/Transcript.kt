@@ -1,0 +1,230 @@
+package com.jj.glasstalk
+
+/**
+ * 字幕模式用的「自己的一份對話紀錄」。
+ *
+ * 鏡像只負責把 Claude App 畫面上的字收進來；收進來之後存在這裡，
+ * 鏡片上怎麼排由這裡決定，不再跟著手機畫面捲動。
+ *
+ * 這個檔案不碰 Android，所以可以在電腦上單獨測試。
+ */
+class Transcript(private val maxEntries: Int = 400) {
+
+    class Entry(var user: Boolean, var text: String, var card: Boolean, var shown: Int)
+
+    /** 畫面上的一段字（已經濾掉工作步驟和零碎的字，由上往下排好）。 */
+    class Block(val user: Boolean, val text: String, val card: Boolean)
+
+    val entries = ArrayList<Entry>()
+
+    /** 最近一次 sync 是不是把舊紀錄整個換掉了（換了一個對話或畫面）。 */
+    var lastSyncReset = false
+        private set
+
+    private fun related(a: String, b: String): Boolean {
+        if (a == b) return true
+        val short = if (a.length <= b.length) a else b
+        val long = if (a.length <= b.length) b else a
+        // 同一段話正在變長：短的是長的開頭，而且至少有幾個字，免得「好。」這種短句亂配
+        return short.length >= 4 && long.startsWith(short)
+    }
+
+    /**
+     * 把目前畫面上看到的段落併進紀錄。
+     * 回傳：有沒有任何改變。
+     */
+    fun sync(blocks: List<Block>): Boolean {
+        lastSyncReset = false
+        if (blocks.isEmpty()) return false
+        if (entries.isEmpty()) {
+            // 第一次看到畫面：上面都是已經講過的話，直接當成看過了，不重播
+            for (b in blocks) entries.add(Entry(b.user, b.text, b.card, b.text.length))
+            lastSyncReset = true
+            return true
+        }
+        // 找一個定位點：畫面上最長、而且紀錄裡找得到的那一段（長的不容易重複）
+        var anchorBlock = -1
+        var anchorEntry = -1
+        val byLength = blocks.indices.sortedByDescending { blocks[it].text.length }
+        for (bi in byLength) {
+            val t = blocks[bi].text
+            for (ei in entries.indices.reversed()) {
+                if (entries[ei].user == blocks[bi].user && related(entries[ei].text, t)) {
+                    anchorBlock = bi
+                    anchorEntry = ei
+                    break
+                }
+            }
+            if (anchorBlock >= 0) break
+        }
+        if (anchorBlock < 0) {
+            // 畫面上沒有一段是認得的：換了對話，或一口氣捲過頭。整份重來，不重播
+            entries.clear()
+            for (b in blocks) entries.add(Entry(b.user, b.text, b.card, b.text.length))
+            lastSyncReset = true
+            return true
+        }
+        var changed = false
+        fun adopt(e: Entry, b: Block) {
+            if (b.text.length > e.text.length) {
+                e.text = b.text
+                changed = true
+            }
+        }
+        adopt(entries[anchorEntry], blocks[anchorBlock])
+        // 定位點以上：往回對，對不到的是捲回去才看到的舊話，插進去並當成看過了
+        var upper = anchorEntry
+        var insertedAbove = 0
+        for (bi in anchorBlock - 1 downTo 0) {
+            val b = blocks[bi]
+            var found = -1
+            var j = upper - 1
+            while (j >= 0 && j >= upper - 8) {
+                if (entries[j].user == b.user && related(entries[j].text, b.text)) {
+                    found = j
+                    break
+                }
+                j--
+            }
+            if (found >= 0) {
+                adopt(entries[found], b)
+                upper = found
+            } else {
+                entries.add(upper, Entry(b.user, b.text, b.card, b.text.length))
+                insertedAbove++
+                changed = true
+                // upper 維持指向剛插入的這一筆
+            }
+        }
+        // 上面插入過幾筆，定位點的位置就往後移幾格
+        var lower = anchorEntry + insertedAbove
+        // 定位點以下：往後對，對不到的就是新的話
+        for (bi in anchorBlock + 1 until blocks.size) {
+            val b = blocks[bi]
+            var found = -1
+            var j = lower + 1
+            while (j < entries.size && j <= lower + 8) {
+                if (entries[j].user == b.user && related(entries[j].text, b.text)) {
+                    found = j
+                    break
+                }
+                j++
+            }
+            if (found >= 0) {
+                adopt(entries[found], b)
+                lower = found
+            } else {
+                val atEnd = lower + 1 == entries.size
+                // 接在最後面的才是新講的話，要一句一句放出來；插在中間的是舊話
+                entries.add(lower + 1, Entry(b.user, b.text, b.card, if (atEnd) 0 else b.text.length))
+                lower++
+                changed = true
+            }
+        }
+        while (entries.size > maxEntries) entries.removeAt(0)
+        return changed
+    }
+
+    /** 還有沒有沒放出來的字。 */
+    fun pending(): Boolean = entries.any { it.shown < it.text.length }
+
+    /**
+     * 再放出一句。回傳這一句大約要讀多久（毫秒）；0 代表沒有東西要放或不用等。
+     * 使用者講的話和卡片一次放完，Claude 的話一句一句放。
+     */
+    fun revealNext(charsPerSecond: Int): Long {
+        while (true) {
+            val e = entries.firstOrNull { it.shown < it.text.length } ?: return 0L
+            if (e.user || e.card || charsPerSecond <= 0) {
+                e.shown = e.text.length
+                continue
+            }
+            var to = e.shown
+            while (to < e.text.length && ENDS.indexOf(e.text[to]) < 0) to++
+            while (to < e.text.length && ENDS.indexOf(e.text[to]) >= 0) to++
+            val length = to - e.shown
+            e.shown = to
+            return (length * 1000L / charsPerSecond).coerceIn(600L, 12_000L)
+        }
+    }
+
+    /** 全部放出來（使用者開口講話時，Claude 剩下沒放的就不用再慢慢放了）。 */
+    fun revealAll() {
+        for (e in entries) e.shown = e.text.length
+    }
+
+    /**
+     * 排出鏡片上要顯示的字：從最新的往回取整句，取到放不下為止。
+     * back = 往回翻了幾句（0 是最新）。
+     */
+    fun render(capacity: Int, back: Int, cardMark: String, userMark: String): String {
+        // 每一句：屬於哪一筆、是不是那一筆的開頭
+        class Piece(val entry: Int, val first: Boolean, val text: String)
+        val pieces = ArrayList<Piece>()
+        for ((ei, e) in entries.withIndex()) {
+            if (e.shown <= 0) break
+            val visible = e.text.substring(0, e.shown.coerceAtMost(e.text.length))
+            var from = 0
+            var first = true
+            while (from < visible.length) {
+                var to = from
+                while (to < visible.length && ENDS.indexOf(visible[to]) < 0) to++
+                while (to < visible.length && ENDS.indexOf(visible[to]) >= 0) to++
+                val s = visible.substring(from, to).trim()
+                if (s.isNotEmpty()) {
+                    pieces.add(Piece(ei, first, s))
+                    first = false
+                }
+                from = to
+            }
+            if (e.shown < e.text.length) break
+        }
+        if (pieces.isEmpty()) return ""
+        val end = (pieces.size - back).coerceIn(1, pieces.size)
+        var start = end
+        var used = 0
+        while (start > 0) {
+            val p = pieces[start - 1]
+            val cost = p.text.length + 1
+            if (used > 0 && used + cost > capacity) break
+            used += cost
+            start--
+        }
+        val sb = StringBuilder()
+        var lastEntry = -1
+        for (i in start until end) {
+            val p = pieces[i]
+            if (p.entry != lastEntry) {
+                if (sb.isNotEmpty()) sb.append('\n')
+                val e = entries[p.entry]
+                if (e.user) sb.append(userMark) else if (e.card) sb.append(cardMark)
+                lastEntry = p.entry
+            }
+            sb.append(p.text)
+        }
+        return if (sb.length > capacity + 40) sb.substring(0, capacity + 40) + "…" else sb.toString()
+    }
+
+    /** 目前放出來的總句數（往回翻的時候用來算上限）。 */
+    fun shownSentences(): Int {
+        var n = 0
+        for (e in entries) {
+            if (e.shown <= 0) break
+            val visible = e.text.substring(0, e.shown.coerceAtMost(e.text.length))
+            var from = 0
+            while (from < visible.length) {
+                var to = from
+                while (to < visible.length && ENDS.indexOf(visible[to]) < 0) to++
+                while (to < visible.length && ENDS.indexOf(visible[to]) >= 0) to++
+                if (visible.substring(from, to).isNotBlank()) n++
+                from = to
+            }
+            if (e.shown < e.text.length) break
+        }
+        return n
+    }
+
+    companion object {
+        private const val ENDS = "。！？!?\n"
+    }
+}

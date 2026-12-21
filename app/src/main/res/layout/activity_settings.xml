@@ -109,6 +109,26 @@
             android:inputType="number" />
 
         <CheckBox
+            android:id="@+id/cb_transcript"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Claude 鏡像：字幕模式（新）。GlassTalk 自己記一份對話，新的話接在最下面，舊的整句往上推，字不會跟著手機畫面跳。勾了這個就不用綠框；拿掉勾會回到下面的區域模式" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="字幕模式：Claude 的話每秒放出幾個字（預設 5，一句一句放，盡量跟上聲音；字比聲音快就調小，比聲音慢就調大；填 0 是有字就全部顯示）" />
+
+        <EditText
+            android:id="@+id/et_reveal_rate"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:importantForAutofill="no"
+            android:inputType="number" />
+
+        <CheckBox
             android:id="@+id/cb_region"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -145,7 +165,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:text="區域模式：幾秒沒有新的字，鏡片就自動清空（預設 8；有新的字會再出現；填 0 是一直顯示）" />
+            android:text="字幕模式和區域模式：幾秒沒有新的字，鏡片就自動清空（預設 8；有新的字會再出現；填 0 是一直顯示）" />
 
         <EditText
             android:id="@+id/et_auto_hide"
@@ -159,7 +179,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="區域模式：只在口袋模式顯示。手機螢幕亮著、你在看手機的時候鏡片保持空白；按了「口袋」才出字（要對著鏡片調綠框位置時，先把這個勾拿掉）" />
+            android:text="字幕模式和區域模式：只在口袋模式顯示。手機螢幕亮著、你在看手機的時候鏡片保持空白；按了「口袋」才出字（要對著鏡片調綠框位置時，先把這個勾拿掉）" />
 
         <CheckBox
             android:id="@+id/cb_mirror_screen"

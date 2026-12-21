@@ -134,6 +134,16 @@ object Prefs {
         get() = sp.getBoolean("mirror_pocket_only", true)
         set(v) = sp.edit().putBoolean("mirror_pocket_only", v).apply()
 
+    /** 字幕模式：GlassTalk 自己記一份對話，鏡片上的字由它排，不跟著手機畫面捲動。 */
+    var mirrorTranscript: Boolean
+        get() = sp.getBoolean("mirror_transcript", true)
+        set(v) = sp.edit().putBoolean("mirror_transcript", v).apply()
+
+    /** 字幕模式：Claude 的話每秒放出幾個字（一句一句放；0 = 有字就全部顯示）。 */
+    var mirrorRevealRate: Int
+        get() = sp.getInt("mirror_reveal_rate", 5).coerceIn(0, 30)
+        set(v) = sp.edit().putInt("mirror_reveal_rate", v.coerceIn(0, 30)).apply()
+
     /** 使用者按了「讓 Claude 看懂畫面」之後，到這個時間點為止紀錄會多記文字開頭。 */
     var logSnippetsUntil: Long
         get() = sp.getLong("log_snippets_until", 0L)

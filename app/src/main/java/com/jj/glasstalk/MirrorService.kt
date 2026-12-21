@@ -273,6 +273,8 @@ class MirrorService : AccessibilityService() {
         DiagLog.add("鏡像", "手機畫面不在 Claude App，鏡片清空（回到 Claude App 會自動接上）。音訊模式=${audioMode()}")
         lastRegionBody = ""
         regionHidden = false
+        transcriptShown = ""
+        transcriptHidden = false
         GlassesLink.setStatusAndBody("", "")
     }
 
@@ -392,6 +394,7 @@ class MirrorService : AccessibilityService() {
     override fun onDestroy() {
         main.removeCallbacks(scanRunnable)
         main.removeCallbacks(pageRunnable)
+        main.removeCallbacks(revealRunnable)
         DiagLog.add("鏡像", "無障礙服務已停止")
         releaseScreen("服務停止")
         exitPocket("服務停止")
@@ -452,6 +455,15 @@ class MirrorService : AccessibilityService() {
         ensureGlasses()
         showBubble()
         heartbeat(texts.size)
+
+        if (Prefs.mirrorTranscript) {
+            // 字幕模式：鏡像只負責收字，鏡片上怎麼排由 GlassTalk 自己決定
+            primed = true
+            needPrime = true
+            hideRegionMark()
+            syncTranscript(texts, tops, lefts, bottoms, shape)
+            return
+        }
 
         if (Prefs.mirrorRegion) {
             // 區域模式：不猜哪一段是新的，手機螢幕中間是什麼字，鏡片就顯示什麼字
@@ -761,6 +773,155 @@ class MirrorService : AccessibilityService() {
         return w
     }
 
+    // ───────────── 字幕模式：自己記一份對話，鏡片上的字由這裡排 ─────────────
+
+    private val transcript = Transcript()
+    private var transcriptBack = 0
+    private var transcriptLive = ""
+    private var transcriptStep = ""
+    private var transcriptShown = ""
+    private var transcriptChangedAt = 0L
+    private var transcriptHidden = false
+    private var transcriptLogAt = 0L
+    private var revealWaiting = false
+    private val revealRunnable = Runnable {
+        revealWaiting = false
+        revealStep()
+    }
+
+    private fun syncTranscript(texts: List<String>, tops: List<Int>, lefts: List<Int>, bottoms: List<Int>, shape: StringBuilder) {
+        val screen = screenHeight()
+        val width = resources.displayMetrics.widthPixels.coerceAtLeast(1)
+        val base = width * 1157 / 10000
+        val order = (0 until texts.size).sortedWith(compareBy({ tops[it] }, { lefts[it] }))
+        val blocks = ArrayList<Transcript.Block>()
+        var live = ""
+        var step = ""
+        var lowestTop = -1
+        var lowestIsStep = false
+        var lastText = ""
+        for (i in order) {
+            val l = lefts[i]
+            val rightGap = width - (rights.getOrNull(i) ?: width)
+            val text = TextChunker.clean(texts[i]).trim()
+            if (text.isEmpty()) continue
+            val isUserBubble = l >= width * 17 / 100 && rightGap >= width * 80 / 1000 && rightGap <= width * 95 / 1000
+            val isLive = l >= width * 52 / 1000 && l <= width * 65 / 1000 && tops[i] > screen * 80 / 100
+            val isStep = !isUserBubble && !isLive && l > base && l <= width * 155 / 1000
+            val isJunk = !isUserBubble && !isLive && !isStep && l < width * 10 / 100 && text.length <= 8
+            if (isLive) {
+                live = text
+                continue
+            }
+            if (isJunk) continue
+            // 打字畫面最底下那行固定的免責說明，不是對話
+            if (text.startsWith("Claude 是 AI") || text.startsWith("Claude is AI")) continue
+            if (tops[i] <= screen * 90 / 100 && tops[i] > lowestTop) {
+                lowestTop = tops[i]
+                lowestIsStep = isStep
+                if (isStep) step = text.take(16)
+            }
+            if (isStep) continue
+            if (text == lastText) continue
+            lastText = text
+            blocks.add(Transcript.Block(isUserBubble, text, cards.getOrNull(i) == true))
+        }
+        if (!lowestIsStep) step = ""
+        val userCountBefore = transcript.entries.count { it.user }
+        val changed = transcript.sync(blocks)
+        val now = System.currentTimeMillis()
+        if (transcript.lastSyncReset) {
+            transcriptBack = 0
+            DiagLog.add("鏡像", "字幕：重新開始記（畫面上 ${blocks.size} 段都當成看過了）")
+            logSnapshot(shape)
+        }
+        if (transcript.entries.count { it.user } > userCountBefore) {
+            // 使用者開口了：Claude 剩下還沒放出來的就不用再慢慢放，也回到最新
+            transcript.revealAll()
+            transcriptBack = 0
+        }
+        if (changed) {
+            newSinceHeartbeat++
+            lastFreshAt = now
+            holdScreen()
+        }
+        transcriptLive = live
+        transcriptStep = step
+        if (now - transcriptLogAt > 10_000L) {
+            transcriptLogAt = now
+            logSnapshot(shape)
+            DiagLog.add(
+                "鏡像",
+                "字幕：畫面 ${blocks.size} 段，共記 ${transcript.entries.size} 筆，" +
+                    "還沒放出 ${transcript.entries.count { it.shown < it.text.length }} 筆，往回翻 $transcriptBack 句"
+            )
+        }
+        if (transcript.pending() && !revealWaiting) revealStep() else showTranscript()
+    }
+
+    /** 放出下一句，並排好再過多久放下一句（大約是這一句唸完的時間）。 */
+    private fun revealStep() {
+        val wait = transcript.revealNext(Prefs.mirrorRevealRate)
+        showTranscript()
+        if (transcript.pending()) {
+            revealWaiting = true
+            main.removeCallbacks(revealRunnable)
+            main.postDelayed(revealRunnable, maxOf(300L, wait))
+        }
+    }
+
+    private fun showTranscript() {
+        main.removeCallbacks(pageRunnable)
+        val now = System.currentTimeMillis()
+        if (Prefs.mirrorPocketOnly && pocketView == null) {
+            if (transcriptShown != POCKET_ONLY_BLANK) {
+                transcriptShown = POCKET_ONLY_BLANK
+                transcriptHidden = false
+                DiagLog.add("鏡像", "字幕：不在口袋模式，鏡片保持空白")
+                GlassesLink.useMirrorLayout(true)
+                GlassesLink.setStatusAndBody("", "")
+            }
+            MirrorState.changed()
+            return
+        }
+        var body = transcript.render(REGION_MAX_CHARS, transcriptBack, "📄 ", "我：")
+        if (transcriptBack == 0 && transcriptLive.isNotEmpty()) {
+            // 使用者正在講、還沒變成泡泡的那一行，放在最下面
+            body = (if (body.isEmpty()) "" else body + "\n") + "我：" + transcriptLive.takeLast(40)
+        }
+        val status = when {
+            transcriptBack > 0 -> "往回看（音量下鍵回到最新）"
+            else -> transcriptStep
+        }
+        val key = status + "\n" + body
+        if (key == transcriptShown) {
+            val idle = Prefs.mirrorAutoHide
+            if (idle > 0 && !transcriptHidden && !transcript.pending() && now - transcriptChangedAt > idle * 1000L) {
+                transcriptHidden = true
+                DiagLog.add("鏡像", "字幕：$idle 秒沒有新的字，鏡片清空")
+                GlassesLink.setStatusAndBody("", "")
+            }
+            MirrorState.changed()
+            return
+        }
+        transcriptShown = key
+        transcriptChangedAt = now
+        transcriptHidden = false
+        MirrorState.lastText = body
+        GlassesLink.useMirrorLayout(true)
+        GlassesLink.setStatusAndBody(status, body)
+        MirrorState.changed()
+    }
+
+    /** 口袋模式下用音量鍵往回看、往後看（一次三句）。 */
+    private fun pageTranscript(earlier: Boolean) {
+        val max = (transcript.shownSentences() - 1).coerceAtLeast(0)
+        transcriptBack = if (earlier) (transcriptBack + 3).coerceAtMost(max) else (transcriptBack - 3).coerceAtLeast(0)
+        DiagLog.add("口袋", "音量鍵翻看字幕：往回 $transcriptBack 句（最多 $max）")
+        transcriptShown = ""
+        showTranscript()
+    }
+
     // ───────────── 區域記號：手機畫面上一個綠色的框，標出鏡片讀的是哪一段 ─────────────
 
     private var regionMark: View? = null
@@ -1058,6 +1219,9 @@ class MirrorService : AccessibilityService() {
 
     private fun enterPocket() {
         if (pocketView != null) return
+        // 進口袋時把目前的字幕重新畫出來（就算剛才因為沒有新的字而清空了）
+        transcriptShown = ""
+        transcriptHidden = false
         hideBubble()
         try {
             val view = TextView(this)
@@ -1118,6 +1282,7 @@ class MirrorService : AccessibilityService() {
         } catch (_: Throwable) {
         }
         regionShift = 0
+        transcriptBack = 0
         DiagLog.add("口袋", "離開口袋模式：$reason")
     }
 
@@ -1127,11 +1292,12 @@ class MirrorService : AccessibilityService() {
     private var regionShift = 0
 
     override fun onKeyEvent(event: android.view.KeyEvent?): Boolean {
-        if (event == null || pocketView == null || !Prefs.mirrorRegion) return false
+        if (event == null || pocketView == null || !(Prefs.mirrorRegion || Prefs.mirrorTranscript)) return false
         val code = event.keyCode
         if (code != android.view.KeyEvent.KEYCODE_VOLUME_UP && code != android.view.KeyEvent.KEYCODE_VOLUME_DOWN) return false
         if (event.action == android.view.KeyEvent.ACTION_DOWN) {
-            main.post { pageRegion(code == android.view.KeyEvent.KEYCODE_VOLUME_UP) }
+            val up = code == android.view.KeyEvent.KEYCODE_VOLUME_UP
+            main.post { if (Prefs.mirrorTranscript) pageTranscript(up) else pageRegion(up) }
         }
         return true
     }
