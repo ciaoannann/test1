@@ -92,7 +92,8 @@ class MirrorService : AccessibilityService() {
         private const val BLOCK_MAX_CHARS = 1200
 
         /** 隔這麼久才來的字，算新的一批。 */
-        private const val NEW_BATCH_GAP_MS = 3_000L
+        /** 這麼久沒有新的字，下一次來的就當成全新的一段。 */
+        private const val STALE_QUEUE_MS = 20_000L
         private const val COLUMN_CLAUDE = 0
         private const val COLUMN_USER = 1
         private const val COLUMN_OTHER = 2
@@ -505,7 +506,13 @@ class MirrorService : AccessibilityService() {
             when (columnOf(lefts[i])) {
                 COLUMN_CLAUDE -> added.add(Pair(text, tops[i]))
                 COLUMN_USER -> {
-                    if (Prefs.mirrorShowUser) added.add(Pair("你：$text", tops[i])) else skippedUser++
+                    // 使用者講話了：之後 Claude 的回答是新的一輪
+                    if (Prefs.mirrorShowUser) {
+                        added.add(Pair("你：$text", tops[i]))
+                    } else {
+                        skippedUser++
+                        pendingTurnReset = true
+                    }
                 }
                 else -> if (text.length <= LABEL_MAX_CHARS) label = text
             }
@@ -533,6 +540,7 @@ class MirrorService : AccessibilityService() {
     // ───────────── 分辨是誰講的：Claude 的字靠左、使用者的字靠右 ─────────────
 
     private var needPrime = false
+    private var pendingTurnReset = false
     private var userSkippedSinceHeartbeat = 0
     private val leftCounts = HashMap<Int, Int>()
     private var claudeLeft = -1
@@ -546,7 +554,7 @@ class MirrorService : AccessibilityService() {
         }
         if (leftCounts.size > 60) leftCounts.clear()
         val best = leftCounts.maxByOrNull { it.value } ?: return
-        if (best.value >= 6 && best.key != claudeLeft) {
+        if (best.value >= 3 && best.key != claudeLeft) {
             claudeLeft = best.key
             Prefs.mirrorClaudeLeft = best.key
             DiagLog.add("鏡像", "認定 Claude 的字左緣=$claudeLeft")
@@ -860,14 +868,32 @@ class MirrorService : AccessibilityService() {
     private fun appendBlocks(added: List<Pair<String, Int>>) {
         val now = System.currentTimeMillis()
         if (blocks.isNotEmpty()) {
-            // 字幕只跟最新的一段話。隔了幾秒才來的字是新的一段，直接從它開始，不排在舊的後面
+            // Claude 的一次回答，各段是隨著講話陸續出現的，前後可能隔好幾秒。
+            // 所以新的段落一律接在後面照順序顯示，只有這三種情況才從頭開始：
+            //   1. 中間使用者講過話了（換了一輪）
+            //   2. 鏡片上的內容已經全部顯示完、也停留夠久
+            //   3. 隔了很久都沒有新的字（上一輪早就結束）
+            val max = Prefs.mirrorChars
             val isGrowth = added.any { (text, _) -> blocks.any { sameBlock(it, text) } }
-            if (!isGrowth && now - lastAppendAt > NEW_BATCH_GAP_MS) {
+            val onLastPage = pageStart + max >= pageText.length
+            val remaining = (pageText.length - pageStart).coerceAtLeast(0)
+            val shownLongEnough = pageShownAt != 0L &&
+                now - pageShownAt >= maxOf(MIN_PAGE_MS, remaining * MS_PER_CHAR)
+            val reason = when {
+                isGrowth -> null
+                pendingTurnReset -> "使用者講過話"
+                onLastPage && shownLongEnough -> "上一段已顯示完"
+                now - lastAppendAt > STALE_QUEUE_MS -> "隔了很久"
+                else -> null
+            }
+            if (reason != null) {
+                DiagLog.add("鏡像", "字幕從頭開始（$reason），丟掉舊的 ${blocks.size} 段")
                 blocks.clear()
                 pageStart = 0
                 pageShownAt = 0L
             }
         }
+        pendingTurnReset = false
         for ((raw, _) in added) {
             val text = TextChunker.clean(raw).trim()
             if (text.isEmpty()) continue
