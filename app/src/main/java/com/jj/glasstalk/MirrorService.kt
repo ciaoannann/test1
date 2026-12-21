@@ -560,6 +560,8 @@ class MirrorService : AccessibilityService() {
     // ───────────── 區域模式：鏡片顯示手機螢幕上某個高度開始的那一段字 ─────────────
 
     private var lastRegionBody = ""
+    private var regionChangedAt = 0L
+    private var regionHidden = false
     private val rights = ArrayList<Int>()
     private var lastRegionLogAt = 0L
 
@@ -702,10 +704,22 @@ class MirrorService : AccessibilityService() {
             DiagLog.add("鏡像", "區域：畫面 ${texts.size} 段，範圍 $bandTop–$bandBottom，取 $picked 句（其中表格 $tableRows 列），共 ${body.length} 字；分區：使用者 $nUser 步驟 $nStep 隱藏 $nHidden 步驟界線=$base")
         }
         if (status + "\n" + body == lastRegionBody) {
+            // 一陣子沒有新的字：把鏡片清空（黑色在鏡片上就是透明），有新的字再出現
+            val idle = Prefs.mirrorAutoHide
+            if (idle > 0 && !regionHidden && now - regionChangedAt > idle * 1000L) {
+                regionHidden = true
+                DiagLog.add("鏡像", "區域：$idle 秒沒有新的字，鏡片清空")
+                GlassesLink.setStatusAndBody("", "")
+            }
             MirrorState.changed()
             return
         }
         lastRegionBody = status + "\n" + body
+        regionChangedAt = now
+        if (regionHidden) {
+            regionHidden = false
+            DiagLog.add("鏡像", "區域：有新的字，鏡片恢復顯示")
+        }
         GlassesLink.useMirrorLayout(true)
         if (body.isEmpty()) {
             GlassesLink.setStatusAndBody(status, "（綠框裡沒有對話，請滑動畫面）")

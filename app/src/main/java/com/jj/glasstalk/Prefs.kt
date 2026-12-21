@@ -124,6 +124,11 @@ object Prefs {
         get() = sp.getInt("mirror_region_height", 20).coerceIn(5, 80)
         set(v) = sp.edit().putInt("mirror_region_height", v.coerceIn(5, 80)).apply()
 
+    /** 區域模式：幾秒沒有新的字就把鏡片清空（0 = 不自動清空）。 */
+    var mirrorAutoHide: Int
+        get() = sp.getInt("mirror_auto_hide", 8).coerceIn(0, 600)
+        set(v) = sp.edit().putInt("mirror_auto_hide", v.coerceIn(0, 600)).apply()
+
     /** 使用者按了「讓 Claude 看懂畫面」之後，到這個時間點為止紀錄會多記文字開頭。 */
     var logSnippetsUntil: Long
         get() = sp.getLong("log_snippets_until", 0L)

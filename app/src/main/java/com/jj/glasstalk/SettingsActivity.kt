@@ -25,6 +25,7 @@ class SettingsActivity : Activity() {
     private lateinit var cbRegion: CheckBox
     private lateinit var etRegionPercent: EditText
     private lateinit var etRegionHeight: EditText
+    private lateinit var etAutoHide: EditText
     private lateinit var cbShowUser: CheckBox
     private lateinit var etRate: EditText
     private lateinit var etPrompt: EditText
@@ -50,6 +51,7 @@ class SettingsActivity : Activity() {
         cbRegion = findViewById(R.id.cb_region)
         etRegionPercent = findViewById(R.id.et_region_percent)
         etRegionHeight = findViewById(R.id.et_region_height)
+        etAutoHide = findViewById(R.id.et_auto_hide)
         cbShowUser = findViewById(R.id.cb_show_user)
         etRate = findViewById(R.id.et_rate)
         etPrompt = findViewById(R.id.et_prompt)
@@ -69,6 +71,7 @@ class SettingsActivity : Activity() {
         cbRegion.isChecked = Prefs.mirrorRegion
         etRegionPercent.setText(Prefs.mirrorRegionPercent.toString())
         etRegionHeight.setText(Prefs.mirrorRegionHeight.toString())
+        etAutoHide.setText(Prefs.mirrorAutoHide.toString())
         cbShowUser.isChecked = Prefs.mirrorOnlyClaude
         etRate.setText(Prefs.speechRate.toString())
         etPrompt.setText(Prefs.customPrompt)
@@ -119,6 +122,7 @@ class SettingsActivity : Activity() {
         Prefs.mirrorRegion = cbRegion.isChecked
         Prefs.mirrorRegionPercent = etRegionPercent.text.toString().trim().toIntOrNull() ?: 40
         Prefs.mirrorRegionHeight = etRegionHeight.text.toString().trim().toIntOrNull() ?: 20
+        Prefs.mirrorAutoHide = etAutoHide.text.toString().trim().toIntOrNull() ?: 8
         Prefs.mirrorOnlyClaude = cbShowUser.isChecked
         Prefs.speechRate = etRate.text.toString().trim().toFloatOrNull() ?: 1.0f
         Prefs.customPrompt = etPrompt.text.toString().trim().ifEmpty { Prefs.DEFAULT_PROMPT }
