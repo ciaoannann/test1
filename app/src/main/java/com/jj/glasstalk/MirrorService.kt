@@ -1336,8 +1336,13 @@ class MirrorService : AccessibilityService() {
         if (!node.isVisibleToUser) return
         val cls = node.className?.toString() ?: ""
         val skipOwnText = node.isEditable || cls.endsWith("Button") || cls.endsWith("EditText")
-        if (!skipOwnText) {
-            val text = node.text?.toString()?.trim()
+        // 通話畫面上的灰色卡片是一整顆「按鈕」，字合併在按鈕本身（或它的說明文字）裡。
+        // 一般按鈕的字很短（複製、重試…），所以只收 12 個字以上的。
+        val cardText = if (cls.endsWith("Button") && !node.isEditable) {
+            (node.text?.toString() ?: node.contentDescription?.toString())?.trim()?.takeIf { it.length >= 12 }
+        } else null
+        if (!skipOwnText || cardText != null) {
+            val text = cardText ?: node.text?.toString()?.trim()
             if (text != null && isContent(text)) {
                 out.add(text)
                 node.getBoundsInScreen(bounds)
@@ -1352,6 +1357,16 @@ class MirrorService : AccessibilityService() {
                     // 使用者在設定裡同意之後，才多記每段的前幾個字
                     if (snippets) shape.append('「').append(text.take(8)).append('」')
                 }
+            }
+        }
+        // 沒被收進來、但帶著長說明文字的元件也記一筆位置和型別（不記內容），之後才查得出漏了什麼
+        if (cardText == null && node.text == null) {
+            val desc = node.contentDescription
+            if (desc != null && desc.length >= 12 && shape.length < 1500) {
+                node.getBoundsInScreen(bounds)
+                shape.append(" 說明[").append(cls.substringAfterLast('.')).append("]@")
+                    .append(bounds.top).append(',').append(bounds.left).append('-').append(bounds.right)
+                    .append(':').append(desc.length)
             }
         }
         for (i in 0 until node.childCount) {
