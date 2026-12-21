@@ -24,6 +24,7 @@ class SettingsActivity : Activity() {
     private lateinit var cbPocket: CheckBox
     private lateinit var cbRegion: CheckBox
     private lateinit var etRegionPercent: EditText
+    private lateinit var etRegionHeight: EditText
     private lateinit var cbShowUser: CheckBox
     private lateinit var etRate: EditText
     private lateinit var etPrompt: EditText
@@ -48,6 +49,7 @@ class SettingsActivity : Activity() {
         cbPocket = findViewById(R.id.cb_pocket)
         cbRegion = findViewById(R.id.cb_region)
         etRegionPercent = findViewById(R.id.et_region_percent)
+        etRegionHeight = findViewById(R.id.et_region_height)
         cbShowUser = findViewById(R.id.cb_show_user)
         etRate = findViewById(R.id.et_rate)
         etPrompt = findViewById(R.id.et_prompt)
@@ -66,6 +68,7 @@ class SettingsActivity : Activity() {
         cbPocket.isChecked = Prefs.pocketButton
         cbRegion.isChecked = Prefs.mirrorRegion
         etRegionPercent.setText(Prefs.mirrorRegionPercent.toString())
+        etRegionHeight.setText(Prefs.mirrorRegionHeight.toString())
         cbShowUser.isChecked = Prefs.mirrorOnlyClaude
         etRate.setText(Prefs.speechRate.toString())
         etPrompt.setText(Prefs.customPrompt)
@@ -115,11 +118,12 @@ class SettingsActivity : Activity() {
         Prefs.pocketButton = cbPocket.isChecked
         Prefs.mirrorRegion = cbRegion.isChecked
         Prefs.mirrorRegionPercent = etRegionPercent.text.toString().trim().toIntOrNull() ?: 40
+        Prefs.mirrorRegionHeight = etRegionHeight.text.toString().trim().toIntOrNull() ?: 20
         Prefs.mirrorOnlyClaude = cbShowUser.isChecked
         Prefs.speechRate = etRate.text.toString().trim().toFloatOrNull() ?: 1.0f
         Prefs.customPrompt = etPrompt.text.toString().trim().ifEmpty { Prefs.DEFAULT_PROMPT }
 
         if (Prefs.lensTextSize != oldSize || Prefs.mirrorTextSize != oldMirrorSize) GlassesLink.reopenView()
-        DiagLog.add("設定", "已儲存：區域模式=${Prefs.mirrorRegion} 起點=${Prefs.mirrorRegionPercent}")
+        DiagLog.add("設定", "已儲存：區域模式=${Prefs.mirrorRegion} 起點=${Prefs.mirrorRegionPercent} 高度=${Prefs.mirrorRegionHeight}")
     }
 }

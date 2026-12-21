@@ -78,6 +78,8 @@ class MirrorService : AccessibilityService() {
         private const val RECONNECT_INTERVAL_MS = 10_000L
         private const val MAX_NODES = 3000
         private const val STATUS = "Claude 鏡像"
+        private const val SENTENCE_ENDS = "。！？!?\n"
+        private const val REGION_MAX_CHARS = 160
         private const val SENTENCE_BREAKS = "。！？，、；：\n.!?,;"
         private const val POCKET_HINT = "口袋模式\n長按兩秒解除"
         private const val POCKET_DIM = 0xFF303030.toInt()
@@ -450,6 +452,7 @@ class MirrorService : AccessibilityService() {
             return
         }
 
+        hideRegionMark()
         if (!primed) {
             // 第一次看到畫面：上面全是舊內容，不顯示，只記下來當比對基準
             primed = true
@@ -564,67 +567,130 @@ class MirrorService : AccessibilityService() {
     }
 
     /**
-     * 從螢幕上「起點高度」那一行開始，往下取到鏡片放得下為止。
-     * 使用者滑動手機畫面，鏡片上的字就跟著移動；新的話把舊的往上推，鏡片也會跟著換。
+     * 區域模式：手機螢幕上有一段固定的區域（畫一個綠色的框標出來）。
+     * 落在區域裡的句子整句顯示，滑出去就整句消失，不再用字數去切。
      */
     private fun renderRegion(texts: List<String>, tops: List<Int>, bottoms: List<Int>, shape: StringBuilder) {
-        // 照畫面上的位置由上往下排。（上一版只取「一路往下」的前幾段，
-        // 遇到條列符號這類高度差幾個像素的東西就提早停住，結果只剩一句。）
         // 區域模式不翻頁：之前排著的翻頁一律取消，免得舊頁碼又跳回來
         main.removeCallbacks(pageRunnable)
+        val screen = screenHeight()
+        val bandTop = screen * Prefs.mirrorRegionPercent / 100
+        val bandBottom = minOf(screen, bandTop + screen * Prefs.mirrorRegionHeight / 100)
+        showRegionMark(bandTop, bandBottom)
         val order = (0 until texts.size).sortedWith(compareBy({ tops[it] }, { it }))
-        val anchor = screenHeight() * Prefs.mirrorRegionPercent / 100
-        val max = Prefs.mirrorChars
         val sb = StringBuilder()
         var picked = 0
         var lastAdded = ""
-        for (i in order) {
-            if (bottoms[i] <= anchor) continue
+        outer@ for (i in order) {
+            if (bottoms[i] <= bandTop || tops[i] >= bandBottom) continue
             val text = TextChunker.clean(texts[i]).trim()
             if (text.isEmpty() || text == lastAdded) continue
-            var start = 0
-            if (sb.isEmpty() && tops[i] < anchor) {
-                // 起點落在這一段的中間：照高度比例估計是第幾個字，再往回對齊到標點後面
-                val height = (bottoms[i] - tops[i]).coerceAtLeast(1)
-                start = ((anchor - tops[i]).toLong() * text.length / height).toInt().coerceIn(0, text.length)
-                start = snapToSentence(text, start)
-            }
-            if (start >= text.length) continue
-            if (sb.isNotEmpty()) sb.append('\n')
-            sb.append(text, start, text.length)
             lastAdded = text
-            picked++
-            if (sb.length >= max) break
+            val height = (bottoms[i] - tops[i]).coerceAtLeast(1)
+            var blockStarted = false
+            var from = 0
+            while (from < text.length) {
+                var to = from
+                while (to < text.length && SENTENCE_ENDS.indexOf(text[to]) < 0) to++
+                while (to < text.length && SENTENCE_ENDS.indexOf(text[to]) >= 0) to++
+                // 照字數比例估計這一句在畫面上的高度範圍
+                val y0 = tops[i] + (height.toLong() * from / text.length).toInt()
+                val y1 = tops[i] + (height.toLong() * to / text.length).toInt()
+                if (y1 > bandTop && y0 < bandBottom) {
+                    val sentence = text.substring(from, to).trim()
+                    if (sentence.isNotEmpty()) {
+                        if (sb.isNotEmpty() && sb.length + sentence.length > REGION_MAX_CHARS) break@outer
+                        if (sb.isNotEmpty() && !blockStarted) sb.append('\n')
+                        sb.append(sentence)
+                        blockStarted = true
+                        picked++
+                    }
+                }
+                from = to
+            }
         }
-        val body = if (sb.length > max) sb.substring(0, max) else sb.toString()
+        // 單獨一句就超過鏡片放得下的量，才不得已截斷
+        val body = if (sb.length > REGION_MAX_CHARS) sb.substring(0, REGION_MAX_CHARS) + "…" else sb.toString()
         val now = System.currentTimeMillis()
         if (now - lastRegionLogAt > 10_000L) {
             lastRegionLogAt = now
-            DiagLog.add("鏡像", "區域：畫面 ${texts.size} 段，起點 $anchor，取 $picked 段，共 ${body.length} 字")
+            DiagLog.add("鏡像", "區域：畫面 ${texts.size} 段，範圍 $bandTop–$bandBottom，取 $picked 句，共 ${body.length} 字")
         }
         if (body == lastRegionBody) {
             MirrorState.changed()
             return
         }
+        lastRegionBody = body
+        GlassesLink.useMirrorLayout(true)
         if (body.isEmpty()) {
-            // 起點以下沒有字：也要把狀態列換成「區域」，不要留著舊的頁碼
-            lastRegionBody = body
-            main.removeCallbacks(pageRunnable)
-            GlassesLink.useMirrorLayout(true)
-            GlassesLink.setStatusAndBody("$STATUS · 區域", "（螢幕這個位置以下沒有文字，請滑動畫面）")
+            GlassesLink.setStatusAndBody("$STATUS · 區域", "（綠框裡沒有文字，請滑動畫面）")
             MirrorState.changed()
             return
         }
-        lastRegionBody = body
-        lastFreshAt = System.currentTimeMillis()
+        lastFreshAt = now
         newSinceHeartbeat++
         holdScreen()
         logSnapshot(shape)
-        main.removeCallbacks(pageRunnable)
         MirrorState.lastText = body
-        GlassesLink.useMirrorLayout(true)
         GlassesLink.setStatusAndBody("$STATUS · 區域", body)
         MirrorState.changed()
+    }
+
+    // ───────────── 區域記號：手機畫面上一個綠色的框，標出鏡片讀的是哪一段 ─────────────
+
+    private var regionMark: View? = null
+    private var regionMarkTop = -1
+    private var regionMarkBottom = -1
+
+    private fun showRegionMark(top: Int, bottom: Int) {
+        if (pocketView != null) {
+            hideRegionMark()
+            return
+        }
+        if (regionMark != null && top == regionMarkTop && bottom == regionMarkBottom) return
+        hideRegionMark()
+        try {
+            val view = View(this)
+            val shape = GradientDrawable()
+            // 只畫外框，中間透明，不擋字也不擋手指
+            shape.setColor(0x00000000)
+            shape.setStroke(dp(2), 0xCC00E676.toInt())
+            shape.cornerRadius = dp(6).toFloat()
+            view.background = shape
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                (bottom - top).coerceAtLeast(dp(8)),
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT
+            )
+            params.gravity = Gravity.START or Gravity.TOP
+            params.x = 0
+            params.y = top
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                params.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+            windowManager().addView(view, params)
+            regionMark = view
+            regionMarkTop = top
+            regionMarkBottom = bottom
+            startWatching()
+        } catch (t: Throwable) {
+            DiagLog.error("鏡像", "放不上區域記號", t)
+        }
+    }
+
+    private fun hideRegionMark() {
+        val view = regionMark ?: return
+        regionMark = null
+        try {
+            windowManager().removeView(view)
+        } catch (_: Throwable) {
+        }
     }
 
     private fun snapToSentence(text: String, index: Int): Int {
@@ -803,7 +869,7 @@ class MirrorService : AccessibilityService() {
     /** 每隔幾秒看一下：離開 Claude App 或太久沒有新的字，就把按鈕和黑幕收掉。 */
     private val watchRunnable = object : Runnable {
         override fun run() {
-            if (bubble == null && pocketView == null) return
+            if (bubble == null && pocketView == null && regionMark == null) return
             if (!claudeOnScreen()) {
                 hideBubble()
                 exitPocket("Claude App 不在畫面上")
@@ -854,6 +920,7 @@ class MirrorService : AccessibilityService() {
     }
 
     private fun hideBubble() {
+        hideRegionMark()
         val view = bubble ?: return
         bubble = null
         try {

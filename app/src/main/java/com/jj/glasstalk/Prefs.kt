@@ -114,6 +114,11 @@ object Prefs {
         get() = sp.getInt("mirror_region_percent", 40).coerceIn(5, 90)
         set(v) = sp.edit().putInt("mirror_region_percent", v.coerceIn(5, 90)).apply()
 
+    /** 區域模式的區域有多高（螢幕高度的百分之幾）。 */
+    var mirrorRegionHeight: Int
+        get() = sp.getInt("mirror_region_height", 20).coerceIn(5, 80)
+        set(v) = sp.edit().putInt("mirror_region_height", v.coerceIn(5, 80)).apply()
+
     /** 使用者按了「讓 Claude 看懂畫面」之後，到這個時間點為止紀錄會多記文字開頭。 */
     var logSnippetsUntil: Long
         get() = sp.getLong("log_snippets_until", 0L)
