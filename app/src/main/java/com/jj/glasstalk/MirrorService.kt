@@ -1032,7 +1032,7 @@ class MirrorService : AccessibilityService() {
         }
         // 眼鏡電量：Hi Rokid 沒給的話，跟手機的藍牙要；都沒有這一段就不出現
         (GlassesLink.glassesBattery ?: GlassesBattery.current())?.let { b ->
-            if (clock.isNotEmpty()) clock = "鏡$b%  $clock"
+            if (clock.isNotEmpty()) clock = "🔋$b%  $clock"
         }
         // 最底下固定兩行小字：上面那行是 Claude 正在做的事（正在執行指令、思考中…），下面那行是電量、天氣、時間。
         // 上面那行沒事的時候留空白、不拿掉，這樣它出現或消失的時候字幕不會跟著跳一行。
