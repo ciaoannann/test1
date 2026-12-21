@@ -1027,11 +1027,12 @@ class MirrorService : AccessibilityService() {
         var clock = if (Prefs.mirrorClock) java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(now)) else ""
         if (Prefs.mirrorWeather) {
             val w = Weather.current()
-            if (w.isNotEmpty()) clock = if (clock.isEmpty()) w else "$clock  $w"
+            // 時間放最右邊，天氣在它左邊
+            if (w.isNotEmpty()) clock = if (clock.isEmpty()) w else "$w  $clock"
         }
         // 眼鏡電量：Hi Rokid 有給才顯示，沒給這一段就不出現
         GlassesLink.glassesBattery?.let { b ->
-            if (clock.isNotEmpty()) clock = "$clock  鏡$b%"
+            if (clock.isNotEmpty()) clock = "鏡$b%  $clock"
         }
         val status = when {
             transcriptBack > 0 -> "往回看（音量下鍵回到最新）"
