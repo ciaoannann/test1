@@ -633,7 +633,7 @@ class MirrorService : AccessibilityService() {
                 // 使用者的泡泡：靠右，右邊留的空隙固定
                 l >= width * 17 / 100 && rightGap >= width * 80 / 1000 && rightGap <= width * 95 / 1000 -> KIND_USER
                 // 語音對話時最底下那行：使用者正在講的話
-                l >= width * 52 / 1000 && l <= width * 65 / 1000 && tops[i] > screen * 80 / 100 -> KIND_USER
+                l >= width * 52 / 1000 && l <= width * 65 / 1000 && tops[i] > screen * 60 / 100 -> KIND_USER
                 // 工作步驟（思考中、正在搜尋…）：比 Claude 的話偏右一點點
                 l > base && l <= width * 155 / 1000 -> KIND_STEP
                 // 貼著左邊的很短的字：零碎的標籤
@@ -892,7 +892,7 @@ class MirrorService : AccessibilityService() {
             val text = TextChunker.clean(texts[i]).trim()
             if (text.isEmpty()) continue
             val isUserBubble = l >= width * 17 / 100 && rightGap >= width * 80 / 1000 && rightGap <= width * 95 / 1000
-            val isLive = l >= width * 52 / 1000 && l <= width * 65 / 1000 && tops[i] > screen * 80 / 100
+            val isLive = l >= width * 52 / 1000 && l <= width * 65 / 1000 && tops[i] > screen * 60 / 100
             val isStep = !isUserBubble && !isLive && l > base && l <= width * 155 / 1000
             val isJunk = !isUserBubble && !isLive && !isStep && l < width * 10 / 100 && text.length <= 8
             if (isLive) {
