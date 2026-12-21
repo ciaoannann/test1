@@ -216,6 +216,49 @@ object GlassesLink {
     // ───────────────────────── 連線 ─────────────────────────
 
     private var lastLoggedConnected: Boolean? = null
+    private var lastInfoKeys = ""
+
+    /** 眼鏡電量（百分比）。Hi Rokid 沒給、或還沒收到，就是 null。 */
+    @Volatile
+    var glassesBattery: Int? = null
+        private set
+
+    private fun findBattery(json: String, keys: MutableList<String>): Int? {
+        var hit: Int? = null
+        fun walk(o: Any?, path: String) {
+            when (o) {
+                is JSONObject -> {
+                    val it = o.keys()
+                    while (it.hasNext()) {
+                        val k = it.next()
+                        val v = o.opt(k)
+                        val p = if (path.isEmpty()) k else "$path.$k"
+                        if (v is JSONObject || v is JSONArray) walk(v, p) else {
+                            keys.add(p)
+                            val lk = k.lowercase()
+                            val looks = (lk.contains("batter") || lk.contains("electri") || lk == "power" || lk.contains("powerlevel") || lk == "soc")
+                                && !lk.contains("charg") && !lk.contains("status") && !lk.contains("state")
+                            if (looks && hit == null) {
+                                val n = when (v) {
+                                    is Number -> v.toInt()
+                                    is String -> v.trim().removeSuffix("%").toIntOrNull()
+                                    else -> null
+                                }
+                                if (n != null && n in 0..100) hit = n
+                            }
+                        }
+                    }
+                }
+                is JSONArray -> if (o.length() > 0) walk(o.opt(0), "$path[]")
+            }
+        }
+        try {
+            walk(JSONObject(json), "")
+        } catch (e: Exception) {
+            keys.add("（不是 JSON，長度 ${json.length}）")
+        }
+        return hit
+    }
 
     private val deviceCallback = object : IDeviceStatusCallback.Stub() {
         override fun onDeviceConnectChanged(connected: Boolean) {
@@ -231,6 +274,21 @@ object GlassesLink {
         }
 
         override fun onDeviceInfoNotifiy(infoJson: String?) {
+            // Hi Rokid 送來的眼鏡資訊。裡面有沒有電量、叫什麼名字，官方文件沒寫，
+            // 所以先記下它有哪些欄位（只記欄位名稱，不記內容，免得把序號之類的寫進紀錄），
+            // 再試著找名字像電量、數值在 0–100 的欄位。
+            val json = infoJson ?: return
+            val keys = ArrayList<String>()
+            val found = findBattery(json, keys)
+            val sig = keys.joinToString(",")
+            if (sig != lastInfoKeys) {
+                lastInfoKeys = sig
+                DiagLog.add("眼鏡", "眼鏡資訊的欄位：${sig.take(400)}；找到的電量：${found ?: "沒有"}")
+            }
+            if (found != null && found != glassesBattery) {
+                glassesBattery = found
+                DiagLog.add("眼鏡", "眼鏡電量：$found%")
+            }
         }
 
         override fun onWearingStatusNotify(wearing: Boolean) {

@@ -1029,6 +1029,10 @@ class MirrorService : AccessibilityService() {
             val w = Weather.current()
             if (w.isNotEmpty()) clock = if (clock.isEmpty()) w else "$clock  $w"
         }
+        // 眼鏡電量：Hi Rokid 有給才顯示，沒給這一段就不出現
+        GlassesLink.glassesBattery?.let { b ->
+            if (clock.isNotEmpty()) clock = "$clock  鏡$b%"
+        }
         val status = when {
             transcriptBack > 0 -> "往回看（音量下鍵回到最新）"
             else -> clock
