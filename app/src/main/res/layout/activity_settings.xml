@@ -158,7 +158,7 @@
             android:id="@+id/cb_pocket"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Claude 鏡像：在 Claude App 畫面右側顯示「口袋」按鈕（按下去螢幕全黑並擋掉觸控，長按兩秒解除）" />
+            android:text="Claude 鏡像：在 Claude App 畫面右側顯示「口袋」按鈕（按下去螢幕全黑並擋掉觸控，長按兩秒解除。口袋模式加區域模式時，手機音量鍵變成翻看對話：音量上是往前看，音量下是往後看）" />
 
         <CheckBox
             android:id="@+id/cb_log_snippets"

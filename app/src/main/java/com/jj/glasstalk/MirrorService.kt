@@ -574,8 +574,9 @@ class MirrorService : AccessibilityService() {
         // 區域模式不翻頁：之前排著的翻頁一律取消，免得舊頁碼又跳回來
         main.removeCallbacks(pageRunnable)
         val screen = screenHeight()
-        val bandTop = screen * Prefs.mirrorRegionPercent / 100
-        val bandBottom = minOf(screen, bandTop + screen * Prefs.mirrorRegionHeight / 100)
+        val bandHeight = screen * Prefs.mirrorRegionHeight / 100
+        val bandTop = (screen * Prefs.mirrorRegionPercent / 100 + regionShift).coerceIn(0, (screen - bandHeight).coerceAtLeast(0))
+        val bandBottom = minOf(screen, bandTop + bandHeight)
         showRegionMark(bandTop, bandBottom)
         val order = (0 until texts.size)
             .filter { bottoms[it] > bandTop && tops[it] < bandBottom }
@@ -1043,7 +1044,85 @@ class MirrorService : AccessibilityService() {
             windowManager().removeView(view)
         } catch (_: Throwable) {
         }
+        regionShift = 0
         DiagLog.add("口袋", "離開口袋模式：$reason")
+    }
+
+    // ───────────── 口袋模式下用手機音量鍵翻看對話 ─────────────
+
+    /** 區域比設定的位置多移了多少（像素）。只在口袋模式下用音量鍵移動，離開口袋模式就歸零。 */
+    private var regionShift = 0
+
+    override fun onKeyEvent(event: android.view.KeyEvent?): Boolean {
+        if (event == null || pocketView == null || !Prefs.mirrorRegion) return false
+        val code = event.keyCode
+        if (code != android.view.KeyEvent.KEYCODE_VOLUME_UP && code != android.view.KeyEvent.KEYCODE_VOLUME_DOWN) return false
+        if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+            main.post { pageRegion(code == android.view.KeyEvent.KEYCODE_VOLUME_UP) }
+        }
+        return true
+    }
+
+    private fun findScroller(node: AccessibilityNodeInfo?, best: Array<AccessibilityNodeInfo?>, depth: Int) {
+        if (node == null || depth > 40) return
+        if (node.isScrollable && node.isVisibleToUser) {
+            node.getBoundsInScreen(bounds)
+            val height = bounds.height()
+            val old = best[0]
+            var oldHeight = -1
+            if (old != null) {
+                old.getBoundsInScreen(bounds)
+                oldHeight = bounds.height()
+            }
+            if (height > oldHeight) best[0] = node
+        }
+        for (i in 0 until node.childCount) findScroller(node.getChild(i), best, depth + 1)
+    }
+
+    /** 往前（較早的話）或往後移一格。區域先在螢幕上移動，移到邊了才叫 Claude App 捲一頁。 */
+    private fun pageRegion(earlier: Boolean) {
+        val root = findClaudeRoot() ?: return
+        val best = arrayOfNulls<AccessibilityNodeInfo>(1)
+        findScroller(root, best, 0)
+        val scroller = best[0]
+        val screen = screenHeight()
+        var viewTop = 0
+        var viewBottom = screen
+        if (scroller != null) {
+            scroller.getBoundsInScreen(bounds)
+            viewTop = bounds.top.coerceAtLeast(0)
+            viewBottom = bounds.bottom.coerceAtMost(screen)
+        }
+        val base = screen * Prefs.mirrorRegionPercent / 100
+        val height = screen * Prefs.mirrorRegionHeight / 100
+        val top = base + regionShift
+        var what: String
+        if (earlier) {
+            if (top - height >= viewTop) {
+                regionShift -= height
+                what = "區域上移"
+            } else if (scroller != null && scroller.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) {
+                regionShift = viewBottom - height - base
+                what = "Claude App 往前捲一頁"
+            } else {
+                what = "已經到最前面"
+            }
+        } else {
+            if (top + 2 * height <= viewBottom) {
+                regionShift += height
+                what = "區域下移"
+            } else if (scroller != null && scroller.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
+                regionShift = viewTop - base
+                what = "Claude App 往後捲一頁"
+            } else {
+                regionShift = 0
+                what = "已經到最後面，回到原本的位置"
+            }
+        }
+        DiagLog.add("口袋", "音量鍵翻看：$what（找到可捲動的清單=${scroller != null}）")
+        lastRegionBody = "\u0000"
+        scan()
+        main.postDelayed({ scan() }, 500L)
     }
 
     /** 每半分鐘記一筆「還在正常掃描」，之後看紀錄才分得出是沒在掃，還是掃了沒有新的字。 */
