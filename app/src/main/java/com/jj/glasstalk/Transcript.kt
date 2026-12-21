@@ -21,6 +21,10 @@ class Transcript(private val maxEntries: Int = 400) {
     var lastSyncReset = false
         private set
 
+    /** 最近一次 sync 有沒有在最後面接上使用者新講的話。 */
+    var lastSyncNewUser = false
+        private set
+
     private fun related(a: String, b: String): Boolean {
         if (a == b) return true
         val short = if (a.length <= b.length) a else b
@@ -35,6 +39,7 @@ class Transcript(private val maxEntries: Int = 400) {
      */
     fun sync(blocks: List<Block>): Boolean {
         lastSyncReset = false
+        lastSyncNewUser = false
         if (blocks.isEmpty()) return false
         if (entries.isEmpty()) {
             // 第一次看到畫面：上面都是已經講過的話，直接當成看過了，不重播
@@ -89,7 +94,7 @@ class Transcript(private val maxEntries: Int = 400) {
             if (found >= 0) {
                 adopt(entries[found], b)
                 upper = found
-            } else {
+            } else if (entries.none { it.user == b.user && it.text == b.text }) {
                 entries.add(upper, Entry(b.user, b.text, b.card, b.text.length))
                 insertedAbove++
                 changed = true
@@ -115,8 +120,11 @@ class Transcript(private val maxEntries: Int = 400) {
                 lower = found
             } else {
                 val atEnd = lower + 1 == entries.size
-                // 接在最後面的才是新講的話，要一句一句放出來；插在中間的是舊話
+                // 插在中間的是舊話；紀錄裡已經有一模一樣的就不要再插一次（免得越記越亂）
+                if (!atEnd && entries.any { it.user == b.user && it.text == b.text }) continue
+                // 接在最後面的才是新講的話，要一句一句放出來
                 entries.add(lower + 1, Entry(b.user, b.text, b.card, if (atEnd) 0 else b.text.length))
+                if (atEnd && b.user) lastSyncNewUser = true
                 lower++
                 changed = true
             }

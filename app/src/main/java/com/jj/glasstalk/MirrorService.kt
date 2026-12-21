@@ -793,7 +793,16 @@ class MirrorService : AccessibilityService() {
         val screen = screenHeight()
         val width = resources.displayMetrics.widthPixels.coerceAtLeast(1)
         val base = width * 1157 / 10000
-        val order = (0 until texts.size).sortedWith(compareBy({ tops[it] }, { lefts[it] }))
+        // 對話清單在畫面結構裡是由上往下一路排下來的；排完之後才是標題列、按鈕這些不屬於對話的東西。
+        // 紀錄顯示：把標題列也收進來的話，它每次捲動都會插進不同位置，字幕就整個亂掉。
+        var listEnd = texts.size
+        for (i in 1 until texts.size) {
+            if (tops[i] < tops[i - 1] - dp(12)) {
+                listEnd = i
+                break
+            }
+        }
+        val order = (0 until listEnd).toList()
         val blocks = ArrayList<Transcript.Block>()
         var live = ""
         var step = ""
@@ -827,7 +836,7 @@ class MirrorService : AccessibilityService() {
             blocks.add(Transcript.Block(isUserBubble, text, cards.getOrNull(i) == true))
         }
         if (!lowestIsStep) step = ""
-        val userCountBefore = transcript.entries.count { it.user }
+        val countBefore = transcript.entries.size
         val changed = transcript.sync(blocks)
         val now = System.currentTimeMillis()
         if (transcript.lastSyncReset) {
@@ -835,7 +844,7 @@ class MirrorService : AccessibilityService() {
             DiagLog.add("鏡像", "字幕：重新開始記（畫面上 ${blocks.size} 段都當成看過了）")
             logSnapshot(shape)
         }
-        if (transcript.entries.count { it.user } > userCountBefore) {
+        if (transcript.lastSyncNewUser) {
             // 使用者開口了：Claude 剩下還沒放出來的就不用再慢慢放，也回到最新
             transcript.revealAll()
             transcriptBack = 0
@@ -844,6 +853,14 @@ class MirrorService : AccessibilityService() {
             newSinceHeartbeat++
             lastFreshAt = now
             holdScreen()
+            val added = transcript.entries.size - countBefore
+            if (added > 0) {
+                DiagLog.add(
+                    "鏡像",
+                    "字幕：多記 $added 筆（共 ${transcript.entries.size}），還沒放出 " +
+                        "${transcript.entries.count { it.shown < it.text.length }} 筆，使用者新講話=${transcript.lastSyncNewUser}"
+                )
+            }
         }
         transcriptLive = live
         transcriptStep = step
@@ -852,7 +869,7 @@ class MirrorService : AccessibilityService() {
             logSnapshot(shape)
             DiagLog.add(
                 "鏡像",
-                "字幕：畫面 ${blocks.size} 段，共記 ${transcript.entries.size} 筆，" +
+                "字幕：畫面 ${blocks.size} 段（清單到第 $listEnd 個為止，共 ${texts.size} 個），共記 ${transcript.entries.size} 筆，" +
                     "還沒放出 ${transcript.entries.count { it.shown < it.text.length }} 筆，往回翻 $transcriptBack 句"
             )
         }
