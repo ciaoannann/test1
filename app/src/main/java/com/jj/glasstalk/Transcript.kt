@@ -165,7 +165,7 @@ class Transcript(private val maxEntries: Int = 400) {
      * 排出鏡片上要顯示的字：從最新的往回取整句，取到放不下為止。
      * back = 往回翻了幾句（0 是最新）。
      */
-    fun render(capacity: Int, back: Int, cardMark: String, userMark: String): String {
+    fun render(capacity: Int, back: Int, cardMark: String, userMark: String, breakCost: Int = 0): String {
         // 每一句：屬於哪一筆、是不是那一筆的開頭
         class Piece(val entry: Int, val first: Boolean, val text: String)
         val pieces = ArrayList<Piece>()
@@ -193,7 +193,8 @@ class Transcript(private val maxEntries: Int = 400) {
         var used = 0
         while (start > 0) {
             val p = pieces[start - 1]
-            val cost = p.text.length + 1
+            // 換一段話就要換行，最後一行沒填滿的空位也算進去，才不會塞超過鏡片放得下的量
+            val cost = p.text.length + 1 + (if (p.first) breakCost else 0)
             if (used > 0 && used + cost > capacity) break
             used += cost
             start--
@@ -210,7 +211,7 @@ class Transcript(private val maxEntries: Int = 400) {
             }
             sb.append(p.text)
         }
-        return if (sb.length > capacity + 40) sb.substring(0, capacity + 40) + "…" else sb.toString()
+        return if (sb.length > capacity + 20) "…" + sb.substring(sb.length - capacity) else sb.toString()
     }
 
     /** 目前放出來的總句數（往回翻的時候用來算上限）。 */

@@ -947,7 +947,8 @@ class MirrorService : AccessibilityService() {
             DiagLog.add(
                 "鏡像",
                 "字幕：畫面 ${blocks.size} 段（清單到第 $listEnd 個為止，共 ${texts.size} 個），共記 ${transcript.entries.size} 筆，" +
-                    "還沒放出 ${transcript.entries.count { it.shown < it.text.length }} 筆，往回翻 $transcriptBack 句"
+                    "還沒放出 ${transcript.entries.count { it.shown < it.text.length }} 筆，往回翻 $transcriptBack 句，" +
+                    "鏡片上 ${transcriptShown.length} 字（上限 ${Prefs.mirrorChars}），放字速度每秒 ${effectiveRate()}"
             )
         }
         if (transcript.pending() && !revealWaiting) revealStep() else showTranscript()
@@ -978,10 +979,14 @@ class MirrorService : AccessibilityService() {
             MirrorState.changed()
             return
         }
-        var body = transcript.render(REGION_MAX_CHARS, transcriptBack, "📄 ", "我：")
-        if (transcriptBack == 0 && transcriptLive.isNotEmpty()) {
+        // 鏡片放得下的字有限。塞超過的話，被切掉的是最下面最新的那幾行，
+        // 看起來就像「新的字沒出來、字從中間冒出來」。所以總量照設定的「鏡像每頁字數」來，寧可少放。
+        val liveText = if (transcriptBack == 0) transcriptLive.takeLast(30) else ""
+        val budget = (Prefs.mirrorChars - (if (liveText.isEmpty()) 0 else liveText.length + 10)).coerceAtLeast(30)
+        var body = transcript.render(budget, transcriptBack, "📄 ", "我：", 8)
+        if (liveText.isNotEmpty()) {
             // 使用者正在講、還沒變成泡泡的那一行，放在最下面
-            body = (if (body.isEmpty()) "" else body + "\n") + "我：" + transcriptLive.takeLast(40)
+            body = (if (body.isEmpty()) "" else body + "\n") + "我：" + liveText
         }
         val status = when {
             transcriptBack > 0 -> "往回看（音量下鍵回到最新）"
