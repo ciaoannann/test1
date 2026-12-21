@@ -952,6 +952,37 @@ class MirrorService : AccessibilityService() {
             )
         }
         if (transcript.pending() && !revealWaiting) revealStep() else showTranscript()
+        followBottom()
+    }
+
+    private var lastFollowAt = 0L
+    private var followLogAt = 0L
+
+    /**
+     * 口袋模式下讓 Claude App 的對話一直停在最底。
+     * 紀錄顯示：對話畫面如果不是停在最底，Claude App 不會自己往下捲，新講的話都在螢幕外面，
+     * GlassTalk 讀不到，鏡片就卡在舊的那幾句。手機在口袋裡沒有人會去滑，所以由 GlassTalk 幫忙捲。
+     */
+    private fun followBottom() {
+        if (pocketView == null || transcriptBack != 0) return
+        val now = System.currentTimeMillis()
+        if (now - lastFollowAt < 700L) return
+        lastFollowAt = now
+        try {
+            val root = findClaudeRoot() ?: return
+            val best = arrayOfNulls<AccessibilityNodeInfo>(1)
+            findScroller(root, best, 0)
+            val scroller = best[0] ?: return
+            val canForward = scroller.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD }
+            if (!canForward) return
+            val ok = scroller.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+            if (now - followLogAt > 5_000L) {
+                followLogAt = now
+                DiagLog.add("口袋", "對話不在最底，幫忙往下捲（成功=$ok）")
+            }
+            if (ok) main.postDelayed({ scan() }, 350L)
+        } catch (_: Throwable) {
+        }
     }
 
     /** 放出下一句，並排好再過多久放下一句（大約是這一句唸完的時間）。 */
