@@ -18,3 +18,4 @@ dependencyResolutionManagement {
 rootProject.name = "GlassTalk"
 include(":app")
 include(":probe")
+include(":glasshelper")
