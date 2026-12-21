@@ -60,7 +60,7 @@ class SettingsActivity : Activity() {
         cbMirrorScreen.isChecked = Prefs.mirrorKeepScreenOn
         cbLogSnippets.isChecked = Prefs.logSnippets
         cbPocket.isChecked = Prefs.pocketButton
-        cbShowUser.isChecked = Prefs.mirrorShowUser
+        cbShowUser.isChecked = Prefs.mirrorOnlyClaude
         etRate.setText(Prefs.speechRate.toString())
         etPrompt.setText(Prefs.customPrompt)
 
@@ -91,7 +91,7 @@ class SettingsActivity : Activity() {
         Prefs.mirrorKeepScreenOn = cbMirrorScreen.isChecked
         Prefs.logSnippets = cbLogSnippets.isChecked
         Prefs.pocketButton = cbPocket.isChecked
-        Prefs.mirrorShowUser = cbShowUser.isChecked
+        Prefs.mirrorOnlyClaude = cbShowUser.isChecked
         Prefs.speechRate = etRate.text.toString().trim().toFloatOrNull() ?: 1.0f
         Prefs.customPrompt = etPrompt.text.toString().trim().ifEmpty { Prefs.DEFAULT_PROMPT }
 

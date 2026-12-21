@@ -94,10 +94,10 @@ object Prefs {
         get() = sp.getBoolean("pocket_button", true)
         set(v) = sp.edit().putBoolean("pocket_button", v).apply()
 
-    /** Claude 鏡像是否也顯示使用者自己講的話。 */
-    var mirrorShowUser: Boolean
-        get() = sp.getBoolean("mirror_show_user", false)
-        set(v) = sp.edit().putBoolean("mirror_show_user", v).apply()
+    /** Claude 鏡像是否只顯示 Claude 講的話（實驗性，靠位置分辨，可能分錯）。 */
+    var mirrorOnlyClaude: Boolean
+        get() = sp.getBoolean("mirror_only_claude", false)
+        set(v) = sp.edit().putBoolean("mirror_only_claude", v).apply()
 
     /** 學到的 Claude 文字左緣位置（像素）。-1 表示還沒學到。 */
     var mirrorClaudeLeft: Int

@@ -97,7 +97,7 @@ class MirrorService : AccessibilityService() {
         private const val COLUMN_CLAUDE = 0
         private const val COLUMN_USER = 1
         private const val COLUMN_OTHER = 2
-        private const val COLUMN_TOLERANCE = 12
+        private const val COLUMN_TOLERANCE = 4
 
         /** 這麼久沒有新的字，就不再硬撐著螢幕。 */
         private const val SCREEN_HOLD_IDLE_MS = 180_000L
@@ -473,7 +473,7 @@ class MirrorService : AccessibilityService() {
             return
         }
 
-        learnClaudeLeft(texts, lefts)
+        learnClaudeLeft(texts, tops, lefts)
 
         // 這次才出現在畫面上的字：
         //   沒看過、位置在 Claude 那一欄  → Claude 新講的話。一次可能來好幾段，全部都要
@@ -503,16 +503,17 @@ class MirrorService : AccessibilityService() {
             if (tops[i] < seenContentTop) continue
             // 語音對話每段都很短。這麼長的多半是以前的長篇文字，不拿來當字幕
             if (text.length > BLOCK_MAX_CHARS) continue
+            if (!Prefs.mirrorOnlyClaude) {
+                // 預設：兩邊講的話都顯示。寧可多顯示，也不要把 Claude 的話濾掉
+                added.add(Pair(text, tops[i]))
+                continue
+            }
             when (columnOf(lefts[i])) {
                 COLUMN_CLAUDE -> added.add(Pair(text, tops[i]))
                 COLUMN_USER -> {
                     // 使用者講話了：之後 Claude 的回答是新的一輪
-                    if (Prefs.mirrorShowUser) {
-                        added.add(Pair("你：$text", tops[i]))
-                    } else {
-                        skippedUser++
-                        pendingTurnReset = true
-                    }
+                    skippedUser++
+                    pendingTurnReset = true
                 }
                 else -> if (text.length <= LABEL_MAX_CHARS) label = text
             }
@@ -545,24 +546,37 @@ class MirrorService : AccessibilityService() {
     private val leftCounts = HashMap<Int, Int>()
     private var claudeLeft = -1
 
-    /** Claude 的回答每一段的左緣都一樣，而且出現次數最多。從夠長的段落統計出來。 */
-    private fun learnClaudeLeft(texts: List<String>, lefts: List<Int>) {
-        for (i in texts.indices) {
-            val text = texts[i]
-            if (text.length < 20 || text.length > BLOCK_MAX_CHARS || text in history) continue
+    /**
+     * 每次都從目前畫面重新判斷 Claude 那一欄在哪：對話清單裡，重複出現的左緣當中最靠左的那一個。
+     * （上一版是累計次數，結果使用者講話時一直變長的那行字被重複計算，學成了使用者那一欄。）
+     */
+    private fun learnClaudeLeft(texts: List<String>, tops: List<Int>, lefts: List<Int>) {
+        if (!Prefs.mirrorOnlyClaude) return
+        // 對話清單是由上往下排的；第一次往回跳之後的是標題列之類的東西，不算
+        var end = texts.size
+        for (i in 1 until texts.size) {
+            if (tops[i] < tops[i - 1]) {
+                end = i
+                break
+            }
+        }
+        leftCounts.clear()
+        for (i in 0 until end) {
+            val length = texts[i].length
+            if (length < 3 || length > BLOCK_MAX_CHARS) continue
             leftCounts[lefts[i]] = (leftCounts[lefts[i]] ?: 0) + 1
         }
-        if (leftCounts.size > 60) leftCounts.clear()
-        val best = leftCounts.maxByOrNull { it.value } ?: return
-        if (best.value >= 3 && best.key != claudeLeft) {
-            claudeLeft = best.key
-            Prefs.mirrorClaudeLeft = best.key
+        var best = -1
+        for ((left, count) in leftCounts) {
+            if (count >= 2 && (best < 0 || left < best)) best = left
+        }
+        if (best >= 0 && best != claudeLeft) {
+            claudeLeft = best
             DiagLog.add("鏡像", "認定 Claude 的字左緣=$claudeLeft")
         }
     }
 
     private fun columnOf(left: Int): Int {
-        if (claudeLeft < 0) claudeLeft = Prefs.mirrorClaudeLeft
         // 還沒學到位置之前，先全部當成 Claude 的話
         if (claudeLeft < 0) return COLUMN_CLAUDE
         return when {
@@ -841,7 +855,7 @@ class MirrorService : AccessibilityService() {
         val now = System.currentTimeMillis()
         if (now - lastSnapshotAt < SNAPSHOT_INTERVAL_MS) return
         lastSnapshotAt = now
-        DiagLog.add("鏡像", "畫面結構（型別@上緣,左緣:字數）$shape")
+        DiagLog.add("鏡像", "畫面結構（型別@上緣,左緣-右緣:字數）$shape")
     }
 
     // ───────────── 分頁：長的回答一頁一頁照閱讀速度往下翻，不直接跳到最後 ─────────────
@@ -976,7 +990,8 @@ class MirrorService : AccessibilityService() {
                 lefts.add(bounds.left)
                 if (out.size <= 40) {
                     shape.append(' ').append(cls.substringAfterLast('.')).append('@')
-                        .append(bounds.top).append(',').append(bounds.left).append(':').append(text.length)
+                        .append(bounds.top).append(',').append(bounds.left).append('-').append(bounds.right)
+                        .append(':').append(text.length)
                     // 使用者在設定裡同意之後，才多記每段的前幾個字
                     if (Prefs.logSnippets) shape.append('「').append(text.take(6)).append('」')
                 }

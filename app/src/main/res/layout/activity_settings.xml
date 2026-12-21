@@ -119,7 +119,7 @@
             android:id="@+id/cb_show_user"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Claude 鏡像：也顯示我自己講的話（預設只顯示 Claude 講的）" />
+            android:text="Claude 鏡像：只顯示 Claude 講的話，不顯示我自己講的（實驗性，分錯的話 Claude 的話會不見，那時請關掉）" />
 
         <CheckBox
             android:id="@+id/cb_pocket"
