@@ -199,6 +199,40 @@ echo "== 結束 =="
         return open.sorted()
     }
 
+    /**
+     * 眼鏡也可能是連到家裡的 WiFi（跟手機同一台分享器）。那邊手機不會自己知道它的位址，
+     * 所以把同一個網段的每個位址都敲一下 5555 這一個門。只敲這一個門，不掃別的。
+     */
+    private fun sweep5555(): List<String> {
+        val my = try {
+            java.net.NetworkInterface.getNetworkInterfaces().toList()
+                .filter { it.name == "wlan0" }
+                .flatMap { it.inetAddresses.toList() }
+                .map { it.hostAddress ?: "" }
+                .firstOrNull { Regex("^\\d+\\.\\d+\\.\\d+\\.\\d+$").matches(it) }
+        } catch (e: Exception) { null } ?: return emptyList()
+        val isLocal = my.startsWith("192.168.") || my.startsWith("10.") || Regex("^172\\.(1[6-9]|2\\d|3[01])\\.").containsMatchIn(my)
+        if (!isLocal) return emptyList()
+        val prefix = my.substringBeforeLast('.')
+        val open = java.util.Collections.synchronizedList(ArrayList<String>())
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(128)
+        for (i in 1..254) {
+            val ip = "$prefix.$i"
+            if (ip == my) continue
+            pool.execute {
+                try {
+                    Socket().use { it.connect(InetSocketAddress(ip, 5555), 500) }
+                    open.add(ip)
+                } catch (_: Exception) {
+                }
+            }
+        }
+        pool.shutdown()
+        pool.awaitTermination(20, TimeUnit.SECONDS)
+        pool.shutdownNow()
+        return open.toList()
+    }
+
     private var shot: ImageView? = null
 
     /**
@@ -217,6 +251,13 @@ echo "== 結束 =="
                     fun sh(label: String, cmd: String, max: Int = 600) {
                         val o = try { d.shell(cmd).allOutput.trim() } catch (e: Exception) { "（失敗：${e.javaClass.simpleName}）" }
                         sb.append("$label：${o.take(max)}\n")
+                    }
+                    val who = try {
+                        d.shell("getprop ro.product.manufacturer; getprop ro.product.brand; getprop ro.product.model; getprop ro.product.name").allOutput
+                    } catch (e: Exception) { "" }
+                    if (!who.contains("rokid", true) && !who.contains("glass", true) && !who.contains("sprite", true)) {
+                        sb.append("這台不是 Rokid 眼鏡（它說自己是：${who.trim().replace('\n', ' ').take(80)}），不繼續，什麼都沒動。\n")
+                        return@use
                     }
                     sh("型號", "getprop ro.product.model")
                     sh("系統版本", "getprop ro.build.version.release; getprop ro.build.version.sdk")
@@ -281,6 +322,16 @@ echo "== 結束 =="
             var rounds = 0
             while (!done && System.currentTimeMillis() - t0 < 180_000L) {
                 rounds++
+                if (rounds % 20 == 1) {
+                    val home = sweep5555()
+                    if (home.isNotEmpty()) {
+                        seenAny = true
+                        sb.append("${at()} 家裡 WiFi 上 5555 開著的：${home.joinToString(", ")}\n")
+                        for (ip in home.take(3)) adbProbe(ip, sb)
+                        done = true
+                        break
+                    }
+                }
                 val neigh = runSu("ip -4 neigh show", 5)
                 val live = Regex("(?m)^(\\d+\\.\\d+\\.\\d+\\.\\d+) dev (\\S+) lladdr \\S+ (\\S+)").findAll(neigh)
                     .filter { it.groupValues[2] != "wlan0" && it.groupValues[3] != "FAILED" }
@@ -305,7 +356,7 @@ echo "== 結束 =="
                 }
                 if (!done) Thread.sleep(700)
             }
-            if (!seenAny) sb.append("守了 3 分鐘（看了 $rounds 次），熱點上都沒有出現活的裝置。\n")
+            if (!seenAny) sb.append("守了 3 分鐘（看了 $rounds 次），手機熱點上沒有出現活的裝置，家裡 WiFi 上也沒有裝置開著 5555。\n")
             else if (!done) sb.append("有看到裝置，可是 5555 沒開，所以沒連進去。\n")
             val stamp = SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date())
             report = "Rokid 探測報告（守著等）$stamp\n\n$sb"
@@ -337,6 +388,10 @@ echo "== 結束 =="
                 sb.append("$ip → " + res.joinToString("  ") { "${it.first} ${it.second}" } + "\n")
             }
             sb.append('\n')
+            runOnUiThread { out.text = "正在家裡的 WiFi 上找有沒有裝置開著 5555…" }
+            val home = sweep5555()
+            sb.append("== 家裡 WiFi 這一段，5555 開著的裝置 ==\n" + (if (home.isEmpty()) "沒有\n" else home.joinToString("\n") + "\n") + "\n")
+            open.addAll(home.filter { it !in open })
             if (open.isEmpty()) sb.append("沒有哪個裝置的 5555 是開著的，這次不連進去。\n\n")
             // 有回應、又不是家裡路由器的裝置，才值得把門整排掃一遍
             // 只掃手機熱點那一邊的裝置（眼鏡是連到手機熱點上的），家裡 WiFi 上的其他東西不碰
