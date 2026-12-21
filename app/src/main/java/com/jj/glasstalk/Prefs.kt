@@ -173,6 +173,11 @@ object Prefs {
         get() = sp.getBoolean("mirror_clock", true)
         set(v) = sp.edit().putBoolean("mirror_clock", v).apply()
 
+    /** 字幕模式：時間固定在鏡片右上角，不跟著字幕上下移。 */
+    var mirrorClockPinned: Boolean
+        get() = sp.getBoolean("mirror_clock_pinned", true)
+        set(v) = sp.edit().putBoolean("mirror_clock_pinned", v).apply()
+
     /** 使用者按了「讓 Claude 看懂畫面」之後，到這個時間點為止紀錄會多記文字開頭。 */
     var logSnippetsUntil: Long
         get() = sp.getLong("log_snippets_until", 0L)

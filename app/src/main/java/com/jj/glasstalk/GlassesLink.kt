@@ -807,6 +807,22 @@ object GlassesLink {
                     .put("paddingBottom", "12dp")
             )
             .put("children", JSONArray().put(status).put(body))
+        if (mirrorLayout && Prefs.mirrorClockPinned) {
+            // 時間釘在右上角：最上面一行靠右放小字，下面剩下的空間整塊給字幕，字幕貼著底
+            status.getJSONObject("props").put("gravity", "end").put("marginBottom", "0dp")
+            val lower = JSONObject()
+                .put("type", "LinearLayout")
+                .put(
+                    "props", JSONObject()
+                        .put("layout_width", "match_parent")
+                        .put("layout_height", "match_parent")
+                        .put("orientation", "vertical")
+                        .put("gravity", "bottom")
+                )
+                .put("children", JSONArray().put(body))
+            root.getJSONObject("props").put("gravity", "top")
+            root.put("children", JSONArray().put(status).put(lower))
+        }
         return root.toString()
     }
 }

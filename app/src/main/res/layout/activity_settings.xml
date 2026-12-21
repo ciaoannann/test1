@@ -144,6 +144,13 @@
             android:text="字幕模式：在字幕上面那行小字顯示現在時間（有字幕的時候才顯示；鏡片清空時一起消失）" />
 
         <CheckBox
+            android:id="@+id/cb_clock_pinned"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="字幕模式：時間固定在鏡片右上角，不跟著字幕上下移（實驗性。勾了之後如果字幕不見或位置怪怪的，把這個勾拿掉就回到原本的排法）" />
+
+        <CheckBox
             android:id="@+id/cb_region"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
