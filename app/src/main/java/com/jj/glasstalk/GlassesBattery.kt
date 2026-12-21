@@ -114,23 +114,21 @@ object GlassesBattery {
         }.apply { isDaemon = true; name = "glasses-battery-root" }.start()
     }
 
-    /**
-     * 給鏡片用的電量文字，例如「🔋54%」；充電中是「🔋⚡54%」；
-     * 讀不到 Hi Rokid 的紀錄、改用藍牙數字時是「🔋?70%」（問號表示這個數字比較不準）。
-     * 完全不知道就回空字串。
-     */
-    fun label(): String {
+    /** 給鏡片用：趴數文字（退回藍牙時前面多一個問號）和有沒有在充電。完全不知道就是 null。 */
+    class State(val text: String, val charging: Boolean)
+
+    fun state(): State? {
         if (Prefs.rootBattery) {
             ensureRootReader()
             val lv = rootLevel
             if (lv != null && System.currentTimeMillis() - rootAt < ROOT_FRESH_MS) {
                 note2("來源：Hi Rokid 的紀錄")
-                return if (rootCharging) "🔋⚡$lv%" else "🔋$lv%"
+                return State("$lv%", rootCharging)
             }
         }
-        val bt = current() ?: return ""
+        val bt = current() ?: return null
         note2(if (Prefs.rootBattery) "來源：藍牙（Hi Rokid 的紀錄超過 6 分鐘沒有新的）" else "來源：藍牙")
-        return if (Prefs.rootBattery) "🔋?$bt%" else "🔋$bt%"
+        return State(if (Prefs.rootBattery) "?$bt%" else "$bt%", false)
     }
 
     private var lastSource = ""

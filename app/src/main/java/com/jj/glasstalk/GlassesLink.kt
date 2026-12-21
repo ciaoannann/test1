@@ -48,6 +48,11 @@ object GlassesLink {
     private const val ID_STATUS = "tv_status"
     private const val ID_BODY = "tv_body"
     private const val ID_STEP = "tv_step"
+    private const val ID_BATT_BOX = "batt_box"
+    private const val ID_BATT_NUB = "batt_nub"
+    private const val ID_BATT_IN = "batt_in"
+    private const val GREEN = "#FF00FF00"
+    private const val BLACK = "#FF000000"
     private const val CONNECT_TIMEOUT_MS = 20_000L
     private const val REOPEN_MIN_INTERVAL_MS = 3_000L
     private const val MAX_OPEN_RETRIES = 8
@@ -712,12 +717,22 @@ object GlassesLink {
         if (bodyText != sentBody) {
             updates.put(updateItem(ID_BODY, bodyText))
         }
+        // 電池小圖：外框是一個綠底的小盒子，裡面一格黑底；充電時黑底那格放一個閃電。
+        // 鏡片清空或不知道電量時，把外框改成黑色（等於看不見）。
+        val batt = battState()
+        if (stepLineLayout() && (sentStatus == null || batt != sentBatt)) {
+            val color = if (batt.isEmpty()) BLACK else GREEN
+            updates.put(updateProps(ID_BATT_BOX, JSONObject().put("backgroundColor", color)))
+            updates.put(updateProps(ID_BATT_NUB, JSONObject().put("backgroundColor", color)))
+            updates.put(updateItem(ID_BATT_IN, if (batt == "c") "⚡" else " "))
+        }
         if (updates.length() == 0) return
         try {
             val ok = svc.updateCustomView(updates.toString())
             if (ok) {
                 sentStatus = statusText
                 sentBody = bodyText
+                sentBatt = batt
                 lastPushAt = System.currentTimeMillis()
             } else {
                 DiagLog.add("眼鏡", "眼鏡不收畫面更新，標記為需要重開")
@@ -730,6 +745,28 @@ object GlassesLink {
             Log.e(TAG, "updateCustomView failed", t)
             DiagLog.error("眼鏡", "更新鏡片畫面失敗", t)
         }
+    }
+
+    private fun updateProps(id: String, props: JSONObject): JSONObject =
+        JSONObject().put("action", "update").put("id", id).put("props", props)
+
+    // ───────── 電池小圖 ─────────
+    private var battKnown = false
+    private var battCharging = false
+    private var sentBatt = ""
+
+    /** ""＝不畫（不知道電量，或鏡片現在是清空的）；"n"＝只有外框；"c"＝外框裡有閃電。 */
+    private fun battState(): String =
+        if (!battKnown || !stepLineLayout() || clockPart().isEmpty()) "" else if (battCharging) "c" else "n"
+
+    /** 這個排法下電池是用畫的（外框＋閃電），文字那邊就不用再放電池符號。 */
+    fun drawsBattery(): Boolean = stepLineLayout()
+
+    fun setBattery(known: Boolean, charging: Boolean) {
+        if (known == battKnown && charging == battCharging) return
+        battKnown = known
+        battCharging = charging
+        pushIfChanged()
     }
 
     private fun updateItem(id: String, text: String): JSONObject {
@@ -896,7 +933,50 @@ object GlassesLink {
                         .put("gravity", "start")
                         .put("marginTop", "4dp")
                 )
-            root.put("children", JSONArray().put(body).put(step).put(status))
+            // 最底下那行：靠右一排，由左到右是電池小圖、電量趴數＋天氣＋時間
+            val bs = battState()
+            val bcolor = if (bs.isEmpty()) BLACK else GREEN
+            status.getJSONObject("props").put("layout_width", "wrap_content").put("gravity", "start")
+            val battIn = JSONObject().put("type", "TextView").put(
+                "props", JSONObject()
+                    .put("id", ID_BATT_IN)
+                    .put("layout_width", "22dp")
+                    .put("layout_height", "wrap_content")
+                    .put("text", if (bs == "c") "⚡" else " ")
+                    .put("textColor", GREEN)
+                    .put("textSize", "11sp")
+                    .put("gravity", "center")
+                    .put("backgroundColor", BLACK)
+            )
+            val battBox = JSONObject().put("type", "LinearLayout").put(
+                "props", JSONObject()
+                    .put("id", ID_BATT_BOX)
+                    .put("layout_width", "wrap_content")
+                    .put("layout_height", "wrap_content")
+                    .put("orientation", "horizontal")
+                    .put("backgroundColor", bcolor)
+                    .put("paddingLeft", "1dp").put("paddingRight", "1dp")
+                    .put("paddingTop", "1dp").put("paddingBottom", "1dp")
+                    .put("marginTop", "2dp")
+            ).put("children", JSONArray().put(battIn))
+            val battNub = JSONObject().put("type", "TextView").put(
+                "props", JSONObject()
+                    .put("id", ID_BATT_NUB)
+                    .put("layout_width", "2dp")
+                    .put("layout_height", "6dp")
+                    .put("text", "")
+                    .put("backgroundColor", bcolor)
+                    .put("marginTop", "7dp")
+            )
+            val row = JSONObject().put("type", "LinearLayout").put(
+                "props", JSONObject()
+                    .put("layout_width", "match_parent")
+                    .put("layout_height", "wrap_content")
+                    .put("orientation", "horizontal")
+                    .put("gravity", "end")
+            ).put("children", JSONArray().put(battBox).put(battNub).put(status))
+            sentBatt = bs
+            root.put("children", JSONArray().put(body).put(step).put(row))
         }
         return root.toString()
     }

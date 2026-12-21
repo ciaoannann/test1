@@ -1031,9 +1031,13 @@ class MirrorService : AccessibilityService() {
             if (w.isNotEmpty()) clock = if (clock.isEmpty()) w else "$w  $clock"
         }
         // 眼鏡電量：Hi Rokid 沒給的話，跟手機的藍牙要；都沒有這一段就不出現
-        GlassesBattery.label().let { b ->
-            if (b.isNotEmpty() && clock.isNotEmpty()) clock = "$b  $clock"
+        val batt = GlassesBattery.state()
+        if (batt != null && clock.isNotEmpty()) {
+            // 電池是用畫的（外框，充電時裡面有閃電）就只放趴數；不是這個排法才用符號
+            clock = if (GlassesLink.drawsBattery()) " ${batt.text}  $clock"
+            else (if (batt.charging) "🔋⚡" else "🔋") + "${batt.text}  $clock"
         }
+        GlassesLink.setBattery(batt != null && clock.isNotEmpty(), batt?.charging == true)
         // 最底下固定兩行小字：上面那行是 Claude 正在做的事（正在執行指令、思考中…），下面那行是電量、天氣、時間。
         // 上面那行沒事的時候留空白、不拿掉，這樣它出現或消失的時候字幕不會跟著跳一行。
         val line1 = if (transcriptBack > 0) "往回看（音量下鍵回到最新）" else transcriptStep
