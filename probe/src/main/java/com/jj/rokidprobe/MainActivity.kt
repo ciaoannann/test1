@@ -3,7 +3,14 @@ package com.jj.rokidprobe
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
+import android.content.ContentValues
 import android.content.Intent
+import android.graphics.BitmapFactory
+import android.provider.MediaStore
+import android.widget.ImageView
+import dadb.AdbKeyPair
+import dadb.Dadb
+import java.io.File
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.graphics.Typeface
@@ -165,6 +172,71 @@ echo "== 結束 =="
         sb.append('\n')
     }
 
+    private var shot: ImageView? = null
+
+    /**
+     * 5555 開著的話，真的連進去看一下：眼鏡是什麼系統、螢幕多大、電量，並截一張鏡片畫面。
+     * 全部只讀不改。截圖存到手機相簿的 Pictures/RokidProbe，不會自動寄出去。
+     */
+    private fun adbProbe(ip: String, sb: StringBuilder) {
+        sb.append("== 連進 ${'$'}ip:5555 看看 ==\n")
+        val worker = Thread {
+            try {
+                val priv = File(filesDir, "adbkey")
+                val pub = File(filesDir, "adbkey.pub")
+                if (!priv.exists() || !pub.exists()) AdbKeyPair.generate(priv, pub)
+                val key = AdbKeyPair.read(priv, pub)
+                Dadb.create(ip, 5555, key).use { d ->
+                    fun sh(label: String, cmd: String, max: Int = 600) {
+                        val o = try { d.shell(cmd).allOutput.trim() } catch (e: Exception) { "（失敗：${'$'}{e.javaClass.simpleName}）" }
+                        sb.append("${'$'}label：${'$'}{o.take(max)}\n")
+                    }
+                    sh("型號", "getprop ro.product.model")
+                    sh("系統版本", "getprop ro.build.version.release; getprop ro.build.version.sdk")
+                    sh("韌體", "getprop ro.build.display.id")
+                    sh("身分", "id | cut -c1-40")
+                    sh("螢幕大小", "wm size; wm density")
+                    sh("電量", "dumpsys battery | grep -E 'level|status|AC powered|USB powered'")
+                    sh("裝了哪些 Rokid 程式", "pm list packages | grep -i -E 'rokid|sprite' | head -40", 1500)
+                    sh("程式總數", "pm list packages | wc -l")
+                    sh("現在最上面的畫面", "dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | head -3")
+                    sh("相機資料夾（只看有哪些資料夾）", "ls /sdcard/DCIM 2>&1 | head -10")
+                    sh("能不能截圖", "which screencap; which screenrecord")
+                    try {
+                        val bytes = d.open("exec:screencap -p").use { it.source.readByteArray() }
+                        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        if (bmp == null) {
+                            sb.append("截圖：拿到 ${'$'}{bytes.size} 位元組，但不是看得懂的圖\n")
+                        } else {
+                            val name = "lens-" + SimpleDateFormat("MMdd-HHmmss", Locale.US).format(Date()) + ".png"
+                            val v = ContentValues().apply {
+                                put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/RokidProbe")
+                            }
+                            val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v)
+                            if (uri != null) contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                            sb.append("截圖：成功，${'$'}{bmp.width}×${'$'}{bmp.height}，存到相簿 Pictures/RokidProbe/${'$'}name\n")
+                            runOnUiThread { shot?.setImageBitmap(bmp) }
+                        }
+                    } catch (e: Exception) {
+                        sb.append("截圖：失敗（${'$'}{e.javaClass.simpleName} ${'$'}{(e.message ?: "").take(80)}）\n")
+                    }
+                }
+            } catch (e: Exception) {
+                sb.append("連不進去：${'$'}{e.javaClass.simpleName} ${'$'}{(e.message ?: "").take(120)}\n")
+                sb.append("如果鏡片上有跳出「要不要允許偵錯」之類的畫面，請允許之後再按一次。\n")
+            }
+        }
+        worker.start()
+        worker.join(40_000)
+        if (worker.isAlive) {
+            sb.append("等了 40 秒還沒好。眼鏡可能在等你在鏡片上按允許，允許之後再按一次。\n")
+            worker.interrupt()
+        }
+        sb.append('\n')
+    }
+
     private fun runNet() {
         btnRun.isEnabled = false
         out.text = "正在找眼鏡的 WiFi 門，大概二十秒…"
@@ -179,11 +251,18 @@ echo "== 結束 =="
             val local = ips.filter { it.startsWith("192.168.") || it.startsWith("10.") || Regex("^172\\.(1[6-9]|2\\d|3[01])\\.").containsMatchIn(it) }.take(12)
             sb.append("== 敲門（5555 是偵錯常用的埠）==\n")
             if (local.isEmpty()) sb.append("網路上沒有看到別的裝置。眼鏡可能還沒用 WiFi 連上手機。\n")
+            val open = ArrayList<String>()
             for (ip in local) {
-                val r = listOf(5555, 5037, 8080, 80).joinToString("  ") { "${'$'}it ${'$'}{knock(ip, it)}" }
-                sb.append("${'$'}ip → ${'$'}r\n")
+                val res = listOf(5555, 5037, 8080, 80).map { it to knock(ip, it) }
+                if (res.first().second == "開著") open.add(ip)
+                sb.append("${'$'}ip → " + res.joinToString("  ") { "${'$'}{it.first} ${'$'}{it.second}" } + "\n")
             }
             sb.append('\n')
+            if (open.isEmpty()) sb.append("沒有哪個裝置的 5555 是開著的，這次不連進去。\n\n")
+            for (ip in open.take(2)) {
+                runOnUiThread { out.text = "找到開著的門（${'$'}ip），正在連進去…如果鏡片跳出要不要允許，請允許。" }
+                adbProbe(ip, sb)
+            }
             try { findAdbServices(sb) } catch (e: Exception) { sb.append("服務搜尋出錯：${'$'}{e.javaClass.simpleName}\n") }
             val stamp = SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date())
             report = "Rokid 探測報告（WiFi）${'$'}stamp\n\n${'$'}sb"
@@ -213,7 +292,7 @@ echo "== 結束 =="
         }
         root.addView(btnRun, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(Button(this).apply {
-            text = "找眼鏡的 WiFi 門（先在 Hi Rokid 用 WiFi 連上眼鏡）"
+            text = "找眼鏡的 WiFi 門，開著就連進去截圖"
             setOnClickListener { runNet() }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(Button(this).apply {
@@ -221,12 +300,18 @@ echo "== 結束 =="
             setOnClickListener { send(false) }
             setOnLongClickListener { send(true); true }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        shot = ImageView(this).apply { adjustViewBounds = true }
         out = TextView(this).apply {
             textSize = 11f
             typeface = Typeface.MONOSPACE
             setTextIsSelectable(true)
         }
-        root.addView(ScrollView(this).apply { addView(out) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        val inner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(shot, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(out)
+        }
+        root.addView(ScrollView(this).apply { addView(inner) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         setContentView(root)
     }
 
