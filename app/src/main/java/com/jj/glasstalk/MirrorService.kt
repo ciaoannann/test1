@@ -80,6 +80,10 @@ class MirrorService : AccessibilityService() {
         private const val STATUS = "Claude 鏡像"
         private const val SENTENCE_ENDS = "。！？!?\n"
         private const val REGION_MAX_CHARS = 160
+        private const val KIND_CLAUDE = 0
+        private const val KIND_USER = 1
+        private const val KIND_STEP = 2
+        private const val KIND_HIDDEN = 3
         private const val SENTENCE_BREAKS = "。！？，、；：\n.!?,;"
         private const val POCKET_HINT = "口袋模式\n長按兩秒解除"
         private const val POCKET_DIM = 0xFF303030.toInt()
@@ -437,6 +441,7 @@ class MirrorService : AccessibilityService() {
         val bottoms = ArrayList<Int>()
         val shape = StringBuilder()
         snippets = Prefs.snippetsOn()
+        rights.clear()
         collect(root, texts, tops, lefts, bottoms, shape, intArrayOf(0))
         MirrorState.lastCount = texts.size
         MirrorState.lastIssue = if (texts.isEmpty()) "畫面上沒有可讀的文字" else ""
@@ -555,6 +560,8 @@ class MirrorService : AccessibilityService() {
     // ───────────── 區域模式：鏡片顯示手機螢幕上某個高度開始的那一段字 ─────────────
 
     private var lastRegionBody = ""
+    private val rights = ArrayList<Int>()
+    private var claudeColumn = -1
     private var lastRegionLogAt = 0L
 
     private fun screenHeight(): Int = try {
@@ -578,8 +585,39 @@ class MirrorService : AccessibilityService() {
         val bandTop = (screen * Prefs.mirrorRegionPercent / 100 + regionShift).coerceIn(0, (screen - bandHeight).coerceAtLeast(0))
         val bandBottom = minOf(screen, bandTop + bandHeight)
         showRegionMark(bandTop, bandBottom)
+        // 分區：依照紀錄裡量到的版面，分出 Claude 的話、使用者的話、工作步驟、其他
+        val width = resources.displayMetrics.widthPixels.coerceAtLeast(1)
+        for (i in 0 until texts.size) {
+            val l = lefts[i]
+            if (l > width * 10 / 100 && l < width * 13 / 100 && (claudeColumn < 0 || l < claudeColumn)) claudeColumn = l
+        }
+        val base = if (claudeColumn > 0) claudeColumn else width * 1146 / 10000
+        val kinds = IntArray(texts.size)
+        var nUser = 0
+        var nStep = 0
+        var nHidden = 0
+        var lowest = -1
+        for (i in 0 until texts.size) {
+            val l = lefts[i]
+            val rightGap = width - (rights.getOrNull(i) ?: width)
+            kinds[i] = when {
+                l >= width * 17 / 100 && rightGap >= width * 80 / 1000 && rightGap <= width * 95 / 1000 -> KIND_USER
+                l < base - width * 2 / 100 -> if (tops[i] > screen * 80 / 100) KIND_USER else KIND_HIDDEN
+                l > base && l <= base + width * 4 / 100 -> KIND_STEP
+                else -> KIND_CLAUDE
+            }
+            when (kinds[i]) {
+                KIND_USER -> nUser++
+                KIND_STEP -> nStep++
+                KIND_HIDDEN -> nHidden++
+            }
+            if (kinds[i] != KIND_HIDDEN && (lowest < 0 || tops[i] > tops[lowest]) && tops[i] <= screen * 90 / 100) lowest = i
+        }
+        // 「思考中…」「正在搜尋…」這類工作步驟不進字幕；正在進行的那一個放到最上面那行小字
+        val step = if (lowest >= 0 && kinds[lowest] == KIND_STEP) TextChunker.clean(texts[lowest]).trim().take(16) else ""
+        val status = if (step.isEmpty()) "$STATUS · 區域" else "$STATUS · $step"
         val order = (0 until texts.size)
-            .filter { bottoms[it] > bandTop && tops[it] < bandBottom }
+            .filter { bottoms[it] > bandTop && tops[it] < bandBottom && (kinds[it] == KIND_CLAUDE || kinds[it] == KIND_USER) }
             .sortedWith(compareBy({ tops[it] }, { lefts[it] }))
         // 同一個高度、左右並排的字算同一列（表格、圖卡的一列）
         val rows = ArrayList<ArrayList<Int>>()
@@ -646,6 +684,7 @@ class MirrorService : AccessibilityService() {
                     if (sentence.isNotEmpty()) {
                         if (sb.isNotEmpty() && sb.length + sentence.length > REGION_MAX_CHARS) break@outer
                         if (sb.isNotEmpty() && !blockStarted) sb.append('\n')
+                        if (!blockStarted && kinds[i] == KIND_USER) sb.append("我：")
                         sb.append(sentence)
                         blockStarted = true
                         picked++
@@ -659,16 +698,16 @@ class MirrorService : AccessibilityService() {
         val now = System.currentTimeMillis()
         if (now - lastRegionLogAt > 10_000L) {
             lastRegionLogAt = now
-            DiagLog.add("鏡像", "區域：畫面 ${texts.size} 段，範圍 $bandTop–$bandBottom，取 $picked 句（其中表格 $tableRows 列），共 ${body.length} 字")
+            DiagLog.add("鏡像", "區域：畫面 ${texts.size} 段，範圍 $bandTop–$bandBottom，取 $picked 句（其中表格 $tableRows 列），共 ${body.length} 字；分區：使用者 $nUser 步驟 $nStep 隱藏 $nHidden Claude欄=$base")
         }
-        if (body == lastRegionBody) {
+        if (status + "\n" + body == lastRegionBody) {
             MirrorState.changed()
             return
         }
-        lastRegionBody = body
+        lastRegionBody = status + "\n" + body
         GlassesLink.useMirrorLayout(true)
         if (body.isEmpty()) {
-            GlassesLink.setStatusAndBody("$STATUS · 區域", "（綠框裡沒有文字，請滑動畫面）")
+            GlassesLink.setStatusAndBody(status, "（綠框裡沒有對話，請滑動畫面）")
             MirrorState.changed()
             return
         }
@@ -677,7 +716,7 @@ class MirrorService : AccessibilityService() {
         holdScreen()
         logSnapshot(shape)
         MirrorState.lastText = body
-        GlassesLink.setStatusAndBody("$STATUS · 區域", body)
+        GlassesLink.setStatusAndBody(status, body)
         MirrorState.changed()
     }
 
@@ -1287,6 +1326,7 @@ class MirrorService : AccessibilityService() {
                 node.getBoundsInScreen(bounds)
                 tops.add(bounds.top)
                 lefts.add(bounds.left)
+                rights.add(bounds.right)
                 bottoms.add(bounds.bottom)
                 if (out.size <= 40) {
                     shape.append(' ').append(cls.substringAfterLast('.')).append('@')
