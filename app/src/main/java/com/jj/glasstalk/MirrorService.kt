@@ -570,6 +570,8 @@ class MirrorService : AccessibilityService() {
     private fun renderRegion(texts: List<String>, tops: List<Int>, bottoms: List<Int>, shape: StringBuilder) {
         // 照畫面上的位置由上往下排。（上一版只取「一路往下」的前幾段，
         // 遇到條列符號這類高度差幾個像素的東西就提早停住，結果只剩一句。）
+        // 區域模式不翻頁：之前排著的翻頁一律取消，免得舊頁碼又跳回來
+        main.removeCallbacks(pageRunnable)
         val order = (0 until texts.size).sortedWith(compareBy({ tops[it] }, { it }))
         val anchor = screenHeight() * Prefs.mirrorRegionPercent / 100
         val max = Prefs.mirrorChars

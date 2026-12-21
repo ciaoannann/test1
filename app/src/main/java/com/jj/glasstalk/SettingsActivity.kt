@@ -83,7 +83,23 @@ class SettingsActivity : Activity() {
         spinner.setSelection(if (selected >= 0) selected else 0)
     }
 
+    /** 離開設定頁（按返回、切到別的 App）也要存，不然打了勾卻沒生效。 */
+    override fun onPause() {
+        super.onPause()
+        if (!stored) store()
+    }
+
+    private var stored = false
+
     private fun save() {
+        store()
+        stored = true
+        val note = if (TalkState.running) "已儲存。模型、麥克風、語速要停止對話再重新開始才會生效" else "已儲存"
+        Toast.makeText(this, note, Toast.LENGTH_LONG).show()
+        finish()
+    }
+
+    private fun store() {
         val oldSize = Prefs.lensTextSize
         val oldMirrorSize = Prefs.mirrorTextSize
         Prefs.apiKey = etKey.text.toString()
@@ -104,9 +120,6 @@ class SettingsActivity : Activity() {
         Prefs.customPrompt = etPrompt.text.toString().trim().ifEmpty { Prefs.DEFAULT_PROMPT }
 
         if (Prefs.lensTextSize != oldSize || Prefs.mirrorTextSize != oldMirrorSize) GlassesLink.reopenView()
-
-        val note = if (TalkState.running) "已儲存。模型、麥克風、語速要停止對話再重新開始才會生效" else "已儲存"
-        Toast.makeText(this, note, Toast.LENGTH_LONG).show()
-        finish()
+        DiagLog.add("設定", "已儲存：區域模式=${Prefs.mirrorRegion} 起點=${Prefs.mirrorRegionPercent}")
     }
 }
