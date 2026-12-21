@@ -264,6 +264,58 @@ echo "== 結束 =="
         sb.append('\n')
     }
 
+    /**
+     * 守著等：眼鏡連上手機熱點只有二三十秒，用手按來不及，所以這裡每秒看一次，
+     * 一看到熱點上出現活的裝置就立刻去敲門。最多守 3 分鐘。
+     */
+    private fun runWatch() {
+        btnRun.isEnabled = false
+        out.text = "守著等眼鏡連上（最多 3 分鐘）。現在去 Hi Rokid 讓眼鏡用 WiFi 連線…"
+        Thread {
+            val sb = StringBuilder()
+            val t0 = System.currentTimeMillis()
+            fun at() = "+" + (System.currentTimeMillis() - t0) / 1000 + "秒"
+            val scanned = HashSet<String>()
+            var seenAny = false
+            var done = false
+            var rounds = 0
+            while (!done && System.currentTimeMillis() - t0 < 180_000L) {
+                rounds++
+                val neigh = runSu("ip -4 neigh show", 5)
+                val live = Regex("(?m)^(\\d+\\.\\d+\\.\\d+\\.\\d+) dev (\\S+) lladdr \\S+ (\\S+)").findAll(neigh)
+                    .filter { it.groupValues[2] != "wlan0" && it.groupValues[3] != "FAILED" }
+                    .map { it.groupValues[1] }.toList()
+                for (ip in live) {
+                    val k = knock(ip, 5555)
+                    if (k == "沒回應") continue
+                    if (!seenAny) {
+                        seenAny = true
+                        runOnUiThread { out.text = "看到 $ip 了，正在敲門…" }
+                    }
+                    sb.append("${at()} $ip 活著，5555 $k\n")
+                    if (k == "開著") {
+                        adbProbe(ip, sb)
+                        done = true
+                        break
+                    }
+                    if (scanned.add(ip)) {
+                        val found = scanPorts(ip)
+                        sb.append("${at()} $ip 開著的埠：" + (if (found.isEmpty()) "一個都沒有" else found.joinToString(", ")) + "\n")
+                    }
+                }
+                if (!done) Thread.sleep(700)
+            }
+            if (!seenAny) sb.append("守了 3 分鐘（看了 $rounds 次），熱點上都沒有出現活的裝置。\n")
+            else if (!done) sb.append("有看到裝置，可是 5555 沒開，所以沒連進去。\n")
+            val stamp = SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date())
+            report = "Rokid 探測報告（守著等）$stamp\n\n$sb"
+            runOnUiThread {
+                out.text = report
+                btnRun.isEnabled = true
+            }
+        }.start()
+    }
+
     private fun runNet() {
         btnRun.isEnabled = false
         out.text = "正在找眼鏡的 WiFi 門，大概半分鐘；找到有回應的裝置會再多一兩分鐘…"
@@ -336,6 +388,10 @@ echo "== 結束 =="
         root.addView(Button(this).apply {
             text = "找眼鏡的 WiFi 門，開著就連進去截圖"
             setOnClickListener { runNet() }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        root.addView(Button(this).apply {
+            text = "守著等眼鏡連上，一連上就敲門（3 分鐘）"
+            setOnClickListener { runWatch() }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(Button(this).apply {
             text = "用 Gmail 把報告寄給自己"
