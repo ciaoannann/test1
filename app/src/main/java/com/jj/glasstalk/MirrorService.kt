@@ -693,7 +693,7 @@ class MirrorService : AccessibilityService() {
                         if (sb.isNotEmpty() && !blockStarted) sb.append('\n')
                         if (!blockStarted && kinds[i] == KIND_USER) sb.append("我：")
                         // 卡片只有標題和一行預覽，全文要在手機上點開；鏡片上標出來，才知道這不是完整的話
-                        if (!blockStarted && cards.getOrNull(i) == true) sb.append("✉ ")
+                        if (!blockStarted && cards.getOrNull(i) == true) sb.append("📄 ")
                         sb.append(sentence)
                         blockStarted = true
                         picked++
