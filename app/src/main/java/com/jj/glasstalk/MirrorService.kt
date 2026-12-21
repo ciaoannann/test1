@@ -444,6 +444,7 @@ class MirrorService : AccessibilityService() {
         val shape = StringBuilder()
         snippets = Prefs.snippetsOn()
         rights.clear()
+        cards.clear()
         collect(root, texts, tops, lefts, bottoms, shape, intArrayOf(0))
         MirrorState.lastCount = texts.size
         MirrorState.lastIssue = if (texts.isEmpty()) "畫面上沒有可讀的文字" else ""
@@ -565,6 +566,7 @@ class MirrorService : AccessibilityService() {
     private var regionChangedAt = 0L
     private var regionHidden = false
     private val rights = ArrayList<Int>()
+    private val cards = ArrayList<Boolean>()
     private var lastRegionLogAt = 0L
 
     private fun screenHeight(): Int = try {
@@ -690,6 +692,8 @@ class MirrorService : AccessibilityService() {
                         if (sb.isNotEmpty() && sb.length + sentence.length > REGION_MAX_CHARS) break@outer
                         if (sb.isNotEmpty() && !blockStarted) sb.append('\n')
                         if (!blockStarted && kinds[i] == KIND_USER) sb.append("我：")
+                        // 卡片只有標題和一行預覽，全文要在手機上點開；鏡片上標出來，才知道這不是完整的話
+                        if (!blockStarted && cards.getOrNull(i) == true) sb.append("【卡片】")
                         sb.append(sentence)
                         blockStarted = true
                         picked++
@@ -1349,6 +1353,7 @@ class MirrorService : AccessibilityService() {
                 tops.add(bounds.top)
                 lefts.add(bounds.left)
                 rights.add(bounds.right)
+                cards.add(cardText != null)
                 bottoms.add(bounds.bottom)
                 if (out.size <= 40) {
                     shape.append(' ').append(cls.substringAfterLast('.')).append('@')
