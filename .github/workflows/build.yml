@@ -1,8 +1,8 @@
-name: Build APK
+name: Build probe APK
 
 on:
   push:
-    branches: [glasstalk, main]
+    branches: [rokidprobe]
   workflow_dispatch:
 
 permissions:
@@ -21,19 +21,19 @@ jobs:
         with:
           gradle-version: "8.9"
       - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
+        run: gradle --no-daemon :probe:assembleDebug
       - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk GlassTalk.apk
+        run: cp probe/build/outputs/apk/debug/probe-debug.apk RokidProbe.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: GlassTalk-apk
-          path: GlassTalk.apk
+          name: RokidProbe-apk
+          path: RokidProbe.apk
       - name: Publish release (手機可直接下載)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "build-${{ github.run_number }}" GlassTalk.apk \
+          gh release create "probe-${{ github.run_number }}" RokidProbe.apk \
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
-            --title "GlassTalk build ${{ github.run_number }}" \
-            --notes "自動打包的測試版安裝檔。用 Android 手機下載 GlassTalk.apk 後點開安裝。"
+            --title "Rokid 探測 ${{ github.run_number }}" --prerelease \
+            --notes "自動打包的測試版安裝檔。用 root 看 Hi Rokid 存了哪些眼鏡電量資料的小工具，跟 GlassTalk 分開安裝。"
