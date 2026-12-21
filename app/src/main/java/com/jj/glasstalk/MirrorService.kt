@@ -1034,10 +1034,10 @@ class MirrorService : AccessibilityService() {
         GlassesLink.glassesBattery?.let { b ->
             if (clock.isNotEmpty()) clock = "鏡$b%  $clock"
         }
-        val status = when {
-            transcriptBack > 0 -> "往回看（音量下鍵回到最新）"
-            else -> clock
-        }
+        // 最底下固定兩行小字：上面那行是 Claude 正在做的事（正在執行指令、思考中…），下面那行是電量、天氣、時間。
+        // 上面那行沒事的時候留空白、不拿掉，這樣它出現或消失的時候字幕不會跟著跳一行。
+        val line1 = if (transcriptBack > 0) "往回看（音量下鍵回到最新）" else transcriptStep
+        val status = if (line1.isEmpty() && clock.isEmpty()) "" else "$line1\n$clock"
         // 時間每分鐘會變，但那不算「有新的字」，不能讓它把自動清空的倒數重新算
         val key = (if (transcriptBack > 0) status else "") + "\n" + body
         if (key == transcriptShown) {
