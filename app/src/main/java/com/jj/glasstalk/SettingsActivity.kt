@@ -135,7 +135,7 @@ class SettingsActivity : Activity() {
         Prefs.mirrorPocketOnly = cbPocketOnly.isChecked
         Prefs.mirrorTranscript = cbTranscript.isChecked
         Prefs.mirrorAutoRate = cbAutoRate.isChecked
-        Prefs.mirrorRevealRate = etRevealRate.text.toString().trim().toIntOrNull() ?: 5
+        Prefs.mirrorRevealRate = etRevealRate.text.toString().trim().toIntOrNull() ?: 6
         Prefs.mirrorRegionPercent = etRegionPercent.text.toString().trim().toIntOrNull() ?: 40
         Prefs.mirrorRegionHeight = etRegionHeight.text.toString().trim().toIntOrNull() ?: 20
         Prefs.mirrorAutoHide = etAutoHide.text.toString().trim().toIntOrNull() ?: 15

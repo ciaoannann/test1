@@ -155,12 +155,12 @@ object Prefs {
 
     /** 字幕模式：Claude 的話每秒放出幾個字（一句一句放；0 = 有字就全部顯示）。 */
     var mirrorRevealRate: Int
-        get() = sp.getInt("mirror_reveal_rate", 5).coerceIn(0, 30)
+        get() = sp.getInt("mirror_reveal_rate", 6).coerceIn(0, 30)
         set(v) = sp.edit().putInt("mirror_reveal_rate", v.coerceIn(0, 30)).apply()
 
     /** 字幕模式：自動量 Claude 講話的速度，用量到的速度放字。 */
     var mirrorAutoRate: Boolean
-        get() = sp.getBoolean("mirror_auto_rate", true)
+        get() = sp.getBoolean("mirror_auto_rate", false)
         set(v) = sp.edit().putBoolean("mirror_auto_rate", v).apply()
 
     /** 量到的語速（每秒幾個字的十倍；0 = 還沒量到）。 */

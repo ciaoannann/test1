@@ -119,7 +119,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:text="字幕模式：Claude 的話每秒放出幾個字（預設 5，一句一句放，盡量跟上聲音；字比聲音快就調小，比聲音慢就調大；填 0 是有字就全部顯示）" />
+            android:text="字幕模式：Claude 的話每秒放出幾個字（預設 6，一句一句放，盡量跟上聲音；字比聲音快就調小，比聲音慢就調大；填 0 是有字就全部顯示）" />
 
         <EditText
             android:id="@+id/et_reveal_rate"
@@ -132,6 +132,7 @@
             android:id="@+id/cb_auto_rate"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:visibility="gone"
             android:layout_marginTop="8dp"
             android:text="字幕模式：自動配合語速。GlassTalk 量 Claude 每次講話講多久、講了幾個字，算出實際語速來放字；聲音一停就把剩下的字放完（量不到的時候用上面那個數字）" />
 
