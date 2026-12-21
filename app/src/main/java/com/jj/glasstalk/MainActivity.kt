@@ -62,6 +62,8 @@ class MainActivity : Activity() {
         btnConnect.setOnClickListener { onConnectClicked() }
         findViewById<Button>(R.id.btn_mirror).setOnClickListener { onMirrorClicked() }
         findViewById<Button>(R.id.btn_log).setOnClickListener { onLogClicked() }
+        findViewById<Button>(R.id.btn_log_mail).setOnClickListener { onLogMailClicked(false) }
+        findViewById<Button>(R.id.btn_log_mail).setOnLongClickListener { onLogMailClicked(true); true }
         findViewById<Button>(R.id.btn_draw_test).setOnClickListener {
             val ok = GlassesLink.showTestCard()
             android.widget.Toast.makeText(
@@ -291,6 +293,43 @@ class MainActivity : Activity() {
             startActivity(Intent.createChooser(send, "傳送診斷紀錄（已同時複製）"))
         } catch (_: Throwable) {
             toast("已複製診斷紀錄，請到 Claude App 貼上")
+        }
+    }
+
+    /** 把診斷紀錄寄到使用者自己的信箱。Claude 之後從 Gmail 讀，不用在通話畫面貼上再送出。長按可以改信箱。 */
+    private fun onLogMailClicked(change: Boolean) {
+        if (change || Prefs.logEmail.isBlank()) {
+            val input = android.widget.EditText(this)
+            input.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+            input.hint = "你自己的 Gmail 信箱"
+            input.setText(Prefs.logEmail)
+            android.app.AlertDialog.Builder(this)
+                .setTitle("紀錄要寄到哪個信箱？")
+                .setMessage("填你自己的 Gmail。只要填一次，之後長按這顆按鈕可以改。")
+                .setView(input)
+                .setPositiveButton("確定") { _, _ ->
+                    Prefs.logEmail = input.text.toString()
+                    if (Prefs.logEmail.isNotBlank()) onLogMailClicked(false)
+                }
+                .setNegativeButton("取消", null)
+                .show()
+            return
+        }
+        val text = DiagLog.exportText(this)
+        val stamp = java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.US).format(java.util.Date())
+        val send = Intent(Intent.ACTION_SEND)
+            .setType("text/plain")
+            .putExtra(Intent.EXTRA_EMAIL, arrayOf(Prefs.logEmail))
+            .putExtra(Intent.EXTRA_SUBJECT, "GlassTalk 診斷紀錄 $stamp")
+            .putExtra(Intent.EXTRA_TEXT, text)
+        try {
+            startActivity(Intent(send).setPackage("com.google.android.gm"))
+        } catch (_: Throwable) {
+            try {
+                startActivity(Intent.createChooser(send, "用郵件寄診斷紀錄"))
+            } catch (_: Throwable) {
+                toast("找不到可以寄信的 App")
+            }
         }
     }
 

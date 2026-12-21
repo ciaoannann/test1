@@ -89,6 +89,11 @@ object Prefs {
         get() = sp.getBoolean("log_snippets", false)
         set(v) = sp.edit().putBoolean("log_snippets", v).apply()
 
+    /** 用電子郵件寄診斷紀錄時的收件信箱（使用者自己的）。 */
+    var logEmail: String
+        get() = sp.getString("log_email", "") ?: ""
+        set(v) = sp.edit().putString("log_email", v.trim()).apply()
+
     /** Claude App 畫面上是否顯示「口袋」按鈕。 */
     var pocketButton: Boolean
         get() = sp.getBoolean("pocket_button", true)

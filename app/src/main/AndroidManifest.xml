@@ -14,6 +14,7 @@
         <package android:name="com.rokid.sprite.global.aiapp" />
         <package android:name="com.rokid.sprite.aiapp" />
         <package android:name="com.anthropic.claude" />
+        <package android:name="com.google.android.gm" />
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
