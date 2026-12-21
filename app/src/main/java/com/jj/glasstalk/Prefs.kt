@@ -129,6 +129,11 @@ object Prefs {
         get() = sp.getInt("mirror_auto_hide", 8).coerceIn(0, 600)
         set(v) = sp.edit().putInt("mirror_auto_hide", v.coerceIn(0, 600)).apply()
 
+    /** 區域模式：只有在口袋模式（手機螢幕全黑）時鏡片才顯示字。 */
+    var mirrorPocketOnly: Boolean
+        get() = sp.getBoolean("mirror_pocket_only", true)
+        set(v) = sp.edit().putBoolean("mirror_pocket_only", v).apply()
+
     /** 使用者按了「讓 Claude 看懂畫面」之後，到這個時間點為止紀錄會多記文字開頭。 */
     var logSnippetsUntil: Long
         get() = sp.getLong("log_snippets_until", 0L)

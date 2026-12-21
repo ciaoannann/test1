@@ -87,7 +87,7 @@ object DiagLog {
             .append(" 紀錄含文字開頭=").append(Prefs.snippetsOn())
             .append(" 只顯示Claude=").append(Prefs.mirrorOnlyClaude)
             .append(" 區域模式=").append(Prefs.mirrorRegion)
-            .append(" 區域起點=").append(Prefs.mirrorRegionPercent).append("% 區域高度=").append(Prefs.mirrorRegionHeight).append("% 自動清空=").append(Prefs.mirrorAutoHide).append("秒\n")
+            .append(" 區域起點=").append(Prefs.mirrorRegionPercent).append("% 區域高度=").append(Prefs.mirrorRegionHeight).append("% 自動清空=").append(Prefs.mirrorAutoHide).append("秒 只在口袋顯示=").append(Prefs.mirrorPocketOnly).append("\n")
         header.append("──────── 紀錄 ────────\n")
         return header.toString() + recent
     }

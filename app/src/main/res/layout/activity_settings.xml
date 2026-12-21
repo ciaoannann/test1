@@ -155,6 +155,13 @@
             android:inputType="number" />
 
         <CheckBox
+            android:id="@+id/cb_pocket_only"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="區域模式：只在口袋模式顯示。手機螢幕亮著、你在看手機的時候鏡片保持空白；按了「口袋」才出字（要對著鏡片調綠框位置時，先把這個勾拿掉）" />
+
+        <CheckBox
             android:id="@+id/cb_mirror_screen"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

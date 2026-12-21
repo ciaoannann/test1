@@ -23,6 +23,7 @@ class SettingsActivity : Activity() {
     private lateinit var cbLogSnippets: CheckBox
     private lateinit var cbPocket: CheckBox
     private lateinit var cbRegion: CheckBox
+    private lateinit var cbPocketOnly: CheckBox
     private lateinit var etRegionPercent: EditText
     private lateinit var etRegionHeight: EditText
     private lateinit var etAutoHide: EditText
@@ -49,6 +50,7 @@ class SettingsActivity : Activity() {
         cbLogSnippets = findViewById(R.id.cb_log_snippets)
         cbPocket = findViewById(R.id.cb_pocket)
         cbRegion = findViewById(R.id.cb_region)
+        cbPocketOnly = findViewById(R.id.cb_pocket_only)
         etRegionPercent = findViewById(R.id.et_region_percent)
         etRegionHeight = findViewById(R.id.et_region_height)
         etAutoHide = findViewById(R.id.et_auto_hide)
@@ -69,6 +71,7 @@ class SettingsActivity : Activity() {
         cbLogSnippets.isChecked = Prefs.logSnippets
         cbPocket.isChecked = Prefs.pocketButton
         cbRegion.isChecked = Prefs.mirrorRegion
+        cbPocketOnly.isChecked = Prefs.mirrorPocketOnly
         etRegionPercent.setText(Prefs.mirrorRegionPercent.toString())
         etRegionHeight.setText(Prefs.mirrorRegionHeight.toString())
         etAutoHide.setText(Prefs.mirrorAutoHide.toString())
@@ -120,6 +123,7 @@ class SettingsActivity : Activity() {
         Prefs.logSnippets = cbLogSnippets.isChecked
         Prefs.pocketButton = cbPocket.isChecked
         Prefs.mirrorRegion = cbRegion.isChecked
+        Prefs.mirrorPocketOnly = cbPocketOnly.isChecked
         Prefs.mirrorRegionPercent = etRegionPercent.text.toString().trim().toIntOrNull() ?: 40
         Prefs.mirrorRegionHeight = etRegionHeight.text.toString().trim().toIntOrNull() ?: 20
         Prefs.mirrorAutoHide = etAutoHide.text.toString().trim().toIntOrNull() ?: 8

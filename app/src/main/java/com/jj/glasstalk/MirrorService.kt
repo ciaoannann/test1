@@ -80,6 +80,7 @@ class MirrorService : AccessibilityService() {
         private const val STATUS = "Claude 鏡像"
         private const val SENTENCE_ENDS = "。！？!?\n"
         private const val REGION_MAX_CHARS = 160
+        private const val POCKET_ONLY_BLANK = "\u0001pocket-only"
         private const val KIND_CLAUDE = 0
         private const val KIND_USER = 1
         private const val KIND_STEP = 2
@@ -590,6 +591,18 @@ class MirrorService : AccessibilityService() {
         val bandTop = (screen * Prefs.mirrorRegionPercent / 100 + regionShift).coerceIn(0, (screen - bandHeight).coerceAtLeast(0))
         val bandBottom = minOf(screen, bandTop + bandHeight)
         showRegionMark(bandTop, bandBottom)
+        // 只在口袋模式顯示：手機螢幕亮著時使用者在看手機，鏡片上的綠字是多餘的
+        if (Prefs.mirrorPocketOnly && pocketView == null) {
+            if (lastRegionBody != POCKET_ONLY_BLANK) {
+                lastRegionBody = POCKET_ONLY_BLANK
+                regionHidden = false
+                DiagLog.add("鏡像", "區域：不在口袋模式，鏡片保持空白")
+                GlassesLink.useMirrorLayout(true)
+                GlassesLink.setStatusAndBody("", "")
+            }
+            MirrorState.changed()
+            return
+        }
         // 分區：依照紀錄裡量到的版面，分出 Claude 的話、使用者的話、工作步驟、其他
         val width = resources.displayMetrics.widthPixels.coerceAtLeast(1)
         // 不再「學」Claude 那一欄在哪：上一版看過打字畫面的條列之後學錯位置，回到語音畫面就把所有話都當成步驟藏掉了
