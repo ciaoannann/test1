@@ -940,7 +940,9 @@ object GlassesLink {
             status.getJSONObject("props").put("layout_width", "wrap_content").put("gravity", "start")
             // 電池外框四條邊各自畫一條細線。
             // （上一版靠容器留邊來當外框，鏡片只留了上下、沒留左右，所以只剩兩條橫線。）
-            // 高度壓低到跟旁邊的字差不多：裡面 12dp、上下各 1dp。
+            // 對齊旁邊的字：照鏡片截圖量到，溫度和時間的數字頂端在這一行往下 7 像素、底端在往下 22 像素
+            // （鏡片 1dp＝1.5 像素）。所以外框頂端放在 5dp、總高 11dp（裡面 9dp、上下各 1dp），
+            // 上緣就會跟雲、溫度的最高點齊，下緣跟數字的底齊。
             fun bar(id: String, w: String, hgt: String, top: String) = JSONObject().put("type", "TextView").put(
                 "props", JSONObject()
                     .put("id", id)
@@ -953,11 +955,11 @@ object GlassesLink {
             val battIn = JSONObject().put("type", "TextView").put(
                 "props", JSONObject()
                     .put("id", ID_BATT_IN)
-                    .put("layout_width", "26dp")
-                    .put("layout_height", "12dp")
+                    .put("layout_width", "24dp")
+                    .put("layout_height", "9dp")
                     .put("text", bs.ifEmpty { " " })
                     .put("textColor", GREEN)
-                    .put("textSize", "10sp")
+                    .put("textSize", "9sp")
                     .put("gravity", "center")
             )
             val battMid = JSONObject().put("type", "LinearLayout").put(
@@ -966,16 +968,16 @@ object GlassesLink {
                     .put("layout_width", "wrap_content")
                     .put("layout_height", "wrap_content")
                     .put("orientation", "vertical")
-                    .put("marginTop", "3dp")
-            ).put("children", JSONArray().put(bar("batt_t", "26dp", "1dp", "0dp")).put(battIn).put(bar("batt_b", "26dp", "1dp", "0dp")))
-            val battNub = bar(ID_BATT_NUB, "2dp", "6dp", "7dp")
+                    .put("marginTop", "5dp")
+            ).put("children", JSONArray().put(bar("batt_t", "24dp", "1dp", "0dp")).put(battIn).put(bar("batt_b", "24dp", "1dp", "0dp")))
+            val battNub = bar(ID_BATT_NUB, "2dp", "5dp", "8dp")
             val row = JSONObject().put("type", "LinearLayout").put(
                 "props", JSONObject()
                     .put("layout_width", "match_parent")
                     .put("layout_height", "wrap_content")
                     .put("orientation", "horizontal")
                     .put("gravity", "end")
-            ).put("children", JSONArray().put(bar("batt_l", "1dp", "14dp", "3dp")).put(battMid).put(bar("batt_r", "1dp", "14dp", "3dp")).put(battNub).put(status))
+            ).put("children", JSONArray().put(bar("batt_l", "1dp", "11dp", "5dp")).put(battMid).put(bar("batt_r", "1dp", "11dp", "5dp")).put(battNub).put(status))
             sentBatt = bs
             root.put("children", JSONArray().put(body).put(step).put(row))
         }
