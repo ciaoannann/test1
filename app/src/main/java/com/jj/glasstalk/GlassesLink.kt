@@ -1008,7 +1008,7 @@ object GlassesLink {
                     .put("layout_height", "wrap_content")
                     .put("orientation", "horizontal")
                     .put("gravity", "end")
-            ).put("children", JSONArray().put(icon).put(status))
+            ).put("children", JSONArray().put(icon).put(bar(null, "2dp", "1dp", BLACK)).put(status))  // 電池和數字中間留一點縫
             sentBatt = bs
             root.put("children", JSONArray().put(body).put(step).put(row))
         }
