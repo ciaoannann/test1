@@ -463,13 +463,27 @@ class MirrorService : AccessibilityService() {
         showBubble()
         heartbeat(texts.size)
 
-        // Claude 的加號選單打開時，畫面上是「相機、照片、檔案」這幾個選項，不是對話。
-        // 這一輪不收，鏡片維持原本的字，選單關掉再繼續。
-        if (MENU_SETS.any { set -> set.all { w -> texts.any { it == w } } }) {
-            if (!menuNoted) { menuNoted = true; DiagLog.add("鏡像", "Claude 的選單開著，這段時間不收字") }
-            return
+        // Claude 的加號選單打開時，畫面上會多出「相機、照片、檔案」這幾個選項，它們不是對話。
+        // 上一版是「看到這三個詞就整輪不收」。結果選完檔案回到對話之後，這三個詞還留在畫面資料裡，
+        // 於是之後每一輪都不收，字幕就整個卡住，要從 GlassTalk 重新打開 Claude 才恢復。
+        // 現在改成：只把這三個詞拿掉，其他照收；拿掉之後畫面上什麼都不剩，才跳過這一輪。
+        val menu = MENU_SETS.firstOrNull { set -> set.all { w -> texts.any { it == w } } }
+        if (menu != null) {
+            var i = texts.size - 1
+            while (i >= 0) {
+                if (texts[i] in menu) {
+                    texts.removeAt(i); tops.removeAt(i); lefts.removeAt(i); bottoms.removeAt(i)
+                    if (i < rights.size) rights.removeAt(i)
+                    if (i < cards.size) cards.removeAt(i)
+                }
+                i--
+            }
+            if (!menuNoted) { menuNoted = true; DiagLog.add("鏡像", "畫面上有 Claude 選單的選項，已略過那幾個詞（其餘 ${texts.size} 段照收）") }
+            if (texts.isEmpty()) return
+        } else if (menuNoted) {
+            menuNoted = false
+            DiagLog.add("鏡像", "Claude 選單的選項不在畫面上了")
         }
-        menuNoted = false
 
         if (Prefs.mirrorTranscript) {
             // 字幕模式：鏡像只負責收字，鏡片上怎麼排由 GlassTalk 自己決定
