@@ -48,6 +48,9 @@ object GlassesLink {
     private const val ID_STATUS = "tv_status"
     private const val ID_BODY = "tv_body"
     private const val ID_STEP = "tv_step"
+    private const val ID_USER = "tv_user"
+    private const val ID_BATT_NUM = "tv_batt_num"
+    private const val DIM = "#FF009600"   // 比較暗的綠：使用者的話、正在做什麼
     private const val ID_BATT_BOX = "batt_box"
     private val BATT_BARS = listOf("batt_l", "batt_t", "batt_b", "batt_r")
     // 電池裡面是 5 列 × 3 欄的小格子：沒充電時由下往上亮幾列代表電量，充電時排成一個閃電
@@ -582,6 +585,17 @@ object GlassesLink {
         pushIfChanged()
     }
 
+    // 「一問一答」排法裡，右上那一句使用者的話
+    private var userText = ""
+    private var sentUser: String? = null
+
+    fun setUserText(text: String) {
+        userText = text
+    }
+
+    /** 字幕模式是不是用「一問一答」的排法。 */
+    fun chatStyle(): Boolean = mirrorLayout && Prefs.mirrorChatStyle
+
     fun setStatusAndBody(status: String, body: String) {
         statusText = status
         bodyText = body
@@ -724,6 +738,9 @@ object GlassesLink {
         if (bodyText != sentBody) {
             updates.put(updateItem(ID_BODY, bodyText))
         }
+        if (chatStyle() && (sentStatus == null || userText != sentUser)) {
+            updates.put(updateItem(ID_USER, userText))
+        }
         // 電池小圖，照手機狀態列的樣子：外框是一個綠底的小盒子，裡面一格黑底寫電量數字，右邊一個小凸點。
         // 充電中的閃電放在凸點右邊（在文字那一段裡）。
         // 鏡片清空或不知道電量時，把外框改成黑色（等於看不見）。
@@ -735,6 +752,7 @@ object GlassesLink {
             for (r in 0 until BATT_ROWS) for (c in 0 until BATT_COLS) {
                 updates.put(updateProps(cellId(r, c), JSONObject().put("backgroundColor", if (cellOn(batt, r, c)) GREEN else BLACK)))
             }
+            if (chatStyle()) updates.put(updateItem(ID_BATT_NUM, if (batt.isEmpty()) "" else battNum))
         }
         if (updates.length() == 0) return
         try {
@@ -743,6 +761,7 @@ object GlassesLink {
                 sentStatus = statusText
                 sentBody = bodyText
                 sentBatt = batt
+                sentUser = userText
                 lastPushAt = System.currentTimeMillis()
             } else {
                 DiagLog.add("眼鏡", "眼鏡不收畫面更新，標記為需要重開")
@@ -897,7 +916,7 @@ object GlassesLink {
 
     /** 鏡片畫面：上面一行小字狀態，下面是字幕。鏡片是單色綠光，黑色等於透明。 */
     /** 字幕底下固定兩行小字的排法：上面一行靠左是「Claude 正在做什麼」，下面一行靠右是電量、天氣、時間。 */
-    private fun stepLineLayout(): Boolean = mirrorLayout && Prefs.mirrorClockPinned
+    private fun stepLineLayout(): Boolean = mirrorLayout && (Prefs.mirrorClockPinned || Prefs.mirrorChatStyle)
 
     // 這個排法下，狀態文字是「正在做什麼\n電量 天氣 時間」兩行，送到鏡片時拆給兩個元件
     private fun stepPart(): String = (if (statusText.contains('\n')) statusText.substringBefore('\n') else "").ifEmpty { " " }
@@ -1010,6 +1029,59 @@ object GlassesLink {
                     .put("gravity", "end")
             ).put("children", JSONArray().put(icon).put(bar(null, "2dp", "1dp", BLACK)).put(status))  // 電池和數字中間留一點縫
             sentBatt = bs
+            if (chatStyle()) {
+                // 「一問一答」的排法，照 Hi Rokid 回答時的樣子（從鏡片錄影看到的）：
+                //   右上：使用者剛講的那句，暗色小字
+                //   中間：Claude 的回答，靠左、亮色
+                //   下面：正在做什麼（暗色小字）
+                //   最底：左邊是時間、天氣；右邊是電池小圖和電量數字
+                val userView = JSONObject().put("type", "TextView").put(
+                    "props", JSONObject()
+                        .put("id", ID_USER)
+                        .put("layout_width", "wrap_content")
+                        .put("layout_height", "wrap_content")
+                        .put("text", userText)
+                        .put("textColor", DIM)
+                        .put("textSize", "12sp")
+                        .put("gravity", "end")
+                )
+                val userRow = JSONObject().put("type", "LinearLayout").put(
+                    "props", JSONObject()
+                        .put("layout_width", "match_parent")
+                        .put("layout_height", "wrap_content")
+                        .put("orientation", "horizontal")
+                        .put("gravity", "end")
+                        .put("paddingLeft", "60dp")   // 使用者的話最多佔右邊這一段，不要頂到最左邊
+                        .put("marginBottom", "6dp")
+                ).put("children", JSONArray().put(userView))
+                step.getJSONObject("props").put("textColor", DIM).put("textSize", "12sp")
+                val numView = JSONObject().put("type", "TextView").put(
+                    "props", JSONObject()
+                        .put("id", ID_BATT_NUM)
+                        .put("layout_width", "wrap_content")
+                        .put("layout_height", "wrap_content")
+                        .put("text", if (bs.isEmpty()) "" else battNum)
+                        .put("textColor", GREEN)
+                        .put("textSize", "14sp")
+                )
+                // 右邊那一組佔掉左邊文字以外剩下的寬度，裡面的東西靠右
+                val rightGroup = JSONObject().put("type", "LinearLayout").put(
+                    "props", JSONObject()
+                        .put("layout_width", "match_parent")
+                        .put("layout_height", "wrap_content")
+                        .put("orientation", "horizontal")
+                        .put("gravity", "end")
+                ).put("children", JSONArray().put(icon).put(bar(null, "2dp", "1dp", BLACK)).put(numView))
+                val bottomRow = JSONObject().put("type", "LinearLayout").put(
+                    "props", JSONObject()
+                        .put("layout_width", "match_parent")
+                        .put("layout_height", "wrap_content")
+                        .put("orientation", "horizontal")
+                ).put("children", JSONArray().put(status).put(rightGroup))
+                sentUser = userText
+                root.put("children", JSONArray().put(userRow).put(body).put(step).put(bottomRow))
+                return root.toString()
+            }
             root.put("children", JSONArray().put(body).put(step).put(row))
         }
         return root.toString()

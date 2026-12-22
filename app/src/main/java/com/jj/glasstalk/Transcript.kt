@@ -263,6 +263,50 @@ class Transcript(private val maxEntries: Int = 400) {
         return if (sb.length > capacity + 20) "…" + sb.substring(sb.length - capacity) else sb.toString()
     }
 
+    /**
+     * 「一問一答」的排法用：回傳（使用者最近講的那一句，Claude 在那之後回的話）。
+     * Claude 的話太長放不下時，留最後面（最新）的那幾句。還沒放出來的字不算。
+     */
+    fun renderTurn(capacity: Int, cardMark: String): Pair<String, String> {
+        var u = -1
+        for ((i, e) in entries.withIndex()) {
+            if (e.shown <= 0) break
+            if (e.user) u = i
+        }
+        val user = if (u >= 0) entries[u].text.trim() else ""
+        val pieces = ArrayList<String>()   // 每一句；一段話的開頭前面帶一個換行記號
+        for (i in (u + 1) until entries.size) {
+            val e = entries[i]
+            if (e.shown <= 0) break
+            val visible = e.text.substring(0, e.shown.coerceAtMost(e.text.length))
+            var from = 0
+            var first = true
+            while (from < visible.length) {
+                var to = from
+                while (to < visible.length && ENDS.indexOf(visible[to]) < 0) to++
+                while (to < visible.length && ENDS.indexOf(visible[to]) >= 0) to++
+                val t = visible.substring(from, to).trim()
+                if (t.isNotEmpty()) {
+                    pieces.add((if (first) "\n" + (if (e.card) cardMark else "") else "") + t)
+                    first = false
+                }
+                from = to
+            }
+            if (e.shown < e.text.length) break
+        }
+        var start = pieces.size
+        var used = 0
+        while (start > 0) {
+            val cost = pieces[start - 1].length + 1
+            if (used > 0 && used + cost > capacity) break
+            used += cost
+            start--
+        }
+        val sb = StringBuilder()
+        for (i in start until pieces.size) sb.append(pieces[i])
+        return Pair(user, sb.toString().trim('\n', ' '))
+    }
+
     /** 目前放出來的總句數（往回翻的時候用來算上限）。 */
     fun shownSentences(): Int {
         var n = 0

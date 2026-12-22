@@ -1008,6 +1008,7 @@ class MirrorService : AccessibilityService() {
                 transcriptHidden = false
                 DiagLog.add("鏡像", "字幕：不在口袋模式，鏡片保持空白")
                 GlassesLink.useMirrorLayout(true)
+                GlassesLink.setUserText("")
                 GlassesLink.setStatusAndBody("", "")
             }
             MirrorState.changed()
@@ -1017,25 +1018,39 @@ class MirrorService : AccessibilityService() {
         // 看起來就像「新的字沒出來、字從中間冒出來」。所以總量照設定的「鏡像每頁字數」來，寧可少放。
         val liveText = if (transcriptBack == 0) transcriptLive.takeLast(30) else ""
         val budget = (Prefs.mirrorChars - (if (liveText.isEmpty()) 0 else liveText.length + 10)).coerceAtLeast(30)
-        var body = transcript.render(budget, transcriptBack, "📄 ", "我：", 8)
-        if (liveText.isNotEmpty()) {
-            // 使用者正在講、還沒變成泡泡的那一行，放在最下面
-            body = (if (body.isEmpty()) "" else body + "\n") + "我：" + liveText
+        // 「一問一答」的排法（照 Hi Rokid）：你最近那句放右上，Claude 的回答放下面。往回翻的時候先用原本的排法。
+        val chat = Prefs.mirrorChatStyle && transcriptBack == 0
+        var userLine = ""
+        var body: String
+        if (chat) {
+            val turn = transcript.renderTurn(Prefs.mirrorChars, "📄 ")
+            // 你正在講、還沒變成泡泡的那一行優先；一講新的話，上一輪的回答就先收起來
+            userLine = if (liveText.isNotEmpty()) liveText else turn.first.takeLast(60)
+            body = if (liveText.isNotEmpty()) "" else turn.second
+        } else {
+            body = transcript.render(budget, transcriptBack, "📄 ", "我：", 8)
+            if (liveText.isNotEmpty()) {
+                // 使用者正在講、還沒變成泡泡的那一行，放在最下面
+                body = (if (body.isEmpty()) "" else body + "\n") + "我：" + liveText
+            }
         }
+        GlassesLink.setUserText(userLine)
         // 字幕模式只放對話。「正在執行指令」這類工作步驟不顯示：
         // 它一出現、一消失，字幕上面就多一行、少一行，看起來像跳行。
         var clock = if (Prefs.mirrorClock) java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(now)) else ""
         if (Prefs.mirrorWeather) {
             val w = Weather.current()
             // 時間放最右邊，天氣在它左邊
-            if (w.isNotEmpty()) clock = if (clock.isEmpty()) w else "$w  $clock"
+            // 一問一答的排法照 Hi Rokid：時間在前、天氣在後
+            if (w.isNotEmpty()) clock = if (clock.isEmpty()) w else if (Prefs.mirrorChatStyle) "$clock  $w" else "$w  $clock"
         }
         // 眼鏡電量：Hi Rokid 沒給的話，跟手機的藍牙要；都沒有這一段就不出現
         val batt = GlassesBattery.state()
         if (batt != null && clock.isNotEmpty()) {
             // 電池用畫的時候（直立小電池，照 Rokid 自己的樣子），數字寫在電池右邊，充電時電池裡面是閃電；
             // 不是這個排法才用符號加趴數
-            clock = if (GlassesLink.drawsBattery()) "${batt.num}  $clock"
+            clock = if (Prefs.mirrorChatStyle) clock   // 一問一答的排法：電量數字在右下角，另外放
+            else if (GlassesLink.drawsBattery()) "${batt.num}  $clock"
             else (if (batt.charging) "🔋⚡" else "🔋") + "${batt.text}  $clock"
         }
         GlassesLink.setBattery(if (batt != null && clock.isNotEmpty()) batt.num else "", batt?.charging == true)
@@ -1044,9 +1059,9 @@ class MirrorService : AccessibilityService() {
         val line1 = if (transcriptBack > 0) "往回看（音量下鍵回到最新）" else transcriptStep
         val status = if (line1.isEmpty() && clock.isEmpty()) "" else "$line1\n$clock"
         // 時間每分鐘會變，但那不算「有新的字」，不能讓它把自動清空的倒數重新算
-        val key = (if (transcriptBack > 0) status else "") + "\n" + body
+        val key = (if (transcriptBack > 0) status else "") + "\n" + userLine + "\n" + body
         if (key == transcriptShown) {
-            if (!transcriptHidden && status != transcriptStatusShown && body.isNotEmpty()) {
+            if (!transcriptHidden && status != transcriptStatusShown && (body.isNotEmpty() || userLine.isNotEmpty())) {
                 transcriptStatusShown = status
                 GlassesLink.setStatusAndBody(status, body)
             }
@@ -1056,6 +1071,7 @@ class MirrorService : AccessibilityService() {
             if (idle > 0 && !transcriptHidden && !transcript.pending() && !stillTalking && now - transcriptChangedAt > idle * 1000L) {
                 transcriptHidden = true
                 DiagLog.add("鏡像", "字幕：$idle 秒沒有新的字，鏡片清空")
+                GlassesLink.setUserText("")
                 GlassesLink.setStatusAndBody("", "")
             }
             MirrorState.changed()
@@ -1068,7 +1084,7 @@ class MirrorService : AccessibilityService() {
         GlassesLink.useMirrorLayout(true)
         transcriptStatusShown = status
         // 沒有字幕的時候連時間也不顯示，鏡片才是乾淨的
-        GlassesLink.setStatusAndBody(if (body.isEmpty()) "" else status, body)
+        GlassesLink.setStatusAndBody(if (body.isEmpty() && userLine.isEmpty()) "" else status, body)
         MirrorState.changed()
     }
 

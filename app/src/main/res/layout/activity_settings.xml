@@ -144,6 +144,13 @@
             android:text="字幕模式：在字幕上面那行小字顯示現在時間（有字幕的時候才顯示；鏡片清空時一起消失）" />
 
         <CheckBox
+            android:id="@+id/cb_chat_style"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="字幕模式：用「一問一答」的排法（照 Hi Rokid 聊天的樣子）。你的話靠右、暗色小字；Claude 的話靠左、亮色；時間和天氣在左下，電池在右下。只顯示最近這一問一答。拿掉這個勾就回到原本往上堆的字幕" />
+
+        <CheckBox
             android:id="@+id/cb_clock_pinned"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

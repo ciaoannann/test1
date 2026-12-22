@@ -30,6 +30,7 @@ class SettingsActivity : Activity() {
     private lateinit var cbClockPinned: CheckBox
     private lateinit var cbWeather: CheckBox
     private lateinit var cbRootBattery: CheckBox
+    private lateinit var cbChatStyle: CheckBox
     private lateinit var cbWeatherAuto: CheckBox
     private lateinit var etWeatherPlace: EditText
     private lateinit var etRevealRate: EditText
@@ -66,6 +67,7 @@ class SettingsActivity : Activity() {
         cbClockPinned = findViewById(R.id.cb_clock_pinned)
         cbWeather = findViewById(R.id.cb_weather)
         cbRootBattery = findViewById(R.id.cb_root_battery)
+        cbChatStyle = findViewById(R.id.cb_chat_style)
         cbWeatherAuto = findViewById(R.id.cb_weather_auto)
         etWeatherPlace = findViewById(R.id.et_weather_place)
         etRevealRate = findViewById(R.id.et_reveal_rate)
@@ -96,6 +98,7 @@ class SettingsActivity : Activity() {
         cbClockPinned.isChecked = Prefs.mirrorClockPinned
         cbWeather.isChecked = Prefs.mirrorWeather
         cbRootBattery.isChecked = Prefs.rootBattery
+        cbChatStyle.isChecked = Prefs.mirrorChatStyle
         cbWeatherAuto.isChecked = Prefs.weatherAuto
         etWeatherPlace.setText(Prefs.weatherPlace)
         etRevealRate.setText(Prefs.mirrorRevealRate.toString())
@@ -159,8 +162,10 @@ class SettingsActivity : Activity() {
         Prefs.weatherAuto = cbWeatherAuto.isChecked
         Prefs.weatherPlace = etWeatherPlace.text.toString().ifBlank { "25.13,121.74" }
         val oldPinned = Prefs.mirrorClockPinned
+        val oldChat = Prefs.mirrorChatStyle
         Prefs.mirrorClockPinned = cbClockPinned.isChecked
-        if (oldPinned != Prefs.mirrorClockPinned) GlassesLink.reopenView()
+        Prefs.mirrorChatStyle = cbChatStyle.isChecked
+        if (oldPinned != Prefs.mirrorClockPinned || oldChat != Prefs.mirrorChatStyle) GlassesLink.reopenView()
         Prefs.mirrorRevealRate = etRevealRate.text.toString().trim().toIntOrNull() ?: 6
         Prefs.mirrorRegionPercent = etRegionPercent.text.toString().trim().toIntOrNull() ?: 40
         Prefs.mirrorRegionHeight = etRegionHeight.text.toString().trim().toIntOrNull() ?: 20

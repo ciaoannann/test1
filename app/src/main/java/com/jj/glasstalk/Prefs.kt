@@ -173,6 +173,11 @@ object Prefs {
         get() = sp.getBoolean("mirror_clock", true)
         set(v) = sp.edit().putBoolean("mirror_clock", v).apply()
 
+    /** 字幕模式用「一問一答」的排法（照 Hi Rokid 聊天的樣子）：你的話靠右暗色、Claude 的話靠左亮色、時間天氣在左下、電池在右下。 */
+    var mirrorChatStyle: Boolean
+        get() = sp.getBoolean("mirror_chat_style", true)
+        set(v) = sp.edit().putBoolean("mirror_chat_style", v).apply()
+
     /** 字幕模式：時間固定在鏡片右上角，不跟著字幕上下移。 */
     var mirrorClockPinned: Boolean
         get() = sp.getBoolean("mirror_clock_pinned", true)
