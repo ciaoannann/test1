@@ -179,6 +179,11 @@ class MirrorService : AccessibilityService() {
      */
     private val pollRunnable = object : Runnable {
         override fun run() {
+            val nowPoll = System.currentTimeMillis()
+            if (lastPollAt != 0L && nowPoll - lastPollAt > 8_000L && screenOn) {
+                DiagLog.add("鏡像", "定時檢查停了 ${(nowPoll - lastPollAt) / 1000} 秒才又跑到（這段時間 App 被手機停住）")
+            }
+            lastPollAt = nowPoll
             val recent = System.currentTimeMillis() - lastClaudeEventAt < POLL_ACTIVE_WINDOW_MS
             // 剛啟動時還沒收過 Claude 的動靜，但只要手機正在語音通話中，也要去看
             if (screenOn && (recent || callActive()) && !scanPosted) {
@@ -337,11 +342,50 @@ class MirrorService : AccessibilityService() {
         DiagLog.add("鏡像", sb.toString())
     }
 
+    /**
+     * 掛一則常駐通知，把鏡像變成「前景服務」。
+     * 診斷紀錄顯示：手機一離開 Claude App，GlassTalk 大約一秒後就整個停住——連每 1.2 秒一次的定時檢查都沒跑，
+     * 要等你打開 GlassTalk 那一刻才又動起來。這是小米會把背景 App 凍住的樣子。
+     * 被凍住的時候回到 Claude，鏡像收不到畫面變化，字幕和口袋按鈕就都不出來。
+     * 有常駐通知的 App 手機不會凍。
+     */
+    private fun keepAlive() {
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+            nm.createNotificationChannel(
+                android.app.NotificationChannel("mirror_keep", "Claude 鏡像待命中", android.app.NotificationManager.IMPORTANCE_MIN)
+            )
+            val open = android.app.PendingIntent.getActivity(
+                this, 10, Intent(this, MainActivity::class.java),
+                android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            val n = android.app.Notification.Builder(this, "mirror_keep")
+                .setSmallIcon(R.drawable.ic_stat_talk)
+                .setContentTitle("Claude 鏡像待命中")
+                .setContentText("留著這則通知，手機才不會把鏡像凍住")
+                .setOngoing(true)
+                .setContentIntent(open)
+                .build()
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(4102, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(4102, n)
+            }
+            DiagLog.add("鏡像", "常駐通知已掛上（防止手機凍住 GlassTalk）")
+        } catch (t: Throwable) {
+            DiagLog.add("鏡像", "常駐通知掛不上：${t.javaClass.simpleName} ${(t.message ?: "").take(80)}")
+        }
+    }
+
+    /** 定時檢查如果隔了很久才又跑到，代表這段時間 App 被手機停住了，記下來。 */
+    private var lastPollAt = 0L
+
     override fun onServiceConnected() {
         startSoundWatch()
         super.onServiceConnected()
         MirrorState.active = true
         DiagLog.add("鏡像", "無障礙服務已啟動")
+        keepAlive()
         try {
             val filter = IntentFilter()
             filter.addAction(Intent.ACTION_SCREEN_OFF)
