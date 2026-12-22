@@ -1016,7 +1016,11 @@ object GlassesLink {
             midKids.add(bar("batt_t", "5dp", "1dp", bcolor))
             midKids.add(bar(null, "5dp", "1dp", BLACK))
             for (r in 0 until BATT_ROWS) {
-                midKids.add(box("horizontal", *Array(BATT_COLS) { c -> bar(cellId(r, c), "1dp", "1dp", if (cellOn(bs, r, c)) GREEN else BLACK) }))
+                // 鏡片上 1dp 實際只畫 1 格、2dp 畫 3 格（截圖量到的，小數會被捨去）。
+                // 兩側的邊是 13 格高，所以中間這一欄也要剛好 13 格：上邊 1、空 1、五列 1+3+1+3+1、空 1、下邊 1。
+                // 之前五列各 1 格，中間只有 9 格高，上下兩條邊就縮在裡面、框沒有合起來。
+                val rowH = if (r % 2 == 1) "2dp" else "1dp"
+                midKids.add(box("horizontal", *Array(BATT_COLS) { c -> bar(cellId(r, c), "1dp", rowH, if (cellOn(bs, r, c)) GREEN else BLACK) }))
             }
             midKids.add(bar(null, "5dp", "1dp", BLACK))
             midKids.add(bar("batt_b", "5dp", "1dp", bcolor))

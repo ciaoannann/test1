@@ -423,6 +423,11 @@ class MirrorService : AccessibilityService() {
         GlassesLink.connect(this, token)
     }
 
+    private var menuNoted = false
+    private val MENU_SETS = listOf(
+        listOf("相機", "照片", "檔案"), listOf("相机", "照片", "文件"), listOf("Camera", "Photos", "Files")
+    )
+
     private fun scan() {
         // API 對話模式在跑的時候鏡片歸它用
         if (TalkState.running) return
@@ -457,6 +462,14 @@ class MirrorService : AccessibilityService() {
         ensureGlasses()
         showBubble()
         heartbeat(texts.size)
+
+        // Claude 的加號選單打開時，畫面上是「相機、照片、檔案」這幾個選項，不是對話。
+        // 這一輪不收，鏡片維持原本的字，選單關掉再繼續。
+        if (MENU_SETS.any { set -> set.all { w -> texts.any { it == w } } }) {
+            if (!menuNoted) { menuNoted = true; DiagLog.add("鏡像", "Claude 的選單開著，這段時間不收字") }
+            return
+        }
+        menuNoted = false
 
         if (Prefs.mirrorTranscript) {
             // 字幕模式：鏡像只負責收字，鏡片上怎麼排由 GlassTalk 自己決定
@@ -1039,7 +1052,6 @@ class MirrorService : AccessibilityService() {
                 body = (if (body.isEmpty()) "" else body + "\n") + "我：" + liveText
             }
         }
-        GlassesLink.setUserText(userLine)
         // 字幕模式只放對話。「正在執行指令」這類工作步驟不顯示：
         // 它一出現、一消失，字幕上面就多一行、少一行，看起來像跳行。
         var clock = if (Prefs.mirrorClock) java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(now)) else ""
@@ -1058,13 +1070,17 @@ class MirrorService : AccessibilityService() {
             else if (GlassesLink.drawsBattery()) "${batt.num}  $clock"
             else (if (batt.charging) "🔋⚡" else "🔋") + "${batt.text}  $clock"
         }
-        GlassesLink.setBattery(if (batt != null && clock.isNotEmpty()) batt.num else "", batt?.charging == true)
         // 最底下固定兩行小字：上面那行是 Claude 正在做的事（正在執行指令、思考中…），下面那行是電量、天氣、時間。
         // 上面那行沒事的時候留空白、不拿掉，這樣它出現或消失的時候字幕不會跟著跳一行。
         val line1 = if (transcriptBack > 0) "往回看（音量下鍵回到最新）" else transcriptStep
         val status = if (line1.isEmpty() && clock.isEmpty()) "" else "$line1\n$clock"
         // 時間每分鐘會變，但那不算「有新的字」，不能讓它把自動清空的倒數重新算
         val key = (if (transcriptBack > 0) status else "") + "\n" + userLine + "\n" + body
+        // 鏡片已經自動清空、而且沒有新的字的時候，右上那句不能再放回去。
+        // 之前是每一輪都先把它交給鏡片，結果清空之後只要電量或時間一更新，它就跟著被畫回來，變成只剩你那句留在鏡片上。
+        val stayHidden = key == transcriptShown && transcriptHidden
+        GlassesLink.setUserText(if (stayHidden) "" else userLine)
+        GlassesLink.setBattery(if (batt != null && clock.isNotEmpty() && !stayHidden) batt.num else "", batt?.charging == true)
         if (key == transcriptShown) {
             if (!transcriptHidden && status != transcriptStatusShown && (body.isNotEmpty() || userLine.isNotEmpty())) {
                 transcriptStatusShown = status

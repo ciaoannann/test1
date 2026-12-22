@@ -76,8 +76,8 @@ object GlassesBattery {
     @Volatile private var rootAt = 0L          // 那一行是什麼時候寫的
     @Volatile private var rootRunning = false
     private var rootTriedAt = 0L
-    private const val ROOT_FRESH_MS = 6 * 60_000L
-    private const val ROOT_RETRY_MS = 10 * 60_000L
+    private const val ROOT_FRESH_MS = 15 * 60_000L
+    private const val ROOT_RETRY_MS = 2 * 60_000L
 
     private fun ensureRootReader() {
         if (rootRunning) return
@@ -110,7 +110,7 @@ object GlassesBattery {
                 note("root：讀不起來（${e.javaClass.simpleName}），這台可能沒有 su 或權限被拒絕")
             }
             rootRunning = false
-            note("root：電量紀錄的讀取結束了（讀到 $lines 行），十分鐘後再試")
+            note("root：電量紀錄的讀取結束了（讀到 $lines 行），兩分鐘後再試")
         }.apply { isDaemon = true; name = "glasses-battery-root" }.start()
     }
 
@@ -129,7 +129,7 @@ object GlassesBattery {
             }
         }
         val bt = current() ?: return null
-        note2(if (Prefs.rootBattery) "來源：藍牙（Hi Rokid 的紀錄超過 6 分鐘沒有新的）" else "來源：藍牙")
+        note2(if (Prefs.rootBattery) "來源：藍牙（Hi Rokid 的紀錄超過 15 分鐘沒有新的）" else "來源：藍牙")
         return State(if (Prefs.rootBattery) "?$bt" else "$bt", false)
     }
 
