@@ -99,9 +99,11 @@ object GlassesBattery {
                         val lv = reLevel.find(line)?.groupValues?.get(1)?.toIntOrNull()
                         val ch = reCharging.find(line)?.groupValues?.get(1)
                         if (lv != null && lv in 0..100 && ch != null) {
+                            val changed = lv != rootLevel || (ch == "true") != rootCharging
                             rootLevel = lv
                             rootCharging = ch == "true"
                             rootAt = if (stamp > 0) stamp else System.currentTimeMillis()
+                            if (changed) saveLast()
                         }
                     }
                 }
@@ -119,17 +121,57 @@ object GlassesBattery {
         val text: String get() = "$num%"
     }
 
+    // Hi Rokid 只在電量或充電狀態「有變」的時候才寫一行。眼鏡充飽放著不動，可能很久都沒有新的一行，
+    // 之前把「超過 15 分鐘沒有新的」當成讀不到，所以充飽之後問號一直掛著。
+    // 現在：最後一次讀到的數字會記下來（重開 App 也還在）；只要它跟藍牙那個粗略的數字對得上（差 10 以內），
+    // 就當它還是準的，不掛問號。對不上、或超過半天沒更新，才退回藍牙加問號。
+    private const val ROOT_KEEP_MS = 12 * 60 * 60_000L
+    private var loaded = false
+
+    private fun sp() = app?.getSharedPreferences("glasses_battery", Context.MODE_PRIVATE)
+
+    private fun saveLast() {
+        try {
+            sp()?.edit()?.putInt("lv", rootLevel ?: -1)?.putBoolean("ch", rootCharging)?.putLong("at", rootAt)?.apply()
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun loadLast() {
+        if (loaded) return
+        loaded = true
+        try {
+            val p = sp() ?: return
+            val lv = p.getInt("lv", -1)
+            if (rootLevel == null && lv in 0..100) {
+                rootLevel = lv
+                rootCharging = p.getBoolean("ch", false)
+                rootAt = p.getLong("at", 0L)
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
     fun state(): State? {
         if (Prefs.rootBattery) {
+            loadLast()
             ensureRootReader()
             val lv = rootLevel
-            if (lv != null && System.currentTimeMillis() - rootAt < ROOT_FRESH_MS) {
+            val age = System.currentTimeMillis() - rootAt
+            if (lv != null && age < ROOT_FRESH_MS) {
                 note2("來源：Hi Rokid 的紀錄")
                 return State("$lv", rootCharging)
             }
+            if (lv != null && age < ROOT_KEEP_MS) {
+                val btNow = current()
+                if (btNow == null || kotlin.math.abs(lv - btNow) <= 10) {
+                    note2("來源：Hi Rokid 最後一次的紀錄（之後沒有變化，跟藍牙的數字對得上）")
+                    return State("$lv", rootCharging)
+                }
+            }
         }
         val bt = current() ?: return null
-        note2(if (Prefs.rootBattery) "來源：藍牙（Hi Rokid 的紀錄超過 15 分鐘沒有新的）" else "來源：藍牙")
+        note2(if (Prefs.rootBattery) "來源：藍牙（Hi Rokid 沒有可用的紀錄，或跟藍牙差太多）" else "來源：藍牙")
         return State(if (Prefs.rootBattery) "?$bt" else "$bt", false)
     }
 
