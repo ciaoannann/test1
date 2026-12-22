@@ -628,13 +628,20 @@ echo "== 結束 =="
                         "echo \"acc=\$(settings get secure enabled_accessibility_services)\"",
                         "echo \"addr=\$(ip -4 addr | grep inet | grep -v 127.0.0.1 | tr '\\n' ' ')\"",
                         "echo \"route=\$(ip route | tr '\\n' ';')\"",
-                        "echo \"route2=\$(ip route show table all 2>/dev/null | grep default | tr '\\n' ';')\""
-                    ).joinToString("; "), 15_000L)
-                    val names = mapOf("ver" to "小幫手版本", "pid" to "有沒有在跑（有數字就是有）", "acc" to "開著的無障礙服務", "addr" to "眼鏡的網路位址", "route" to "路由", "route2" to "預設閘道")
+                        "echo \"route2=\$(ip route show table all 2>/dev/null | grep default | tr '\\n' ';')\"",
+                        "echo \"note=\$(run-as com.jj.glasshelper cat shared_prefs/helper.xml 2>&1 | tr '\\n' ' ')\"",
+                        "echo \"a11y=\$(dumpsys accessibility 2>/dev/null | grep -i -E 'glasshelper|Bound services|Enabled services|Crashed' | head -12 | tr '\\n' ';')\"",
+                        "echo \"proc=\$(dumpsys activity processes 2>/dev/null | grep -A4 'ProcessRecord.*glasshelper' | head -8 | tr '\\n' ';')\"",
+                        "echo \"power=\$(dumpsys power 2>/dev/null | grep -E 'mWakefulness=|mIsPowered' | tr '\\n' ' ')\"",
+                        "echo \"idle=\$(dumpsys deviceidle 2>/dev/null | grep -E 'mState=|mLightState=' | tr '\\n' ' ')\"",
+                        "echo \"crash=\$(logcat -d -b crash -t 300 2>/dev/null | grep -i -A6 glasshelper | tail -24 | tr '\\n' ';')\"",
+                        "echo \"log=\$(logcat -d -t 3000 2>/dev/null | grep -i -E 'glasshelper' | tail -25 | tr '\\n' ';')\""
+                    ).joinToString("; "), 30_000L)
+                    val names = mapOf("ver" to "小幫手版本", "pid" to "有沒有在跑（有數字就是有）", "acc" to "開著的無障礙服務", "addr" to "眼鏡的網路位址", "route" to "路由", "route2" to "預設閘道", "note" to "小幫手自己記的最後一句", "a11y" to "系統的無障礙狀態", "proc" to "小幫手的程序狀態", "power" to "眼鏡醒著還是睡著", "idle" to "省電狀態", "crash" to "當掉的紀錄", "log" to "系統紀錄裡提到小幫手的")
                     sb.append(raw.lineSequence().joinToString("\n") { line ->
                         val k = line.substringBefore('=', "")
                         if (k in names) names[k] + "：" + line.substringAfter('=') else line
-                    }.take(3000)).append("\n")
+                    }.take(9000)).append("\n")
                     try { d.disconnect() } catch (_: Exception) {}
                 }
             } catch (e: Exception) {
