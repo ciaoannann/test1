@@ -622,7 +622,13 @@ echo "== 結束 =="
                     // 上一版的倒數就是這樣停掉的。現在是先把「等 5 秒、錄 15 秒」整個丟給眼鏡，
                     // 眼鏡自己照做，手機這邊被凍住也沒關係，回來再去拿影片。
                     val tmp = "/sdcard/Download/gt-rec.mp4"
-                    wadbRun(d, "rm -f $tmp; nohup sh -c 'sleep 5; screenrecord --time-limit 15 --bit-rate 1500000 $tmp' >/dev/null 2>&1 &", 8_000L)
+                    // 兩個要點（上一版都沒做到，所以眼鏡根本沒錄）：
+                    // 1. 整段要包在括號裡。不包的話「&」後面直接接下一個指令，眼鏡的殼會當成語法錯誤，整行不執行。
+                    // 2. 要用 setsid 讓它自成一組。錄影程式自己會聽「連線斷了」的訊號，一聽到就停；
+                    //    只用 nohup 擋不住，手機這邊一斷線它就跟著停了。
+                    val job = "sleep 5; screenrecord --time-limit 15 --bit-rate 1500000 $tmp"
+                    val started = wadbRun(d, "rm -f $tmp; if command -v setsid >/dev/null 2>&1; then (setsid sh -c '$job' >/dev/null 2>&1 </dev/null &); echo 用setsid; else (nohup sh -c '$job' >/dev/null 2>&1 </dev/null &); echo 用nohup; fi", 8_000L)
+                    sb.append("交代眼鏡：${started.take(80)}\n")
                     val startAt = System.currentTimeMillis()
                     try { d.disconnect() } catch (_: Exception) {}
                     status("已經交代眼鏡了：5 秒後開始錄，錄 15 秒。\n現在就切到 Claude 那邊講話。\n大約 25 秒後回到這裡，它會自己去拿影片。")
