@@ -658,14 +658,20 @@ echo "== 結束 =="
                     //    並且把它的編號和它說的話留在眼鏡的暫存區，拿影片的時候一起看，才知道它到底有沒有活著。
                     val log = "/data/local/tmp/gt-rec.log"
                     val pidf = "/data/local/tmp/gt-rec.pid"
-                    val job = "trap \"\" HUP; echo \$\$ > $pidf; sleep 5; screenrecord --time-limit 15 --bit-rate 1500000 $tmp; echo exit=\$?"
+                    // 4. 影片拿到了，但 14 秒全黑，而那時候鏡片上明明有字。
+                    //    所以錄影的同時，另外用「截圖」連拍 30 張（截圖這條路之前證實看得到 GlassTalk 的字），
+                    //    回來排成另一張大圖。兩張一比就知道是錄影程式錄不到，還是別的問題；截圖那張本身也能當錄影用。
+                    val dir = "/data/local/tmp/gtf"
+                    val job = "trap \"\" HUP; echo \$\$ > $pidf; rm -rf $dir; mkdir -p $dir; sleep 5; " +
+                        "(screenrecord --time-limit 15 --bit-rate 1500000 $tmp; echo exit=\$?) & " +
+                        "i=0; while [ \$i -lt 30 ]; do screencap -p $dir/\$i.png; date +%s%N > $dir/\$i.t; i=\$((i+1)); sleep 0.2; done; wait"
                     val alive = "sleep 1; if kill -0 \$(cat $pidf 2>/dev/null) 2>/dev/null; then echo alive; else echo dead; fi"
                     val started = wadbRun(d, "rm -f $tmp $log $pidf; if command -v setsid >/dev/null 2>&1; then (setsid sh -c '$job' >$log 2>&1 </dev/null &); echo setsid; else (nohup sh -c '$job' >$log 2>&1 </dev/null &); echo nohup; fi; $alive", 10_000L)
                     sb.append("交代眼鏡：${started.replace("\n", " ").take(80)}\n")
                     val startAt = System.currentTimeMillis()
                     try { d.disconnect() } catch (_: Exception) {}
                     status("已經交代眼鏡了：5 秒後開始錄，錄 15 秒。\n現在就切到 Claude 那邊講話。\n大約 25 秒後回到這裡，它會自己去拿影片。")
-                    while (System.currentTimeMillis() - startAt < 22_000L) Thread.sleep(500)
+                    while (System.currentTimeMillis() - startAt < 23_000L) Thread.sleep(500)
                     stage = "回眼鏡拿影片"
                     status("時間到了，回眼鏡拿影片…（可能要半分鐘）")
                     var rec = ""
@@ -682,6 +688,8 @@ echo "== 結束 =="
                         Thread.sleep(2000)
                     }
                     sb.append("眼鏡上的影片檔：${rec.take(200)}\n")
+                    status("等眼鏡把連拍做完…")
+                    wadbRun(d, "i=0; while kill -0 \$(cat $pidf 2>/dev/null) 2>/dev/null && [ \$i -lt 15 ]; do sleep 1; i=\$((i+1)); done; echo ok", 25_000L)
                     val jobLog = wadbRun(d, "if kill -0 \$(cat $pidf 2>/dev/null) 2>/dev/null; then echo alive; else echo dead; fi; cat $log 2>&1 | head -5; rm -f $log $pidf", 8_000L)
                     sb.append("背景那份：${jobLog.take(300)}\n")
                     val b64 = wadbRun(d, "base64 $tmp 2>/dev/null", 120_000L)
@@ -744,6 +752,54 @@ echo "== 結束 =="
                         } catch (e: Exception) {
                             sb.append("抽格失敗：${e.javaClass.simpleName} ${(e.message ?: "").take(80)}\n")
                         }
+                    }
+                    // 連拍的截圖：一次全部拿回來，排成一張 6 欄的大圖
+                    stage = "拿連拍截圖"
+                    status("正在拿連拍的截圖…")
+                    try {
+                        val all = wadbRun(d, "cd $dir && for i in \$(seq 0 29); do [ -f \$i.png ] && echo \"@@\$i \$(cat \$i.t)\" && base64 \$i.png; done; cd /; rm -rf $dir", 150_000L)
+                        val shots = ArrayList<Pair<Long, android.graphics.Bitmap>>()
+                        for (part in all.split("@@").drop(1)) {
+                            val head = part.substringBefore('\n').trim()
+                            val ns = head.substringAfter(' ', "").trim().toLongOrNull() ?: 0L
+                            val body = part.substringAfter('\n', "").filter { it.isLetterOrDigit() || it == '+' || it == '/' || it == '=' }
+                            val png = try { android.util.Base64.decode(body, android.util.Base64.DEFAULT) } catch (e: Exception) { ByteArray(0) }
+                            val bmp = if (png.size > 100) android.graphics.BitmapFactory.decodeByteArray(png, 0, png.size) else null
+                            if (bmp != null) shots.add(ns to bmp)
+                        }
+                        if (shots.isEmpty()) {
+                            sb.append("連拍：一張都沒拿到。${all.take(120)}\n")
+                        } else {
+                            val fw = shots[0].second.width / 2
+                            val fh = shots[0].second.height / 2
+                            val cols = 6
+                            val rows = (shots.size + cols - 1) / cols
+                            val sheet = android.graphics.Bitmap.createBitmap(fw * cols, fh * rows, android.graphics.Bitmap.Config.ARGB_8888)
+                            val cv = android.graphics.Canvas(sheet)
+                            val paint = android.graphics.Paint().apply { color = android.graphics.Color.YELLOW; textSize = 22f; isAntiAlias = true }
+                            val line = android.graphics.Paint().apply { color = android.graphics.Color.DKGRAY }
+                            val t0 = shots[0].first
+                            for ((i, sh) in shots.withIndex()) {
+                                val x = (i % cols) * fw
+                                val y = (i / cols) * fh
+                                cv.drawBitmap(sh.second, null, android.graphics.Rect(x, y, x + fw, y + fh), null)
+                                cv.drawRect(x.toFloat(), y.toFloat(), x + fw.toFloat(), y + 1f, line)
+                                cv.drawRect(x.toFloat(), y.toFloat(), x + 1f, y + fh.toFloat(), line)
+                                cv.drawText(String.format(Locale.US, "%.1fs", (sh.first - t0) / 1e9), x + 4f, y + 22f, paint)
+                            }
+                            val stamp2 = SimpleDateFormat("MMdd-HHmmss", Locale.US).format(Date())
+                            val pv = ContentValues().apply {
+                                put(MediaStore.Images.Media.DISPLAY_NAME, "lens-shots-$stamp2.png")
+                                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/RokidProbe")
+                            }
+                            val puri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, pv)
+                            if (puri != null) contentResolver.openOutputStream(puri)?.use { sheet.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                            sb.append("連拍大圖：${shots.size} 張，前後 ${String.format(Locale.US, "%.1f", (shots.last().first - t0) / 1e9)} 秒，存到相簿 Pictures/RokidProbe/lens-shots-$stamp2.png（請傳這張）\n")
+                            runOnUiThread { shot?.setImageBitmap(sheet) }
+                        }
+                    } catch (e: Exception) {
+                        sb.append("連拍失敗：${e.javaClass.simpleName} ${(e.message ?: "").take(80)}\n")
                     }
                     try { d.disconnect() } catch (_: Exception) {}
                 }

@@ -13,8 +13,8 @@ android {
         applicationId = "com.jj.rokidprobe"
         minSdk = 31
         targetSdk = 34
-        versionCode = 17
-        versionName = "0.12.4"
+        versionCode = 18
+        versionName = "0.13.0"
     }
 
     packaging {
