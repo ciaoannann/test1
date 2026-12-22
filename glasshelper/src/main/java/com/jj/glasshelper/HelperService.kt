@@ -58,6 +58,83 @@ class HelperService : AccessibilityService() {
         }.apply { isDaemon = true }.start()
     }
 
+    // ── 把鏡腿的動作告訴手機 ──
+    // 鏡腿觸控板點一下、滑一下，眼鏡系統會當成按鍵。這裡只「聽」是哪個鍵（不攔、不改，眼鏡自己照常反應），
+    // 把鍵的名字用區域網路的廣播丟出去，手機上的 GlassTalk 收到就知道你點了還是滑了。
+    // 這樣就不用開無線偵錯。丟出去的只有鍵名（例如 KEY_ENTER），沒有別的內容；只在眼鏡連著的那個網路裡傳。
+    private val PORT = 47812
+    private val sendQ = java.util.concurrent.LinkedBlockingQueue<String>()
+    @Volatile private var sending = false
+
+    private fun startSender() {
+        if (sending) return
+        sending = true
+        Thread {
+            var sock: java.net.DatagramSocket? = null
+            var lastBeat = 0L
+            while (sending) {
+                try {
+                    val msg = sendQ.poll(5, java.util.concurrent.TimeUnit.SECONDS)
+                    val now = System.currentTimeMillis()
+                    val out = ArrayList<String>()
+                    if (msg != null) out.add("GT1 K $msg")
+                    // 每 10 秒報一次「我在」，手機才知道鏡腿現在能用（鏡片上那個扇形記號）
+                    if (now - lastBeat >= 10_000L) { lastBeat = now; out.add("GT1 H") }
+                    if (out.isEmpty()) continue
+                    if (sock == null || sock.isClosed) sock = java.net.DatagramSocket().apply { broadcast = true }
+                    val targets = LinkedHashSet<java.net.InetAddress>()
+                    try {
+                        for (ni in java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
+                            if (!ni.isUp || ni.isLoopback) continue
+                            for (ia in ni.interfaceAddresses) ia.broadcast?.let { targets.add(it) }
+                        }
+                    } catch (_: Exception) {
+                    }
+                    targets.add(java.net.InetAddress.getByName("255.255.255.255"))
+                    for (m in out) {
+                        val b = m.toByteArray()
+                        for (t in targets) try { sock.send(java.net.DatagramPacket(b, b.size, t, PORT)) } catch (_: Exception) {}
+                    }
+                } catch (_: InterruptedException) {
+                    break
+                } catch (_: Exception) {
+                    try { sock?.close() } catch (_: Exception) {}
+                    sock = null
+                    try { Thread.sleep(2000) } catch (_: Exception) {}
+                }
+            }
+            try { sock?.close() } catch (_: Exception) {}
+        }.apply { isDaemon = true; name = "temple-send" }.start()
+    }
+
+    // 鏡腿送出的按鍵，照硬體的代號認（探測量到的）：點一下 28、方向 103/105/106/108、手指碰到 204
+    private fun keyName(e: android.view.KeyEvent): String? = when (e.scanCode) {
+        28 -> "KEY_ENTER"
+        103 -> "KEY_UP"
+        105 -> "KEY_LEFT"
+        106 -> "KEY_RIGHT"
+        108 -> "KEY_DOWN"
+        204 -> "KEY_DASHBOARD"
+        else -> when (e.keyCode) {
+            android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_DPAD_CENTER -> "KEY_ENTER"
+            android.view.KeyEvent.KEYCODE_DPAD_UP -> "KEY_UP"
+            android.view.KeyEvent.KEYCODE_DPAD_LEFT -> "KEY_LEFT"
+            android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> "KEY_RIGHT"
+            android.view.KeyEvent.KEYCODE_DPAD_DOWN -> "KEY_DOWN"
+            else -> null
+        }
+    }
+
+    override fun onKeyEvent(event: android.view.KeyEvent?): Boolean {
+        try {
+            if (event != null && event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                keyName(event)?.let { if (sendQ.size < 50) sendQ.offer(it) }
+            }
+        } catch (_: Exception) {
+        }
+        return false   // 不攔：眼鏡自己該怎麼反應照舊
+    }
+
     private val h = Handler(Looper.getMainLooper())
 
     // 有些頁面打開之後不會再送事件過來，所以上膛期間每 0.7 秒自己看一次
@@ -85,10 +162,12 @@ class HelperService : AccessibilityService() {
     override fun onServiceConnected() {
         running = this
         startRelay()
+        startSender()
     }
 
     override fun onDestroy() {
         running = null
+        sending = false
         try { server?.close() } catch (_: Exception) {}
         super.onDestroy()
     }
