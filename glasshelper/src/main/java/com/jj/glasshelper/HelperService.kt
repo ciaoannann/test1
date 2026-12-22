@@ -72,6 +72,8 @@ class HelperService : AccessibilityService() {
         Thread {
             var sock: java.net.DatagramSocket? = null
             var lastBeat = 0L
+            var sent = 0
+            var lastNoteAt = 0L
             while (sending) {
                 try {
                     val msg = sendQ.poll(5, java.util.concurrent.TimeUnit.SECONDS)
@@ -91,6 +93,24 @@ class HelperService : AccessibilityService() {
                     } catch (_: Exception) {
                     }
                     targets.add(java.net.InetAddress.getByName("255.255.255.255"))
+                    // 上一版只用廣播，手機開熱點的時候收不到。眼鏡連手機熱點時，「閘道」就是手機本人，
+                    // 所以另外直接送一份給閘道（一般的直送，比廣播可靠）。
+                    try {
+                        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+                        for (n in cm.allNetworks) {
+                            val lp = cm.getLinkProperties(n) ?: continue
+                            for (r in lp.routes) {
+                                val g = r.gateway
+                                if (r.isDefaultRoute && g is java.net.Inet4Address && !g.isAnyLocalAddress) targets.add(g)
+                            }
+                        }
+                    } catch (_: Exception) {
+                    }
+                    sent++
+                    if (now - lastNoteAt > 30_000L) {
+                        lastNoteAt = now
+                        note(this, "鏡腿：已送出 $sent 次，送給 " + targets.joinToString(" ") { it.hostAddress ?: "?" })
+                    }
                     for (m in out) {
                         val b = m.toByteArray()
                         for (t in targets) try { sock.send(java.net.DatagramPacket(b, b.size, t, PORT)) } catch (_: Exception) {}

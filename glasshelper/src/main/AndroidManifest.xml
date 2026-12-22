@@ -3,6 +3,8 @@
 
     <!-- 只在眼鏡連著的那個區域網路裡用：把配對碼交給手機上的 Rokid 探測、把鏡腿按了哪個鍵告訴手機上的 GlassTalk；不連外面的網站 -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 只用來問「這個網路的閘道是誰」：眼鏡連手機熱點的時候，閘道就是手機，鏡腿的訊號直接送給它 -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application
         android:allowBackup="false"

@@ -604,6 +604,48 @@ echo "== 結束 =="
         }.start()
     }
 
+    /** 檢查眼鏡上的設定小幫手：裝的是哪一版、無障礙有沒有開、有沒有在跑、眼鏡現在的網路位址和閘道。只看，不改。 */
+    private fun runHelperCheck() {
+        val ip = etIp.text.toString().trim()
+        val port = etConn.text.toString().trim().toIntOrNull()
+        if (ip.isEmpty() || port == null) { status("先填眼鏡的位址和連線埠。"); return }
+        status("正在連眼鏡…")
+        Thread {
+            val sb = StringBuilder("== 檢查小幫手 $ip:$port ==\n")
+            try {
+                val d = WirelessAdb.get(this)
+                try { d.disconnect() } catch (_: Exception) {}
+                var ok = false
+                for (i in 1..3) {
+                    try { if (d.connect(ip, port)) { ok = true; break } } catch (_: Exception) { try { d.disconnect() } catch (_: Exception) {} }
+                    Thread.sleep(1500)
+                }
+                if (!ok) sb.append("連不上。先確認眼鏡的無線偵錯開著、位址和連線埠對。\n")
+                else {
+                    val raw = wadbRun(d, listOf(
+                        "echo \"ver=\$(dumpsys package com.jj.glasshelper | grep -E 'versionName|lastUpdateTime' | tr '\\n' ' ')\"",
+                        "echo \"pid=\$(pidof com.jj.glasshelper)\"",
+                        "echo \"acc=\$(settings get secure enabled_accessibility_services)\"",
+                        "echo \"addr=\$(ip -4 addr | grep inet | grep -v 127.0.0.1 | tr '\\n' ' ')\"",
+                        "echo \"route=\$(ip route | tr '\\n' ';')\"",
+                        "echo \"route2=\$(ip route show table all 2>/dev/null | grep default | tr '\\n' ';')\""
+                    ).joinToString("; "), 15_000L)
+                    val names = mapOf("ver" to "小幫手版本", "pid" to "有沒有在跑（有數字就是有）", "acc" to "開著的無障礙服務", "addr" to "眼鏡的網路位址", "route" to "路由", "route2" to "預設閘道")
+                    sb.append(raw.lineSequence().joinToString("\n") { line ->
+                        val k = line.substringBefore('=', "")
+                        if (k in names) names[k] + "：" + line.substringAfter('=') else line
+                    }.take(3000)).append("\n")
+                    try { d.disconnect() } catch (_: Exception) {}
+                }
+            } catch (e: Exception) {
+                sb.append("失敗：${e.javaClass.simpleName} ${(e.message ?: "").take(120)}\n")
+            }
+            val stamp = SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date())
+            report = "Rokid 探測報告（小幫手）$stamp\n\n$sb"
+            status(report)
+        }.start()
+    }
+
     /**
      * 聽鏡腿觸控板：連進眼鏡，聽 15 秒它的按鍵和觸控訊號，看「點一下、滑、長按」各會送出什麼。
      * 只聽訊號的種類和代號，不讀畫面、不改任何東西。之後 GlassTalk 要做「點鏡腿叫出字幕、滑鏡腿翻頁」得先知道這些。
@@ -981,6 +1023,10 @@ echo "== 結束 =="
         root.addView(Button(this).apply {
             text = "錄鏡片畫面（按了就切去 Claude，5 秒後開始錄 15 秒）"
             setOnClickListener { runRecord() }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        root.addView(Button(this).apply {
+            text = "檢查眼鏡上的小幫手（版本、有沒有開、網路）"
+            setOnClickListener { runHelperCheck() }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(Button(this).apply {
             text = "聽鏡腿觸控板（15 秒，照畫面上的順序摸）"
