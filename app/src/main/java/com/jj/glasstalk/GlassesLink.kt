@@ -757,10 +757,15 @@ object GlassesLink {
             }
             if (chatStyle()) updates.put(updateItem(ID_BATT_NUM, if (batt.isEmpty()) "" else battNum))
         }
+        val tShown = templeShown()
+        if (stepLineLayout() && (sentStatus == null || tShown != sentTemple)) {
+            for (i in 0..2) updates.put(updateProps("tp_$i", JSONObject().put("backgroundColor", if (tShown) GREEN else BLACK)))
+        }
         if (updates.length() == 0) return
         try {
             val ok = svc.updateCustomView(updates.toString())
             if (ok) {
+                sentTemple = tShown
                 sentStatus = statusText
                 sentBody = bodyText
                 sentBatt = batt
@@ -781,6 +786,20 @@ object GlassesLink {
 
     private fun updateProps(id: String, props: JSONObject): JSONObject =
         JSONObject().put("action", "update").put("id", id).put("props", props)
+
+    // ───────── 鏡腿連線記號 ─────────
+    private var templeOn = false
+    private var sentTemple = false
+
+    /** 鏡腿現在聽不聽得到（GlassTalk 已經連進眼鏡、正在聽觸控板）。 */
+    fun setTemple(on: Boolean) {
+        if (on == templeOn) return
+        templeOn = on
+        pushIfChanged()
+    }
+
+    /** 跟電池一樣：鏡片清空的時候不畫。 */
+    private fun templeShown(): Boolean = templeOn && stepLineLayout() && clockPart().isNotEmpty()
 
     // ───────── 電池小圖 ─────────
     private var battNum = ""
@@ -1028,13 +1047,28 @@ object GlassesLink {
             val bodyRow = box("horizontal", bar("batt_l", "1dp", "10dp", bcolor), mid, bar("batt_r", "1dp", "10dp", bcolor))
             val icon = box("vertical", bar(ID_BATT_NUB, "3dp", "1dp", bcolor), bodyRow)
             icon.getJSONObject("props").put("id", ID_BATT_BOX).put("marginTop", "5dp")
+            // 鏡腿連線記號：電池左邊三根由矮到高的小直條。連上了才亮，沒連上是黑的（等於看不見）。
+            // 鏡片上 1dp 畫 1 格、小數捨去，所以用「上面留白＋高度」湊到三根的底都跟電池的底對齊（都是往下第 23 格）。
+            val tcolor = if (templeShown()) GREEN else BLACK
+            fun sigBar(i: Int, top: String, hgt: String): JSONObject {
+                val b = bar("tp_$i", "2dp", hgt, tcolor)
+                b.getJSONObject("props").put("marginTop", top)
+                return b
+            }
+            fun withTemple(vararg rest: JSONObject): JSONArray = JSONArray().apply {
+                put(sigBar(0, "13dp", "3dp")); put(bar(null, "1dp", "1dp", BLACK))
+                put(sigBar(1, "9dp", "7dp")); put(bar(null, "1dp", "1dp", BLACK))
+                put(sigBar(2, "5dp", "11dp")); put(bar(null, "4dp", "1dp", BLACK))
+                rest.forEach { put(it) }
+            }
+            sentTemple = templeShown()
             val row = JSONObject().put("type", "LinearLayout").put(
                 "props", JSONObject()
                     .put("layout_width", "match_parent")
                     .put("layout_height", "wrap_content")
                     .put("orientation", "horizontal")
                     .put("gravity", "end")
-            ).put("children", JSONArray().put(icon).put(bar(null, "2dp", "1dp", BLACK)).put(status))  // 電池和數字中間留一點縫
+            ).put("children", withTemple(icon, bar(null, "2dp", "1dp", BLACK), status))  // 電池和數字中間留一點縫
             sentBatt = bs
             if (chatStyle()) {
                 // 「一問一答」的排法，照 Hi Rokid 回答時的樣子（從鏡片錄影看到的）：
@@ -1079,7 +1113,7 @@ object GlassesLink {
                         .put("layout_height", "wrap_content")
                         .put("orientation", "horizontal")
                         .put("gravity", "end")
-                ).put("children", JSONArray().put(icon).put(bar(null, "2dp", "1dp", BLACK)).put(numView))
+                ).put("children", withTemple(icon, bar(null, "2dp", "1dp", BLACK), numView))
                 val bottomRow = JSONObject().put("type", "LinearLayout").put(
                     "props", JSONObject()
                         .put("layout_width", "match_parent")

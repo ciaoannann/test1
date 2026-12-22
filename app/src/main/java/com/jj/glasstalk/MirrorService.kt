@@ -387,6 +387,7 @@ class MirrorService : AccessibilityService() {
         DiagLog.add("鏡像", "無障礙服務已啟動")
         keepAlive()
         Temple.onKey = { key -> main.post { onTempleKey(key) } }
+        Temple.onState = { main.post { GlassesLink.setTemple(Temple.connected) } }
         Temple.start(this)
         try {
             val filter = IntentFilter()
@@ -445,6 +446,8 @@ class MirrorService : AccessibilityService() {
         stopSoundWatch()
         DiagLog.add("鏡像", "無障礙服務已停止")
         Temple.onKey = null
+        Temple.onState = null
+        GlassesLink.setTemple(false)
         Temple.stop()
         releaseScreen("服務停止")
         exitPocket("服務停止")

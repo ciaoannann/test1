@@ -14,6 +14,16 @@ import java.util.concurrent.CopyOnWriteArrayList
  */
 object Temple {
     @Volatile var onKey: ((String) -> Unit)? = null
+    /** 連上或斷開的時候叫一聲，鏡片上的記號跟著亮或熄。 */
+    @Volatile var onState: (() -> Unit)? = null
+    @Volatile var connected = false
+        private set
+
+    private fun setConnected(v: Boolean) {
+        if (connected == v) return
+        connected = v
+        try { onState?.invoke() } catch (_: Throwable) {}
+    }
     @Volatile private var running = false
     private var thread: Thread? = null
     private var lastNote = ""
@@ -34,6 +44,7 @@ object Temple {
 
     fun stop() {
         running = false
+        setConnected(false)
         try { thread?.interrupt() } catch (_: Throwable) {}
         thread = null
         Thread { try { adb?.disconnect() } catch (_: Throwable) {} }.start()
@@ -187,7 +198,9 @@ object Temple {
                         note("已連上眼鏡，開始聽鏡腿")
                         wait = 5_000L
                         listened = true
+                        setConnected(true)
                         listen(d)
+                        setConnected(false)
                         note("跟眼鏡的連線斷了，等一下重連")
                         break
                     }
