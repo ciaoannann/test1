@@ -605,6 +605,85 @@ echo "== 結束 =="
     }
 
     /**
+     * 聽鏡腿觸控板：連進眼鏡，聽 15 秒它的按鍵和觸控訊號，看「點一下、滑、長按」各會送出什麼。
+     * 只聽訊號的種類和代號，不讀畫面、不改任何東西。之後 GlassTalk 要做「點鏡腿叫出字幕、滑鏡腿翻頁」得先知道這些。
+     */
+    private fun runTouch() {
+        val ip = etIp.text.toString().trim()
+        val port = etConn.text.toString().trim().toIntOrNull()
+        if (ip.isEmpty() || port == null) {
+            status("先填眼鏡的位址和連線埠。")
+            return
+        }
+        status("正在連眼鏡…")
+        Thread {
+            val sb = StringBuilder("== 聽鏡腿觸控板 $ip:$port ==\n")
+            var stage = "連線"
+            try {
+                val d = WirelessAdb.get(this)
+                try { d.disconnect() } catch (_: Exception) {}
+                var connected = false
+                for (i in 1..3) {
+                    try { if (d.connect(ip, port)) { connected = true; break } } catch (_: Exception) { try { d.disconnect() } catch (_: Exception) {} }
+                    Thread.sleep(1500)
+                }
+                if (!connected) {
+                    sb.append("連不上。先確認眼鏡的無線偵錯開著、位址和連線埠對。\n")
+                } else {
+                    stage = "列出輸入裝置"
+                    val devs = wadbRun(d, "getevent -pl 2>&1 | grep -E 'add device|name:|KEY_|BTN_|ABS_MT|REL_' | head -80", 10_000L)
+                    sb.append("-- 眼鏡有哪些輸入裝置 --\n").append(devs.take(3500)).append("\n")
+                    stage = "聽訊號"
+                    val t0 = System.currentTimeMillis()
+                    val guide = Thread {
+                        val steps = listOf(0 to "現在：什麼都先不要碰", 2 to "現在：點一下鏡腿", 5 to "現在：往前滑一下", 8 to "現在：往後滑一下", 11 to "現在：長按兩秒", 14 to "好了，手放開，等結果…")
+                        for ((sec, msg) in steps) {
+                            val wait = t0 + sec * 1000L - System.currentTimeMillis()
+                            if (wait > 0) try { Thread.sleep(wait) } catch (_: Exception) { return@Thread }
+                            status("正在聽鏡腿（共 15 秒）\n\n$msg")
+                        }
+                    }
+                    guide.start()
+                    val raw = wadbRun(d, "(getevent -lt 2>&1 & p=\$!; sleep 15; kill \$p) | head -600", 25_000L)
+                    try { guide.interrupt() } catch (_: Exception) {}
+                    val lines = raw.lineSequence().filter { it.contains("EV_") }.toList()
+                    sb.append("-- 15 秒內收到 ${lines.size} 筆訊號 --\n")
+                    if (lines.isEmpty()) {
+                        sb.append("一筆都沒有。可能是這條路聽不到觸控板，或是那 15 秒沒摸到。原始回應：${raw.take(300)}\n")
+                    } else {
+                        // 先給統計（哪個裝置、哪種訊號各幾筆），再給按鍵類的每一筆（含時間），最後是前 40 筆原樣
+                        val re = Regex("\\[\\s*([0-9.]+)\\]\\s+(\\S+):\\s+(\\S+)\\s+(\\S+)\\s+(\\S+)")
+                        val counts = LinkedHashMap<String, Int>()
+                        val keys = ArrayList<String>()
+                        var first = -1.0
+                        for (l in lines) {
+                            val m = re.find(l) ?: continue
+                            val (ts, dev, type, code, value) = m.destructured
+                            val t = ts.toDoubleOrNull() ?: 0.0
+                            if (first < 0) first = t
+                            val k = "$dev $type $code"
+                            counts[k] = (counts[k] ?: 0) + 1
+                            if (type == "EV_KEY") keys.add(String.format(Locale.US, "%.2fs %s %s %s", t - first, dev.substringAfterLast('/'), code, value))
+                        }
+                        sb.append("統計：\n")
+                        for ((k, v) in counts) sb.append("  $k ×$v\n")
+                        sb.append("按鍵類（時間從第一筆算起）：\n")
+                        for (k in keys.take(60)) sb.append("  $k\n")
+                        sb.append("前 40 筆原樣：\n")
+                        for (l in lines.take(40)) sb.append("  ${l.trim().take(110)}\n")
+                    }
+                    try { d.disconnect() } catch (_: Exception) {}
+                }
+            } catch (e: Exception) {
+                sb.append("失敗在「$stage」：${e.javaClass.simpleName} ${(e.message ?: "").take(160)}\n")
+            }
+            val stamp = SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date())
+            report = "Rokid 探測報告（鏡腿）$stamp\n\n$sb"
+            status(report)
+        }.start()
+    }
+
+    /**
      * 錄鏡片畫面：等 5 秒（讓你切去 Claude 那邊講話），錄 15 秒，再把影片從眼鏡拿回手機。
      * 影片存到相簿 Movies/RokidProbe；另外每半秒抽一格排成一張大圖，存到 Pictures/RokidProbe，
      * 那張圖可以直接傳到聊天（影片不一定傳得上去）。眼鏡上的暫存檔錄完就刪掉。
@@ -902,6 +981,10 @@ echo "== 結束 =="
         root.addView(Button(this).apply {
             text = "錄鏡片畫面（按了就切去 Claude，5 秒後開始錄 15 秒）"
             setOnClickListener { runRecord() }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        root.addView(Button(this).apply {
+            text = "聽鏡腿觸控板（15 秒，照畫面上的順序摸）"
+            setOnClickListener { runTouch() }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(Button(this).apply {
             text = "自動配對（等眼鏡的小幫手送配對碼，不用自己打）"
