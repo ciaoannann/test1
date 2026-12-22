@@ -759,7 +759,7 @@ object GlassesLink {
         }
         val tShown = templeShown()
         if (stepLineLayout() && (sentStatus == null || tShown != sentTemple)) {
-            for (i in 0..2) updates.put(updateProps("tp_$i", JSONObject().put("backgroundColor", if (tShown) GREEN else BLACK)))
+            for (i in 0 until wifiCount) updates.put(updateProps("wf_$i", JSONObject().put("backgroundColor", if (tShown) GREEN else BLACK)))
         }
         if (updates.length() == 0) return
         try {
@@ -788,6 +788,38 @@ object GlassesLink {
         JSONObject().put("action", "update").put("id", id).put("props", props)
 
     // ───────── 鏡腿連線記號 ─────────
+    // 19 格寬、16 格高的點陣（# 是亮的）。使用者看過實際比例的圖才定的，要改先畫給他看。
+    private val WIFI = listOf(
+        "......#######......",
+        "...#############...",
+        ".####.........####.",
+        "###.............###",
+        "........###........",
+        ".....#########.....",
+        "...####.....####...",
+        "...##.........##...",
+        "...................",
+        ".......#####.......",
+        "......###.###......",
+        "...................",
+        "...................",
+        ".........#.........",
+        "........###........",
+        "........###........"
+    )
+    private var wifiCount = 0
+
+    /**
+     * 鏡片上的寬度只能用 dp 給，而且小數會被捨去：1dp 畫 1 格、2dp 畫 3 格、3dp 畫 4 格…
+     * 所以要剛好 n 格寬，查這張表；表上沒有的（2、5、8…）就用「少一格的」再補一個 1 格的。
+     */
+    private fun dpForPx(n: Int): List<String> {
+        val exact = mapOf(1 to 1, 3 to 2, 4 to 3, 6 to 4, 7 to 5, 9 to 6, 10 to 7, 12 to 8, 13 to 9, 15 to 10, 16 to 11, 18 to 12, 19 to 13)
+        exact[n]?.let { return listOf("${it}dp") }
+        val rest = exact[n - 1] ?: return List(n) { "1dp" }
+        return listOf("${rest}dp", "1dp")
+    }
+
     private var templeOn = false
     private var sentTemple = false
 
@@ -1047,18 +1079,29 @@ object GlassesLink {
             val bodyRow = box("horizontal", bar("batt_l", "1dp", "10dp", bcolor), mid, bar("batt_r", "1dp", "10dp", bcolor))
             val icon = box("vertical", bar(ID_BATT_NUB, "3dp", "1dp", bcolor), bodyRow)
             icon.getJSONObject("props").put("id", ID_BATT_BOX).put("marginTop", "5dp")
-            // 鏡腿連線記號：電池左邊三根由矮到高的小直條。連上了才亮，沒連上是黑的（等於看不見）。
-            // 鏡片上 1dp 畫 1 格、小數捨去，所以用「上面留白＋高度」湊到三根的底都跟電池的底對齊（都是往下第 23 格）。
+            // 鏡腿連線記號：電池左邊一個扇形的 WiFi 樣子（一個點加三道弧），高度跟電池一樣（16 格）。
+            // 鏡片只會畫方塊，所以照 WIFI 那張點陣一列一列拼：每一列是「空的一段、亮的一段、空的一段…」。
+            // 連上了亮的那些是綠色，沒連上全部黑色（等於看不見）。
             val tcolor = if (templeShown()) GREEN else BLACK
-            fun sigBar(i: Int, top: String, hgt: String): JSONObject {
-                val b = bar("tp_$i", "2dp", hgt, tcolor)
-                b.getJSONObject("props").put("marginTop", top)
-                return b
+            var wn = 0
+            val wifiRows = ArrayList<JSONObject>()
+            for (line in WIFI) {
+                val kids = ArrayList<JSONObject>()
+                var i = 0
+                while (i < line.length) {
+                    var j = i
+                    while (j < line.length && line[j] == line[i]) j++
+                    val lit = line[i] == '#'
+                    for (w in dpForPx(j - i)) kids.add(bar(if (lit) "wf_${wn++}" else null, w, "1dp", if (lit) tcolor else BLACK))
+                    i = j
+                }
+                wifiRows.add(box("horizontal", *kids.toTypedArray()))
             }
+            wifiCount = wn
+            val wifi = box("vertical", *wifiRows.toTypedArray())
+            wifi.getJSONObject("props").put("marginTop", "5dp")   // 跟電池同一個高度起頭
             fun withTemple(vararg rest: JSONObject): JSONArray = JSONArray().apply {
-                put(sigBar(0, "13dp", "3dp")); put(bar(null, "1dp", "1dp", BLACK))
-                put(sigBar(1, "9dp", "7dp")); put(bar(null, "1dp", "1dp", BLACK))
-                put(sigBar(2, "5dp", "11dp")); put(bar(null, "4dp", "1dp", BLACK))
+                put(wifi); put(bar(null, "4dp", "1dp", BLACK))
                 rest.forEach { put(it) }
             }
             sentTemple = templeShown()
