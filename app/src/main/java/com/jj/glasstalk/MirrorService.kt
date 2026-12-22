@@ -498,7 +498,6 @@ class MirrorService : AccessibilityService() {
 
         offScreenSince = 0L
         hintShown = false
-        keepAtBottom(root)
 
         val texts = ArrayList<String>()
         val tops = ArrayList<Int>()
@@ -1078,6 +1077,8 @@ class MirrorService : AccessibilityService() {
         }
     }
 
+    private var lastTurnDebug = ""
+
     private fun showTranscript() {
         main.removeCallbacks(pageRunnable)
         val now = System.currentTimeMillis()
@@ -1111,6 +1112,12 @@ class MirrorService : AccessibilityService() {
             val liveAll = if (transcriptBack == 0) transcriptLive.trim() else ""
             userLine = userBlock(if (liveAll.isNotEmpty()) liveAll else turn.first)
             body = turn.second
+            // 查「字不更新」用：只記筆數和位置（第幾筆、多長、放出幾個字），不記任何對話內容
+            val dbg = transcript.debugTurn()
+            if (dbg != lastTurnDebug) {
+                lastTurnDebug = dbg
+                DiagLog.add("鏡像", "排字：$dbg，鏡片回答 ${body.length} 字")
+            }
         } else {
             body = transcript.render(budget, transcriptBack, "📄 ", "我：", 8)
             if (liveText.isNotEmpty()) {
@@ -1181,43 +1188,6 @@ class MirrorService : AccessibilityService() {
         if (t.isEmpty()) return ""
         val lines = t.chunked(perLine)
         return lines.takeLast(maxLines).joinToString("\n")
-    }
-
-    // ───────────── 口袋模式：幫忙把 Claude 的對話停在最底下 ─────────────
-    // 新的字只會出現在對話最底下。手機收進口袋前如果頁面停在上面，鏡片就收不到新的字，
-    // 以前要自己先滑到底。現在口袋模式裡發現還能往下捲，就替你捲，直到到底為止。
-    // 只在口袋模式做：手機拿在手上時你可能正在往上翻，不能把你拉回去。
-    // 這動的是手機上 Claude 那一頁；鏡片上用鏡腿往回翻的是 GlassTalk 自己記的那份，兩邊不相干。
-    private var bottomAt = 0L
-    private var bottomRun = 0
-    private var bottomRestUntil = 0L
-
-    private fun keepAtBottom(root: AccessibilityNodeInfo) {
-        if (pocketView == null || !Prefs.mirrorTranscript) { bottomRun = 0; return }
-        val now = System.currentTimeMillis()
-        if (now < bottomRestUntil || now - bottomAt < 600L) return
-        try {
-            val best = arrayOfNulls<AccessibilityNodeInfo>(1)
-            findScroller(root, best, 0)
-            val sc = best[0] ?: return
-            val canDown = sc.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD }
-            if (!canDown) {
-                if (bottomRun > 0) DiagLog.add("口袋", "已經把對話捲到最底（捲了 $bottomRun 次）")
-                bottomRun = 0
-                return
-            }
-            bottomAt = now
-            if (bottomRun == 0) DiagLog.add("口袋", "對話不在最底下，開始往下捲")
-            sc.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
-            bottomRun++
-            // 保險：連捲 40 次還說能捲，可能是這一頁的回報不準，先停 20 秒，免得一直空捲
-            if (bottomRun >= 40) {
-                DiagLog.add("口袋", "連捲 40 次還沒到底，先停 20 秒")
-                bottomRun = 0
-                bottomRestUntil = now + 20_000L
-            }
-        } catch (_: Throwable) {
-        }
     }
 
     // ───────────── 鏡腿操作 ─────────────

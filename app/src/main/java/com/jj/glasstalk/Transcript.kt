@@ -287,6 +287,31 @@ class Transcript(private val maxEntries: Int = 400) {
         return Pair(user, answer)
     }
 
+    /**
+     * 診斷用：只講「結構」，不含任何對話內容。
+     * 共幾筆、最後一句使用者的話在第幾筆、它後面有幾筆 Claude 的話、
+     * 有沒有哪一筆「一個字都還沒放出來」把後面全部擋住（有的話是第幾筆、多長、是誰講的）。
+     */
+    fun debugTurn(): String {
+        var u = -1
+        var jam = -1
+        for ((i, e) in entries.withIndex()) {
+            if (e.shown <= 0) { jam = i; break }
+            if (e.user) u = i
+        }
+        var lastUser = -1
+        for (i in entries.indices.reversed()) if (entries[i].user) { lastUser = i; break }
+        val after = if (u >= 0) entries.size - 1 - u else entries.size
+        val sb = StringBuilder("共 ${entries.size} 筆，拿來當「你最近那句」的是第 ${u + 1} 筆，真正最後一句你講的是第 ${lastUser + 1} 筆，它後面還有 $after 筆")
+        if (jam >= 0) {
+            val e = entries[jam]
+            sb.append("；第 ${jam + 1} 筆擋住了（${if (e.user) "你" else "Claude"}，長 ${e.text.length}，放出 ${e.shown}）")
+        }
+        val tail = entries.takeLast(6).joinToString(" ") { (if (it.user) "你" else "C") + it.text.length + "/" + it.shown }
+        sb.append("；最後幾筆（誰 長度/放出）：").append(tail)
+        return sb.toString()
+    }
+
     /** 把第 from 筆之後、第 until 筆之前的 Claude 的話排成文字；放不下時留最後面的幾句。 */
     private fun answerAfter(from: Int, until: Int, capacity: Int, cardMark: String): String {
         val pieces = ArrayList<String>()   // 每一句；一段話的開頭前面帶一個換行記號
