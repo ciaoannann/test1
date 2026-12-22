@@ -1186,10 +1186,27 @@ class MirrorService : AccessibilityService() {
     // 探測量到的：點一下鏡腿送 KEY_ENTER；滑一下會連送兩三個方向鍵（例如 RIGHT、RIGHT、DOWN）。
     // 所以滑動只認一串裡的第一個方向，半秒內其他的不算。長按是叫 Hi Rokid 助手的，不碰。
     private var lastSwipeAt = 0L
+    private var lastTempleLogAt = 0L
 
     private fun onTempleKey(key: String) {
         if (!Prefs.mirrorTranscript || TalkState.running) return
         val now = System.currentTimeMillis()
+        // 每一次碰鏡腿都會先送一個 KEY_DASHBOARD（手指碰到的那一下），之後才是點（ENTER）或滑（方向鍵）。
+        // 實測滑有反應、點卻沒把字幕叫回來，表示點的那個 ENTER 不一定每次都送。
+        // 所以改成：字幕清掉的時候，手指一碰到鏡腿就叫回來，不等 ENTER。
+        if (key == "KEY_DASHBOARD") {
+            if (transcriptHidden) {
+                DiagLog.add("鏡腿", "碰到鏡腿：把字幕叫回來")
+                transcriptHidden = false
+                transcriptShown = ""
+                showTranscript()
+            }
+            return
+        }
+        if (now - lastTempleLogAt > 2000L) {
+            lastTempleLogAt = now
+            DiagLog.add("鏡腿", "收到 $key")
+        }
         when (key) {
             "KEY_ENTER" -> {
                 DiagLog.add("鏡腿", "點一下：把字幕叫回來" + (if (transcriptBack > 0) "，並回到最新" else ""))
