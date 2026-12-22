@@ -1,7 +1,6 @@
 package com.jj.glasshelper
 
 import android.app.Activity
-import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -26,6 +25,11 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+    }
+
+    // 每次回到小幫手都重畫，最上面的狀態和「上次」才會是新的
+    override fun onResume() {
+        super.onResume()
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.BLACK)
@@ -41,19 +45,25 @@ class MainActivity : Activity() {
             setTextColor(green)
             textSize = 13f
         })
-        val settingsPkg = "com.android.settings"
+        val svc = HelperService.running != null
+        val last = getSharedPreferences("helper", MODE_PRIVATE).getString("last", "") ?: ""
+        col.addView(TextView(this).apply {
+            text = "自動幫手：" + (if (svc) "已開" else "還沒開（先做 1）") + (if (last.isNotEmpty()) "\n上次：$last" else "")
+            setTextColor(green)
+            textSize = 13f
+        })
         val items = ArrayList<Pair<String, Intent>>()
-        if (dev == "開") {
-            items.add("★ 開發者選項已經開著，直接選這個（進去開「無線調試」）" to Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+        val AUTO = "com.jj.glasshelper.AUTO"
+        if (!svc) {
+            items.add("1 打開無障礙設定（找「設定小幫手」，把它打開，按允許）" to Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
         items.addAll(listOf(
-            // 直接跳到無線調試那一頁的幾種走法，各家系統不一樣，打不開會寫出來
-            "A 無線調試（直達 1）" to Intent("android.settings.ADB_WIFI_SETTINGS"),
-            "B 無線調試（直達 2）" to Intent().setComponent(ComponentName(settingsPkg, "$settingsPkg.Settings\$WirelessDebuggingActivity")),
-            "C 開發者選項" to Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
-            "D 關於裝置（找「版本號」連點 7 次；滑不到就用 Hi Rokid 的遙控）" to Intent(Settings.ACTION_DEVICE_INFO_SETTINGS),
-            "E 全部設定" to Intent(Settings.ACTION_SETTINGS),
-            "F WiFi 設定" to Intent(Settings.ACTION_WIFI_SETTINGS),
+            "2 自動：去關於手機，幫我捲到版本號點 8 次" to Intent(Settings.ACTION_DEVICE_INFO_SETTINGS).putExtra(AUTO, "build"),
+            "3 自動：去開發者選項，幫我打開無線調試" to Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).putExtra(AUTO, "wdbg"),
+            "4 開發者選項（自己操作）" to Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
+            "5 關於手機（自己操作）" to Intent(Settings.ACTION_DEVICE_INFO_SETTINGS),
+            "6 無障礙設定" to Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
+            "7 全部設定" to Intent(Settings.ACTION_SETTINGS),
         ))
         var first: TextView? = null
         for ((label, intent) in items) {
@@ -73,6 +83,7 @@ class MainActivity : Activity() {
                 }
                 setOnClickListener {
                     try {
+                        intent.getStringExtra("com.jj.glasshelper.AUTO")?.let { HelperService.arm(it) }
                         startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     } catch (e: Exception) {
                         text = "$label\n　打不開：${e.javaClass.simpleName}"

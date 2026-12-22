@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="svc_desc">幫你在眼鏡的「設定」裡捲到滑不到的那一行並點它（版本號、無線調試）。只在設定小幫手裡選了自動項目之後的一分鐘內動作，只碰「設定」這個程式。</string>
+</resources>
