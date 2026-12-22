@@ -49,6 +49,7 @@ object GlassesLink {
     private const val ID_BODY = "tv_body"
     private const val ID_STEP = "tv_step"
     private const val ID_BATT_BOX = "batt_box"
+    private val BATT_BARS = listOf("batt_l", "batt_t", "batt_b", "batt_r")
     private const val ID_BATT_NUB = "batt_nub"
     private const val ID_BATT_IN = "batt_in"
     private const val GREEN = "#FF00FF00"
@@ -723,7 +724,7 @@ object GlassesLink {
         val batt = battState()
         if (stepLineLayout() && (sentStatus == null || batt != sentBatt)) {
             val color = if (batt.isEmpty()) BLACK else GREEN
-            updates.put(updateProps(ID_BATT_BOX, JSONObject().put("backgroundColor", color)))
+            for (id in BATT_BARS) updates.put(updateProps(id, JSONObject().put("backgroundColor", color)))
             updates.put(updateProps(ID_BATT_NUB, JSONObject().put("backgroundColor", color)))
             updates.put(updateItem(ID_BATT_IN, batt.ifEmpty { " " }))
         }
@@ -937,44 +938,44 @@ object GlassesLink {
             val bs = battState()
             val bcolor = if (bs.isEmpty()) BLACK else GREEN
             status.getJSONObject("props").put("layout_width", "wrap_content").put("gravity", "start")
+            // 電池外框四條邊各自畫一條細線。
+            // （上一版靠容器留邊來當外框，鏡片只留了上下、沒留左右，所以只剩兩條橫線。）
+            // 高度壓低到跟旁邊的字差不多：裡面 12dp、上下各 1dp。
+            fun bar(id: String, w: String, hgt: String, top: String) = JSONObject().put("type", "TextView").put(
+                "props", JSONObject()
+                    .put("id", id)
+                    .put("layout_width", w)
+                    .put("layout_height", hgt)
+                    .put("text", "")
+                    .put("backgroundColor", bcolor)
+                    .put("marginTop", top)
+            )
             val battIn = JSONObject().put("type", "TextView").put(
                 "props", JSONObject()
                     .put("id", ID_BATT_IN)
-                    .put("layout_width", "28dp")
-                    .put("layout_height", "wrap_content")
+                    .put("layout_width", "26dp")
+                    .put("layout_height", "12dp")
                     .put("text", bs.ifEmpty { " " })
                     .put("textColor", GREEN)
-                    .put("textSize", "11sp")
+                    .put("textSize", "10sp")
                     .put("gravity", "center")
-                    .put("backgroundColor", BLACK)
             )
-            val battBox = JSONObject().put("type", "LinearLayout").put(
+            val battMid = JSONObject().put("type", "LinearLayout").put(
                 "props", JSONObject()
                     .put("id", ID_BATT_BOX)
                     .put("layout_width", "wrap_content")
                     .put("layout_height", "wrap_content")
-                    .put("orientation", "horizontal")
-                    .put("backgroundColor", bcolor)
-                    .put("paddingLeft", "1dp").put("paddingRight", "1dp")
-                    .put("paddingTop", "1dp").put("paddingBottom", "1dp")
-                    .put("marginTop", "2dp")
-            ).put("children", JSONArray().put(battIn))
-            val battNub = JSONObject().put("type", "TextView").put(
-                "props", JSONObject()
-                    .put("id", ID_BATT_NUB)
-                    .put("layout_width", "2dp")
-                    .put("layout_height", "6dp")
-                    .put("text", "")
-                    .put("backgroundColor", bcolor)
-                    .put("marginTop", "7dp")
-            )
+                    .put("orientation", "vertical")
+                    .put("marginTop", "3dp")
+            ).put("children", JSONArray().put(bar("batt_t", "26dp", "1dp", "0dp")).put(battIn).put(bar("batt_b", "26dp", "1dp", "0dp")))
+            val battNub = bar(ID_BATT_NUB, "2dp", "6dp", "7dp")
             val row = JSONObject().put("type", "LinearLayout").put(
                 "props", JSONObject()
                     .put("layout_width", "match_parent")
                     .put("layout_height", "wrap_content")
                     .put("orientation", "horizontal")
                     .put("gravity", "end")
-            ).put("children", JSONArray().put(battBox).put(battNub).put(status))
+            ).put("children", JSONArray().put(bar("batt_l", "1dp", "14dp", "3dp")).put(battMid).put(bar("batt_r", "1dp", "14dp", "3dp")).put(battNub).put(status))
             sentBatt = bs
             root.put("children", JSONArray().put(body).put(step).put(row))
         }
