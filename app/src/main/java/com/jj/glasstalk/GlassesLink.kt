@@ -50,8 +50,12 @@ object GlassesLink {
     private const val ID_STEP = "tv_step"
     private const val ID_BATT_BOX = "batt_box"
     private val BATT_BARS = listOf("batt_l", "batt_t", "batt_b", "batt_r")
-    // 電池裡面的三格電量，由下往上
-    private val BATT_SEGS = listOf("batt_s1", "batt_s2", "batt_s3")
+    // 電池裡面是 5 列 × 3 欄的小格子：沒充電時由下往上亮幾列代表電量，充電時排成一個閃電
+    private const val BATT_ROWS = 5
+    private const val BATT_COLS = 3
+    private fun cellId(r: Int, c: Int) = "batt_c$r$c"
+    // 閃電的樣子（上到下），1＝亮
+    private val BOLT = listOf("001", "011", "111", "110", "100")
     private const val ID_BATT_NUB = "batt_nub"
     private const val ID_BATT_IN = "batt_in"
     private const val GREEN = "#FF00FF00"
@@ -728,9 +732,8 @@ object GlassesLink {
             val color = if (batt.isEmpty()) BLACK else GREEN
             for (id in BATT_BARS) updates.put(updateProps(id, JSONObject().put("backgroundColor", color)))
             updates.put(updateProps(ID_BATT_NUB, JSONObject().put("backgroundColor", color)))
-            val lit = battSegs(batt)
-            for ((i, id) in BATT_SEGS.withIndex()) {
-                updates.put(updateProps(id, JSONObject().put("backgroundColor", if (i < lit) GREEN else BLACK)))
+            for (r in 0 until BATT_ROWS) for (c in 0 until BATT_COLS) {
+                updates.put(updateProps(cellId(r, c), JSONObject().put("backgroundColor", if (cellOn(batt, r, c)) GREEN else BLACK)))
             }
         }
         if (updates.length() == 0) return
@@ -759,31 +762,41 @@ object GlassesLink {
 
     // ───────── 電池小圖 ─────────
     private var battNum = ""
+    private var battCharging = false
     private var sentBatt = ""
 
-    /** ""＝不畫（不知道電量，或鏡片現在是清空的）；其他＝要寫在外框裡的數字，例如「54」或「?70」。 */
+    /** ""＝不畫（不知道電量，或鏡片現在是清空的）；其他是「c77」（充電中）或「n77」（沒在充電）。 */
     private fun battState(): String =
-        if (battNum.isEmpty() || !stepLineLayout() || clockPart().isEmpty()) "" else battNum
+        if (battNum.isEmpty() || !stepLineLayout() || clockPart().isEmpty()) "" else (if (battCharging) "c" else "n") + battNum
 
-    /** 狀態（"" 或數字字串）換成要亮幾格：0–3。有電就至少亮一格。 */
-    private fun battSegs(state: String): Int {
-        if (state.isEmpty()) return 0
+    /** 沒充電時要亮幾列：0–5，每 20% 一列，有電就至少亮一列。 */
+    private fun battRows(state: String): Int {
         val n = state.filter { it.isDigit() }.toIntOrNull() ?: return 0
         return when {
-            n >= 67 -> 3
-            n >= 34 -> 2
+            n >= 80 -> 5
+            n >= 60 -> 4
+            n >= 40 -> 3
+            n >= 20 -> 2
             n >= 5 -> 1
             else -> 0
         }
     }
 
+    /** 第 r 列（0 是最上面）第 c 欄的小格子要不要亮。 */
+    private fun cellOn(state: String, r: Int, c: Int): Boolean = when {
+        state.isEmpty() -> false
+        state.startsWith("c") -> BOLT[r][c] == '1'
+        else -> r >= BATT_ROWS - battRows(state)
+    }
+
     /** 這個排法下電池是用畫的（直立的小電池，照 Rokid 自己的樣子），文字那邊放數字就好，不用電池符號。 */
     fun drawsBattery(): Boolean = stepLineLayout()
 
-    /** num 是要寫在電池外框裡的數字；空字串代表不知道電量。 */
-    fun setBattery(num: String) {
-        if (num == battNum) return
+    /** num 是電量數字（退回藍牙時前面有問號）；空字串代表不知道電量。 */
+    fun setBattery(num: String, charging: Boolean) {
+        if (num == battNum && charging == battCharging) return
         battNum = num
+        battCharging = charging
         pushIfChanged()
     }
 
@@ -955,10 +968,10 @@ object GlassesLink {
             // 電池照 Rokid 眼鏡自己主畫面右下角那顆畫：直立的小電池，上面一個小凸點，
             // 裡面由下往上亮幾格代表電量，數字寫在電池右邊。
             // 尺寸是照鏡片截圖量的（鏡片 1dp＝1.5 像素）：旁邊數字的頂端在這一行往下 7 像素、高 16 像素，
-            // 所以電池從 5dp 開始，凸點 1dp＋本體 10dp，總高 11dp，跟數字一樣高。
+            // 所以電池從 5dp 開始，凸點 1dp＋本體 9dp，總高 10dp，跟數字差不多高。
+            // 充電的時候裡面不填滿，改成一個小閃電（Rokid 自己也是這樣）。
             val bs = battState()
             val bcolor = if (bs.isEmpty()) BLACK else GREEN
-            val lit = battSegs(bs)
             status.getJSONObject("props").put("layout_width", "wrap_content").put("gravity", "start")
             fun bar(id: String?, w: String, hgt: String, color: String) = JSONObject().put("type", "TextView").put(
                 "props", JSONObject().apply {
@@ -976,18 +989,17 @@ object GlassesLink {
                     .put("orientation", orientation)
                     .put("gravity", "center")
             ).put("children", JSONArray().apply { kids.forEach { put(it) } })
-            // 本體中間那一欄（寬 5dp）：上邊、空一格、三格電量（各寬 3dp、置中）、空一格、下邊
-            val mid = box(
-                "vertical",
-                bar("batt_t", "5dp", "1dp", bcolor),
-                bar(null, "5dp", "1dp", BLACK),
-                bar("batt_s3", "3dp", "2dp", if (lit >= 3) GREEN else BLACK),
-                bar("batt_s2", "3dp", "2dp", if (lit >= 2) GREEN else BLACK),
-                bar("batt_s1", "3dp", "2dp", if (lit >= 1) GREEN else BLACK),
-                bar(null, "5dp", "1dp", BLACK),
-                bar("batt_b", "5dp", "1dp", bcolor),
-            )
-            val bodyRow = box("horizontal", bar("batt_l", "1dp", "10dp", bcolor), mid, bar("batt_r", "1dp", "10dp", bcolor))
+            // 本體中間那一欄（寬 5dp）：上邊、空一格、5 列小格子（每列 3 格、各 1dp 見方、置中）、空一格、下邊
+            val midKids = ArrayList<JSONObject>()
+            midKids.add(bar("batt_t", "5dp", "1dp", bcolor))
+            midKids.add(bar(null, "5dp", "1dp", BLACK))
+            for (r in 0 until BATT_ROWS) {
+                midKids.add(box("horizontal", *Array(BATT_COLS) { c -> bar(cellId(r, c), "1dp", "1dp", if (cellOn(bs, r, c)) GREEN else BLACK) }))
+            }
+            midKids.add(bar(null, "5dp", "1dp", BLACK))
+            midKids.add(bar("batt_b", "5dp", "1dp", bcolor))
+            val mid = box("vertical", *midKids.toTypedArray())
+            val bodyRow = box("horizontal", bar("batt_l", "1dp", "9dp", bcolor), mid, bar("batt_r", "1dp", "9dp", bcolor))
             val icon = box("vertical", bar(ID_BATT_NUB, "3dp", "1dp", bcolor), bodyRow)
             icon.getJSONObject("props").put("id", ID_BATT_BOX).put("marginTop", "5dp")
             val row = JSONObject().put("type", "LinearLayout").put(
