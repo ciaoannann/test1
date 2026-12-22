@@ -386,6 +386,8 @@ class MirrorService : AccessibilityService() {
         MirrorState.active = true
         DiagLog.add("鏡像", "無障礙服務已啟動")
         keepAlive()
+        Temple.onKey = { key -> main.post { onTempleKey(key) } }
+        Temple.start(this)
         try {
             val filter = IntentFilter()
             filter.addAction(Intent.ACTION_SCREEN_OFF)
@@ -442,6 +444,8 @@ class MirrorService : AccessibilityService() {
         main.removeCallbacks(revealRunnable)
         stopSoundWatch()
         DiagLog.add("鏡像", "無障礙服務已停止")
+        Temple.onKey = null
+        Temple.stop()
         releaseScreen("服務停止")
         exitPocket("服務停止")
         hideBubble()
@@ -1173,6 +1177,32 @@ class MirrorService : AccessibilityService() {
         if (t.isEmpty()) return ""
         val lines = t.chunked(perLine)
         return lines.takeLast(maxLines).joinToString("\n")
+    }
+
+    // ───────────── 鏡腿操作 ─────────────
+    // 探測量到的：點一下鏡腿送 KEY_ENTER；滑一下會連送兩三個方向鍵（例如 RIGHT、RIGHT、DOWN）。
+    // 所以滑動只認一串裡的第一個方向，半秒內其他的不算。長按是叫 Hi Rokid 助手的，不碰。
+    private var lastSwipeAt = 0L
+
+    private fun onTempleKey(key: String) {
+        if (!Prefs.mirrorTranscript || TalkState.running) return
+        val now = System.currentTimeMillis()
+        when (key) {
+            "KEY_ENTER" -> {
+                DiagLog.add("鏡腿", "點一下：把字幕叫回來" + (if (transcriptBack > 0) "，並回到最新" else ""))
+                transcriptBack = 0
+                transcriptHidden = false
+                transcriptShown = ""
+                showTranscript()
+            }
+            "KEY_LEFT", "KEY_UP", "KEY_RIGHT", "KEY_DOWN" -> {
+                if (now - lastSwipeAt < 500L) return
+                lastSwipeAt = now
+                val earlier = key == "KEY_LEFT" || key == "KEY_UP"
+                DiagLog.add("鏡腿", "滑一下（$key）：" + (if (earlier) "往回看" else "往最新"))
+                pageTranscript(earlier)
+            }
+        }
     }
 
     /** 口袋模式下用音量鍵往回看、往後看（一次三句）。 */

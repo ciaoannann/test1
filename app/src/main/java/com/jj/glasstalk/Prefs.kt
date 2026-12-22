@@ -188,6 +188,21 @@ object Prefs {
         get() = sp.getBoolean("mirror_weather", true)
         set(v) = sp.edit().putBoolean("mirror_weather", v).apply()
 
+    /** 鏡腿操作：點一下鏡腿叫出字幕、滑一下翻看前面的話（要眼鏡的無線偵錯開著）。 */
+    var templeOn: Boolean
+        get() = sp.getBoolean("temple_on", true)
+        set(v) = sp.edit().putBoolean("temple_on", v).apply()
+
+    /** 眼鏡無線偵錯的「位址:連線埠」；留空就自己在區域網路裡找。 */
+    var templeHost: String
+        get() = sp.getString("temple_host", "") ?: ""
+        set(v) = sp.edit().putString("temple_host", v.trim()).apply()
+
+    /** 上一次連得上的位址，下次先試它。 */
+    var templeLast: String
+        get() = sp.getString("temple_last", "") ?: ""
+        set(v) = sp.edit().putString("temple_last", v.trim()).apply()
+
     /** 用 root 讀 Hi Rokid 寫在系統紀錄裡的眼鏡電量和充電狀態（比藍牙的數字準）。 */
     var rootBattery: Boolean
         get() = sp.getBoolean("root_battery", true)

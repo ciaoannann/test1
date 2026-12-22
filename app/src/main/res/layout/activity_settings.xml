@@ -165,6 +165,25 @@
             android:text="眼鏡電量：用 root 讀 Hi Rokid 的電量紀錄（一趴一趴、看得出有沒有在充電；手機要 root 過，第一次會問權限）。讀不到的時候會改用藍牙的數字，旁邊多一個問號" />
 
         <CheckBox
+            android:id="@+id/cb_temple"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="鏡腿操作（試驗）：點一下鏡腿把清掉的字幕叫回來；往後滑看前面講過的、往前滑回到最新。要眼鏡的「無線偵錯」開著，而且「Rokid 探測」已經跟眼鏡配對過（手機要 root，用來借用那一次配對）。只在自己家的網路用" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="眼鏡無線偵錯的位址:連線埠（例如 192.168.47.5:34699）。留空會自己找；找不到再填" />
+
+        <EditText
+            android:id="@+id/et_temple_host"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:importantForAutofill="no"
+            android:inputType="text" />
+
+        <CheckBox
             android:id="@+id/cb_weather"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

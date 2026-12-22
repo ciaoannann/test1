@@ -30,6 +30,8 @@ class SettingsActivity : Activity() {
     private lateinit var cbClockPinned: CheckBox
     private lateinit var cbWeather: CheckBox
     private lateinit var cbRootBattery: CheckBox
+    private lateinit var cbTemple: CheckBox
+    private lateinit var etTempleHost: EditText
     private lateinit var cbChatStyle: CheckBox
     private lateinit var cbWeatherAuto: CheckBox
     private lateinit var etWeatherPlace: EditText
@@ -67,6 +69,8 @@ class SettingsActivity : Activity() {
         cbClockPinned = findViewById(R.id.cb_clock_pinned)
         cbWeather = findViewById(R.id.cb_weather)
         cbRootBattery = findViewById(R.id.cb_root_battery)
+        cbTemple = findViewById(R.id.cb_temple)
+        etTempleHost = findViewById(R.id.et_temple_host)
         cbChatStyle = findViewById(R.id.cb_chat_style)
         cbWeatherAuto = findViewById(R.id.cb_weather_auto)
         etWeatherPlace = findViewById(R.id.et_weather_place)
@@ -98,6 +102,8 @@ class SettingsActivity : Activity() {
         cbClockPinned.isChecked = Prefs.mirrorClockPinned
         cbWeather.isChecked = Prefs.mirrorWeather
         cbRootBattery.isChecked = Prefs.rootBattery
+        cbTemple.isChecked = Prefs.templeOn
+        etTempleHost.setText(Prefs.templeHost)
         cbChatStyle.isChecked = Prefs.mirrorChatStyle
         cbWeatherAuto.isChecked = Prefs.weatherAuto
         etWeatherPlace.setText(Prefs.weatherPlace)
@@ -159,6 +165,9 @@ class SettingsActivity : Activity() {
         Prefs.mirrorClock = cbClock.isChecked
         Prefs.mirrorWeather = cbWeather.isChecked
         Prefs.rootBattery = cbRootBattery.isChecked
+        Prefs.templeOn = cbTemple.isChecked
+        Prefs.templeHost = etTempleHost.text.toString()
+        Temple.restart(this)
         Prefs.weatherAuto = cbWeatherAuto.isChecked
         Prefs.weatherPlace = etWeatherPlace.text.toString().ifBlank { "25.13,121.74" }
         val oldPinned = Prefs.mirrorClockPinned

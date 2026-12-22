@@ -14,13 +14,19 @@ android {
         // CXR-L SDK 要求 Android 12 以上
         minSdk = 31
         targetSdk = 34
-        versionCode = 75
-        versionName = "0.32.0"
+        versionCode = 76
+        versionName = "0.33.0"
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+        }
+    }
+
+    packaging {
+        resources {
+            excludes += setOf("META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/AL2.0", "META-INF/LGPL2.1", "META-INF/*.kotlin_module")
         }
     }
 
@@ -39,4 +45,7 @@ kotlin {
 dependencies {
     // Rokid CXR-L：只借用它的 AIDL 介面，由 GlassesLink 直接連 Hi Rokid 的服務
     implementation("com.rokid.cxr:client-l:1.1.0")
+    // 鏡腿操作：手機用無線偵錯連進眼鏡，聽鏡腿觸控板的訊號（只在自己的區域網路裡）
+    implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
+    implementation("org.conscrypt:conscrypt-android:2.5.3")
 }
