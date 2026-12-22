@@ -274,23 +274,39 @@ class Transcript(private val maxEntries: Int = 400) {
             if (e.user) u = i
         }
         val user = if (u >= 0) entries[u].text.trim() else ""
+        var answer = answerAfter(u, entries.size, capacity, cardMark)
+        if (answer.isEmpty() && u > 0) {
+            // 你剛講完、Claude 還沒開始回：先把上一輪的回答留在畫面上，等新的回答出來再換掉。
+            // （不然你一開口，或是回音被當成你在講話，Claude 的字就整片不見。）
+            var end = u
+            while (end > 0 && entries[end - 1].user) end--          // 連續幾句都是你講的，往前跳過
+            var p = end - 1
+            while (p >= 0 && !entries[p].user) p--                  // 上一輪回答的前一句（你上一次講的）
+            if (end - 1 > p) answer = answerAfter(p, end, capacity, cardMark)
+        }
+        return Pair(user, answer)
+    }
+
+    /** 把第 from 筆之後、第 until 筆之前的 Claude 的話排成文字；放不下時留最後面的幾句。 */
+    private fun answerAfter(from: Int, until: Int, capacity: Int, cardMark: String): String {
         val pieces = ArrayList<String>()   // 每一句；一段話的開頭前面帶一個換行記號
-        for (i in (u + 1) until entries.size) {
+        for (i in (from + 1) until until) {
             val e = entries[i]
             if (e.shown <= 0) break
+            if (e.user) continue
             val visible = e.text.substring(0, e.shown.coerceAtMost(e.text.length))
-            var from = 0
+            var pos = 0
             var first = true
-            while (from < visible.length) {
-                var to = from
+            while (pos < visible.length) {
+                var to = pos
                 while (to < visible.length && ENDS.indexOf(visible[to]) < 0) to++
                 while (to < visible.length && ENDS.indexOf(visible[to]) >= 0) to++
-                val t = visible.substring(from, to).trim()
+                val t = visible.substring(pos, to).trim()
                 if (t.isNotEmpty()) {
                     pieces.add((if (first) "\n" + (if (e.card) cardMark else "") else "") + t)
                     first = false
                 }
-                from = to
+                pos = to
             }
             if (e.shown < e.text.length) break
         }
@@ -304,7 +320,7 @@ class Transcript(private val maxEntries: Int = 400) {
         }
         val sb = StringBuilder()
         for (i in start until pieces.size) sb.append(pieces[i])
-        return Pair(user, sb.toString().trim('\n', ' '))
+        return sb.toString().trim('\n', ' ')
     }
 
     /** 目前放出來的總句數（往回翻的時候用來算上限）。 */

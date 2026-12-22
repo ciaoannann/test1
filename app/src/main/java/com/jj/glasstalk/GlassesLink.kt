@@ -581,6 +581,7 @@ object GlassesLink {
 
     /** 設定鏡片主要顯示的文字（字幕）。 */
     fun setBody(text: String) {
+        if (text.isEmpty()) userText = ""
         bodyText = text
         pushIfChanged()
     }
@@ -597,6 +598,8 @@ object GlassesLink {
     fun chatStyle(): Boolean = mirrorLayout && Prefs.mirrorChatStyle
 
     fun setStatusAndBody(status: String, body: String) {
+        // 整個清空的時候，右上那句使用者的話也要一起清，不然會剩它一行孤零零留在鏡片上
+        if (status.isEmpty() && body.isEmpty()) userText = ""
         statusText = status
         bodyText = body
         pushIfChanged()

@@ -1024,9 +1024,10 @@ class MirrorService : AccessibilityService() {
         var body: String
         if (chat) {
             val turn = transcript.renderTurn(Prefs.mirrorChars, "📄 ")
-            // 你正在講、還沒變成泡泡的那一行優先；一講新的話，上一輪的回答就先收起來
+            // 你正在講、還沒變成泡泡的那一行優先放在右上。
+            // Claude 的回答不因為你開口就收掉（你常常邊聽邊插話，回音也會被當成你在講），等新的回答出來才換。
             userLine = if (liveText.isNotEmpty()) liveText else turn.first.takeLast(60)
-            body = if (liveText.isNotEmpty()) "" else turn.second
+            body = turn.second
         } else {
             body = transcript.render(budget, transcriptBack, "📄 ", "我：", 8)
             if (liveText.isNotEmpty()) {
