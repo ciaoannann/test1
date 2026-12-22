@@ -550,16 +550,23 @@ echo "== 結束 =="
                     sb.append("連不上（眼鏡沒接受）。如果還沒配對過，先配對。\n")
                 } else {
                     status("連上了，正在問眼鏡的基本資料…")
-                    val info = wadbRun(d, listOf(
-                        "echo \"裝置：\$(getprop ro.product.manufacturer) \$(getprop ro.product.brand) \$(getprop ro.product.model) \$(getprop ro.product.name)\"",
-                        "echo \"系統：Android \$(getprop ro.build.version.release)（API \$(getprop ro.build.version.sdk)）\"",
-                        "echo \"韌體：\$(getprop ro.build.display.id)\"",
-                        "echo \"身分：\$(id -un 2>/dev/null)\"",
-                        "echo \"螢幕：\$(wm size 2>&1 | tr '\\n' ' ') \$(wm density 2>&1 | tr '\\n' ' ')\"",
-                        "echo \"電量：\$(dumpsys battery 2>/dev/null | grep -E 'level|status' | tr '\\n' ' ')\"",
-                        "echo \"最上面的畫面：\$(dumpsys activity activities 2>/dev/null | grep -E 'topResumedActivity|mResumedActivity' | head -1)\"",
-                        "echo \"Rokid 程式：\$(pm list packages 2>/dev/null | grep -i -E 'rokid|sprite' | tr '\\n' ' ')\"",
+                    // 送給眼鏡的指令只能用英文和數字：這個函式庫遇到中文字會算錯長度而失敗
+                    //（錄影那次的 BufferOverflowException 就是指令裡有中文）。中文標籤在手機這邊再補上。
+                    val raw = wadbRun(d, listOf(
+                        "echo \"dev=\$(getprop ro.product.manufacturer) \$(getprop ro.product.brand) \$(getprop ro.product.model) \$(getprop ro.product.name)\"",
+                        "echo \"os=Android \$(getprop ro.build.version.release) API \$(getprop ro.build.version.sdk)\"",
+                        "echo \"fw=\$(getprop ro.build.display.id)\"",
+                        "echo \"who=\$(id -un 2>/dev/null)\"",
+                        "echo \"scr=\$(wm size 2>&1 | tr '\\n' ' ') \$(wm density 2>&1 | tr '\\n' ' ')\"",
+                        "echo \"bat=\$(dumpsys battery 2>/dev/null | grep -E 'level|status' | tr '\\n' ' ')\"",
+                        "echo \"top=\$(dumpsys activity activities 2>/dev/null | grep -E 'topResumedActivity|mResumedActivity' | head -1)\"",
+                        "echo \"pkg=\$(pm list packages 2>/dev/null | grep -i -E 'rokid|sprite' | tr '\\n' ' ')\"",
                     ).joinToString("; "))
+                    val names = mapOf("dev" to "裝置", "os" to "系統", "fw" to "韌體", "who" to "身分", "scr" to "螢幕", "bat" to "電量", "top" to "最上面的畫面", "pkg" to "Rokid 程式")
+                    val info = raw.lineSequence().joinToString("\n") { line ->
+                        val k = line.substringBefore('=', "")
+                        if (k in names) names[k] + "：" + line.substringAfter('=') else line
+                    }
                     sb.append(info.take(3000)).append("\n\n")
                     status("正在截鏡片畫面…")
                     try {
@@ -627,8 +634,8 @@ echo "== 結束 =="
                     // 2. 要用 setsid 讓它自成一組。錄影程式自己會聽「連線斷了」的訊號，一聽到就停；
                     //    只用 nohup 擋不住，手機這邊一斷線它就跟著停了。
                     val job = "sleep 5; screenrecord --time-limit 15 --bit-rate 1500000 $tmp"
-                    val started = wadbRun(d, "rm -f $tmp; if command -v setsid >/dev/null 2>&1; then (setsid sh -c '$job' >/dev/null 2>&1 </dev/null &); echo 用setsid; else (nohup sh -c '$job' >/dev/null 2>&1 </dev/null &); echo 用nohup; fi", 8_000L)
-                    sb.append("交代眼鏡：${started.take(80)}\n")
+                    val started = wadbRun(d, "rm -f $tmp; if command -v setsid >/dev/null 2>&1; then (setsid sh -c '$job' >/dev/null 2>&1 </dev/null &); echo setsid; else (nohup sh -c '$job' >/dev/null 2>&1 </dev/null &); echo nohup; fi", 8_000L)
+                    sb.append("交代眼鏡：用 ${started.take(80)}\n")
                     val startAt = System.currentTimeMillis()
                     try { d.disconnect() } catch (_: Exception) {}
                     status("已經交代眼鏡了：5 秒後開始錄，錄 15 秒。\n現在就切到 Claude 那邊講話。\n大約 25 秒後回到這裡，它會自己去拿影片。")
