@@ -22,6 +22,7 @@ class HelperService : AccessibilityService() {
         fun arm(what: String) {
             action = what
             until = System.currentTimeMillis() + 60_000L
+            running?.kick()
         }
 
         fun note(c: Context, s: String) {
@@ -29,32 +30,73 @@ class HelperService : AccessibilityService() {
         }
     }
 
+    // ── 把配對碼交給手機 ──
+    // 配對碼畫面在鏡片上幾秒就會消失，用唸的來不及，所以由這裡讀出來，手機上的 Rokid 探測自己來拿。
+    // 只在剛讀到的 30 秒內給，而且只給第一個來拿的；拿走就清掉。配對碼本身用過一次就作廢。
+    @Volatile private var offer = ""
+    @Volatile private var offerAt = 0L
+    private var server: java.net.ServerSocket? = null
+
+    private fun startRelay() {
+        Thread {
+            try {
+                val ss = java.net.ServerSocket(47811)
+                server = ss
+                while (true) {
+                    val c = ss.accept()
+                    try {
+                        val fresh = offer.isNotEmpty() && System.currentTimeMillis() - offerAt < 30_000L
+                        c.getOutputStream().write(((if (fresh) offer else "none") + "\n").toByteArray())
+                        if (fresh) offer = ""
+                    } catch (_: Exception) {
+                    } finally {
+                        try { c.close() } catch (_: Exception) {}
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }.apply { isDaemon = true }.start()
+    }
+
     private val h = Handler(Looper.getMainLooper())
+
+    // 有些頁面打開之後不會再送事件過來，所以上膛期間每 0.7 秒自己看一次
+    private val ticker = object : Runnable {
+        override fun run() {
+            if (action.isEmpty()) return
+            if (System.currentTimeMillis() > until) {
+                note(this@HelperService, "「$action」等太久沒做完，停了。")
+                action = ""; scrolls = 0
+                return
+            }
+            if (!busy) try { step() } catch (ex: Exception) { note(this@HelperService, "出錯：${ex.javaClass.simpleName}") }
+            h.postDelayed(this, 700)
+        }
+    }
+
+    fun kick() {
+        h.removeCallbacks(ticker)
+        h.postDelayed(ticker, 800)
+    }
     private var busy = false
     private var scrolls = 0
     private var lastAct = 0L
 
     override fun onServiceConnected() {
         running = this
+        startRelay()
     }
 
     override fun onDestroy() {
         running = null
+        try { server?.close() } catch (_: Exception) {}
         super.onDestroy()
     }
 
     override fun onInterrupt() {}
 
     override fun onAccessibilityEvent(e: AccessibilityEvent?) {
-        if (action.isEmpty()) return
-        if (System.currentTimeMillis() > until) {
-            note(this, "「$action」等了一分鐘沒做完，停了。捲了 $scrolls 次。")
-            action = ""; scrolls = 0
-            return
-        }
-        if (busy || System.currentTimeMillis() - lastAct < 700) return
-        lastAct = System.currentTimeMillis()
-        h.postDelayed({ try { step() } catch (ex: Exception) { note(this, "出錯：${ex.javaClass.simpleName}") } }, 300)
+        // 實際動作由 ticker 定時做，這裡不用處理
     }
 
     private fun find(root: AccessibilityNodeInfo, words: List<String>): AccessibilityNodeInfo? {
@@ -124,10 +166,23 @@ class HelperService : AccessibilityService() {
             "pair" -> {
                 // 無線偵錯那一頁裡，「使用配對碼配對裝置」排在 QR code 下面，鏡片上滑不到，替使用者捲過去點它
                 val row = find(root, listOf("使用配对码", "使用配對碼", "配对码配对", "配對碼配對", "pairing code"))
-                if (row != null) {
-                    clickable(row)?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-                    note(this, "已經幫你點「使用配對碼配對裝置」。鏡片上應該有六位數的碼和一個埠號，那個畫面不要關。")
+                // 配對碼畫面已經出來了：讀六位數的碼和「位址:埠號」，交給手機
+                val all = texts(root)
+                val code = Regex("(?<!\\d)(\\d{6})(?!\\d)").find(all)?.groupValues?.get(1)
+                val port = Regex("\\d+\\.\\d+\\.\\d+\\.\\d+:(\\d{4,5})").find(all)?.groupValues?.get(1)
+                val isDialog = find(root, listOf("WLAN 配对码", "Wi-Fi 配對碼", "WiFi 配對碼", "配對碼", "配对码", "pairing code")) != null
+                if (isDialog && code != null && port != null && find(root, listOf("QR", "二维码", "二維碼")) == null) {
+                    offer = "$code $port"
+                    offerAt = System.currentTimeMillis()
+                    note(this, "讀到配對碼了，等手機上的 Rokid 探測來拿（30 秒內）。")
                     action = ""; scrolls = 0
+                    return
+                }
+                if (row != null) {
+                    if (System.currentTimeMillis() - lastAct > 2500) {
+                        lastAct = System.currentTimeMillis()
+                        clickable(row)?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                    }
                     return
                 }
                 val inPage = find(root, listOf("QR", "二维码", "二維碼", "IP 地址和端口", "IP 位址和通訊埠", "IP address")) != null

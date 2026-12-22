@@ -449,6 +449,58 @@ echo "== 結束 =="
         }.start()
     }
 
+    /**
+     * 自動配對：眼鏡上的小幫手讀到配對碼之後，會在眼鏡的 47811 埠等手機來拿。
+     * 這裡每 0.3 秒去問一次，一拿到就立刻配對，不用人唸、不用人打字。最多等 2 分鐘。
+     */
+    private fun runAutoPair() {
+        val ip = etIp.text.toString().trim()
+        if (ip.isEmpty()) {
+            Toast.makeText(this, "眼鏡位址要填", Toast.LENGTH_LONG).show()
+            return
+        }
+        status("等眼鏡送配對碼過來…\n現在到眼鏡上，打開小幫手，選打星號的「自動：打開配對碼畫面」。")
+        Thread {
+            val t0 = System.currentTimeMillis()
+            var msg = "等了 2 分鐘，眼鏡沒有送配對碼過來。"
+            var asked = 0
+            var reached = false
+            while (System.currentTimeMillis() - t0 < 120_000L) {
+                asked++
+                val line = try {
+                    Socket().use { s ->
+                        s.connect(InetSocketAddress(ip, 47811), 500)
+                        s.soTimeout = 800
+                        reached = true
+                        s.getInputStream().bufferedReader().readLine() ?: ""
+                    }
+                } catch (e: Exception) { "" }
+                val m = Regex("^(\\d{6}) (\\d{4,5})$").find(line.trim())
+                if (m != null) {
+                    val code = m.groupValues[1]
+                    val port = m.groupValues[2].toInt()
+                    status("拿到配對碼了，正在配對…")
+                    msg = try {
+                        if (WirelessAdb.get(this).pair(ip, port, code)) "配對成功！接著按「連線並截圖」。"
+                        else "拿到配對碼，可是眼鏡沒接受這次配對。再試一次。"
+                    } catch (e: Exception) {
+                        "拿到配對碼，配對時出錯：${e.javaClass.simpleName} ${(e.message ?: "").take(160)}"
+                    }
+                    break
+                }
+                if (asked % 10 == 0) {
+                    val left = (120_000L - (System.currentTimeMillis() - t0)) / 1000
+                    status("等眼鏡送配對碼過來…還會等 $left 秒。\n" +
+                        (if (reached) "已經連得到眼鏡上的小幫手，等它讀到配對碼。" else "還連不到眼鏡上的小幫手（它的無障礙要開著，手機和眼鏡要同一個 WiFi）。") +
+                        "\n到眼鏡上選打星號的「自動：打開配對碼畫面」。")
+                }
+                Thread.sleep(300)
+            }
+            report = "Rokid 探測報告（自動配對）\n\n$msg\n（問了 $asked 次，${if (reached) "有" else "沒有"}連到眼鏡上的小幫手）"
+            status(report)
+        }.start()
+    }
+
     private fun runWireless() {
         val ip = etIp.text.toString().trim()
         val port = etConn.text.toString().trim().toIntOrNull()
@@ -605,6 +657,10 @@ echo "== 結束 =="
         row.addView(Button(this).apply { text = "配對"; setOnClickListener { runPair() } }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         row.addView(Button(this).apply { text = "連線並截圖"; setOnClickListener { runWireless() } }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 2f))
         root.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        root.addView(Button(this).apply {
+            text = "自動配對（等眼鏡的小幫手送配對碼，不用自己打）"
+            setOnClickListener { runAutoPair() }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
         btnRun = Button(this).apply {
             text = "開始找（電量 / 充電資料）"
