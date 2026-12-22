@@ -13,8 +13,8 @@ android {
         applicationId = "com.jj.rokidprobe"
         minSdk = 31
         targetSdk = 34
-        versionCode = 7
-        versionName = "0.7.0"
+        versionCode = 8
+        versionName = "0.8.0"
     }
 
     packaging {
@@ -36,6 +36,9 @@ kotlin {
 }
 
 dependencies {
+    // 無線偵錯（要配對碼、連線有加密）用的函式庫，和它需要的加密元件
+    implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
+    implementation("org.conscrypt:conscrypt-android:2.5.3")
     // 手機直接跟眼鏡講 ADB（偵錯協定）用的函式庫，只走區域網路
     implementation("dev.mobile:dadb:1.2.7") {
         // 這個函式庫把測試用的套件也帶進來了，App 裡用不到

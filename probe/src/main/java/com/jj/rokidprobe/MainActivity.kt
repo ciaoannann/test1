@@ -413,6 +413,118 @@ echo "== 結束 =="
         }.start()
     }
 
+    // ───────── 無線偵錯：配對、連線、截圖 ─────────
+    private lateinit var etIp: EditText
+    private lateinit var etConn: EditText
+    private lateinit var etPairPort: EditText
+    private lateinit var etCode: EditText
+
+    private fun wadbRun(d: WirelessAdb, cmd: String, max: Int = 600): String = try {
+        d.openStream("shell:$cmd").use { st ->
+            val o = st.openInputStream().readBytes()
+            String(o).trim().take(max)
+        }
+    } catch (e: Exception) {
+        "（失敗：${e.javaClass.simpleName}）"
+    }
+
+    private fun runPair() {
+        val ip = etIp.text.toString().trim()
+        val port = etPairPort.text.toString().trim().toIntOrNull()
+        val code = etCode.text.toString().trim()
+        if (ip.isEmpty() || port == null || code.length < 6) {
+            Toast.makeText(this, "位址、配對埠、六位數配對碼都要填", Toast.LENGTH_LONG).show()
+            return
+        }
+        status("正在跟 $ip:$port 配對…（眼鏡上的配對碼畫面要開著）")
+        Thread {
+            val msg = try {
+                val ok = WirelessAdb.get(this).pair(ip, port, code)
+                if (ok) "配對成功。眼鏡的配對碼畫面可以關了。接著按「連線並截圖」。" else "配對沒成功（眼鏡沒接受）。配對碼和配對埠再對一次，那個畫面每開一次都會換。"
+            } catch (e: Exception) {
+                "配對失敗：${e.javaClass.simpleName} ${(e.message ?: "").take(160)}"
+            }
+            report = "Rokid 探測報告（配對）\n\n$msg"
+            status(report)
+        }.start()
+    }
+
+    private fun runWireless() {
+        val ip = etIp.text.toString().trim()
+        val port = etConn.text.toString().trim().toIntOrNull()
+        if (ip.isEmpty() || port == null) {
+            Toast.makeText(this, "位址和連線埠要填", Toast.LENGTH_LONG).show()
+            return
+        }
+        getSharedPreferences("probe", MODE_PRIVATE).edit().putString("ip", ip).putString("conn", port.toString()).apply()
+        status("正在連 $ip:$port …")
+        Thread {
+            val sb = StringBuilder("== 無線偵錯連進 $ip:$port ==\n")
+            try {
+                val d = WirelessAdb.get(this)
+                try { d.disconnect() } catch (_: Exception) {}
+                val ok = d.connect(ip, port)
+                if (!ok) {
+                    sb.append("連不上（眼鏡沒接受）。如果還沒配對過，先配對。\n")
+                } else {
+                    val who = wadbRun(d, "getprop ro.product.manufacturer; getprop ro.product.brand; getprop ro.product.model; getprop ro.product.name", 200)
+                    if (!who.contains("rokid", true) && !who.contains("glass", true) && !who.contains("sprite", true)) {
+                        sb.append("這台不是 Rokid 眼鏡（它說自己是：${who.replace('\n', ' ')}），不繼續，什麼都沒動。\n")
+                    } else {
+                        fun sh(label: String, cmd: String, max: Int = 600) {
+                            status("連上了，正在看：$label …")
+                            sb.append("$label：${wadbRun(d, cmd, max)}\n")
+                        }
+                        sh("型號", "getprop ro.product.model")
+                        sh("系統版本", "getprop ro.build.version.release; getprop ro.build.version.sdk")
+                        sh("韌體", "getprop ro.build.display.id")
+                        sh("身分", "id | cut -c1-40")
+                        sh("螢幕大小", "wm size; wm density")
+                        sh("電量", "dumpsys battery | grep -E 'level|status|AC powered|USB powered'")
+                        sh("裝了哪些 Rokid 程式", "pm list packages | grep -i -E 'rokid|sprite' | head -40", 1500)
+                        sh("現在最上面的畫面", "dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | head -3")
+                        sh("能不能截圖", "which screencap; which screenrecord")
+                        status("正在截鏡片畫面…")
+                        try {
+                            val bytes = d.openStream("exec:screencap -p").use { it.openInputStream().readBytes() }
+                            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                            if (bmp == null) {
+                                sb.append("截圖：拿到 ${bytes.size} 位元組，但不是看得懂的圖\n")
+                            } else {
+                                val name = "lens-" + SimpleDateFormat("MMdd-HHmmss", Locale.US).format(Date()) + ".png"
+                                val v = ContentValues().apply {
+                                    put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                                    put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/RokidProbe")
+                                }
+                                val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v)
+                                if (uri != null) contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                                sb.append("截圖：成功，${bmp.width}×${bmp.height}，存到相簿 Pictures/RokidProbe/$name\n")
+                                runOnUiThread { shot?.setImageBitmap(bmp) }
+                            }
+                        } catch (e: Exception) {
+                            sb.append("截圖：失敗（${e.javaClass.simpleName} ${(e.message ?: "").take(80)}）\n")
+                        }
+                    }
+                    try { d.disconnect() } catch (_: Exception) {}
+                }
+            } catch (e: Exception) {
+                sb.append("連線失敗：${e.javaClass.simpleName} ${(e.message ?: "").take(160)}\n")
+                sb.append("如果寫的是需要配對，就先在眼鏡上開配對碼畫面，填配對埠和配對碼，按「配對」。\n")
+            }
+            val stamp = SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date())
+            report = "Rokid 探測報告（無線偵錯）$stamp\n\n$sb"
+            status(report)
+        }.start()
+    }
+
+    private fun field(hint: String, value: String, number: Boolean): EditText = EditText(this).apply {
+        this.hint = hint
+        setText(value)
+        textSize = 14f
+        inputType = if (number) InputType.TYPE_CLASS_NUMBER else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+    }
+
     private fun runNet() {
         btnRun.isEnabled = false
         out.text = "正在找眼鏡的 WiFi 門，大概半分鐘；找到有回應的裝置會再多一兩分鐘…"
@@ -476,11 +588,24 @@ echo "== 結束 =="
             setPadding(pad, pad * 2, pad, pad)
         }
         root.addView(TextView(this).apply {
-            text = "Rokid 探測\n\n用 root 看 Hi Rokid 存了哪些跟眼鏡電量、充電有關的資料。只看不改。\n" +
-                "請做兩次：一次眼鏡沒在充電，一次眼鏡插著充電。兩次都寄出，比一比就知道哪一項是充電狀態。\n" +
-                "按下去之後，手機會問要不要給 root 權限，請允許。"
+            text = "Rokid 探測"
             textSize = 15f
         })
+        val sp = getSharedPreferences("probe", MODE_PRIVATE)
+        root.addView(TextView(this).apply {
+            text = "無線偵錯（眼鏡的開發者選項裡已經打開「無線偵錯」才有用）"
+            textSize = 14f
+        })
+        etIp = field("眼鏡位址，例如 192.168.68.5", sp.getString("ip", "192.168.68.5") ?: "", false)
+        etConn = field("連線埠（無線偵錯主畫面「IP 位址和通訊埠」冒號後面）", sp.getString("conn", "39515") ?: "", true)
+        etPairPort = field("配對埠（配對碼畫面上冒號後面，每次都不同）", "", true)
+        etCode = field("六位數配對碼", "", true)
+        for (e in listOf(etIp, etConn, etPairPort, etCode)) root.addView(e, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(Button(this).apply { text = "配對"; setOnClickListener { runPair() } }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        row.addView(Button(this).apply { text = "連線並截圖"; setOnClickListener { runWireless() } }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 2f))
+        root.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
         btnRun = Button(this).apply {
             text = "開始找（電量 / 充電資料）"
             setOnClickListener { run() }
