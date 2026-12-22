@@ -67,30 +67,42 @@ object Temple {
         val kf = File(ctx.filesDir, "wadb.key")
         val cf = File(ctx.filesDir, "wadb.crt")
         if (kf.length() > 100 && cf.length() > 100) return true
-        return try {
-            val dir = "/data/data/com.jj.rokidprobe/files"
-            val p = ProcessBuilder("su", "-c", "base64 $dir/wadb.key; echo ====; base64 $dir/wadb.crt").redirectErrorStream(false).start()
-            val out = p.inputStream.bufferedReader().readText()
-            p.waitFor()
-            val parts = out.split("====")
-            if (parts.size != 2) {
-                note("借不到配對：讀不到「Rokid 探測」的配對資料（沒裝、沒配對過，或 root 沒給）")
-                return false
+        // 上一版讀到的是空的。原因：App 叫出來的 root 預設只看得到「這個 App 自己看得到的資料夾」，
+        // 別的 App（探測）的資料夾在它眼裡是不存在的。要請 root 改用整台手機的視角去讀，所以下面幾種叫法輪流試。
+        val dir = "/data/user/0/com.jj.rokidprobe/files"
+        val ways = listOf(
+            listOf("su", "-mm", "-c"),
+            listOf("su", "--mount-master", "-c"),
+            listOf("su", "-c", "nsenter -t 1 -m --"),
+            listOf("su", "-c")
+        )
+        var why = ""
+        for (w in ways) {
+            try {
+                fun read(name: String): ByteArray {
+                    val cmd = if (w.size == 3 && w[2] != "-c") w.take(2) + listOf(w[2] + " cat $dir/$name") else w + listOf("cat $dir/$name")
+                    val p = ProcessBuilder(cmd).start()
+                    val errT = Thread { try { why = p.errorStream.bufferedReader().readText().take(80).replace('\n', ' ') } catch (_: Throwable) {} }
+                    errT.start()
+                    val out = p.inputStream.readBytes()
+                    p.waitFor()
+                    errT.join(500)
+                    return out
+                }
+                val k = read("wadb.key")
+                if (k.size < 100) continue
+                val c = read("wadb.crt")
+                if (c.size < 100) continue
+                kf.writeBytes(k)
+                cf.writeBytes(c)
+                note("已借用「Rokid 探測」跟眼鏡的配對")
+                return true
+            } catch (t: Throwable) {
+                why = t.javaClass.simpleName
             }
-            val k = android.util.Base64.decode(parts[0].trim(), android.util.Base64.DEFAULT)
-            val c = android.util.Base64.decode(parts[1].trim(), android.util.Base64.DEFAULT)
-            if (k.size < 100 || c.size < 100) {
-                note("借不到配對：「Rokid 探測」的配對資料是空的")
-                return false
-            }
-            kf.writeBytes(k)
-            cf.writeBytes(c)
-            note("已借用「Rokid 探測」跟眼鏡的配對")
-            true
-        } catch (t: Throwable) {
-            note("借不到配對：${t.javaClass.simpleName}")
-            false
         }
+        note("借不到配對：讀不到「Rokid 探測」的配對資料（$why）")
+        return false
     }
 
     /** 在區域網路裡找開著無線偵錯的裝置，回傳「位址:連線埠」清單。 */
