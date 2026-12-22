@@ -47,6 +47,78 @@ object Temple {
         val my = ++gen
         val app = ctx.applicationContext
         thread = Thread { loop(app, my) }.apply { isDaemon = true; name = "temple-$my"; start() }
+        Thread { udpLoop(app, my) }.apply { isDaemon = true; name = "temple-udp-$my"; start() }
+    }
+
+    // ───────── 第二條路：眼鏡上的「設定小幫手」直接把鏡腿按鍵廣播過來 ─────────
+    // 這條路不用無線偵錯、不用填位址。小幫手每 10 秒報一次「我在」，35 秒沒聽到就當它不在。
+    // 只收區域網路位址來的、開頭是 GT1 的短訊息，內容只會是鍵名。
+    private const val UDP_PORT = 47812
+    @Volatile private var udpBeatAt = 0L
+    @Volatile private var adbUp = false
+    @Volatile private var udpSock: java.net.DatagramSocket? = null
+    private var lastKey = ""
+    private var lastKeyAt = 0L
+    private var lastKeySrc = ""
+
+    private fun udpAlive() = System.currentTimeMillis() - udpBeatAt < 35_000L
+
+    private fun refresh() = setConnected(adbUp || udpAlive())
+
+    /** 兩條路可能同時開著，同一下會收到兩次：不同來源、同一個鍵、0.25 秒內的第二次不算。 */
+    @Synchronized
+    private fun deliver(key: String, src: String) {
+        val now = System.currentTimeMillis()
+        if (key == lastKey && src != lastKeySrc && now - lastKeyAt < 250L) return
+        lastKey = key; lastKeyAt = now; lastKeySrc = src
+        try { onKey?.invoke(key) } catch (_: Throwable) {}
+    }
+
+    private fun udpLoop(ctx: Context, my: Int) {
+        var lock: android.net.wifi.WifiManager.MulticastLock? = null
+        try {
+            val wm = ctx.getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager
+            lock = wm?.createMulticastLock("glasstalk-temple")?.apply { setReferenceCounted(false); acquire() }
+        } catch (_: Throwable) {
+        }
+        var noted = false
+        while (alive(my)) {
+            try {
+                val sock = java.net.DatagramSocket(null).apply {
+                    reuseAddress = true
+                    soTimeout = 5000
+                    bind(java.net.InetSocketAddress(UDP_PORT))
+                }
+                udpSock = sock
+                val buf = ByteArray(64)
+                while (alive(my)) {
+                    val pkt = java.net.DatagramPacket(buf, buf.size)
+                    try {
+                        sock.receive(pkt)
+                    } catch (_: java.net.SocketTimeoutException) {
+                        refresh()
+                        if (noted && !udpAlive()) { noted = false; note("小幫手那條路沒聲音了（眼鏡關機、換網路，或小幫手沒開）") }
+                        continue
+                    }
+                    val from = pkt.address?.hostAddress ?: continue
+                    if (!isLocal(from)) continue
+                    val msg = String(pkt.data, 0, pkt.length, Charsets.US_ASCII).trim()
+                    if (!msg.startsWith("GT1 ")) continue
+                    udpBeatAt = System.currentTimeMillis()
+                    if (!noted) { noted = true; note("收到眼鏡上小幫手的訊號：鏡腿可以用了（不靠無線偵錯）") }
+                    refresh()
+                    if (msg.startsWith("GT1 K ")) {
+                        val k = msg.substring(6).trim()
+                        if (k.matches(Regex("KEY_[A-Z0-9_]{1,20}"))) deliver(k, "udp")
+                    }
+                }
+                try { sock.close() } catch (_: Throwable) {}
+            } catch (t: Throwable) {
+                if (alive(my)) { note("收小幫手訊號的那條路開不起來：${t.javaClass.simpleName}"); sleep(15_000L) }
+            }
+        }
+        try { udpSock?.close() } catch (_: Throwable) {}
+        try { lock?.release() } catch (_: Throwable) {}
     }
 
     private fun alive(my: Int) = running && gen == my
@@ -55,6 +127,9 @@ object Temple {
     fun stop() {
         running = false
         gen++
+        adbUp = false
+        udpBeatAt = 0L
+        Thread { try { udpSock?.close() } catch (_: Throwable) {} }.start()
         setConnected(false)
         try { thread?.interrupt() } catch (_: Throwable) {}
         thread = null
@@ -191,6 +266,11 @@ object Temple {
         while (alive(my)) {
             try {
                 if (!Prefs.templeOn) return
+                // 小幫手那條路通著的時候，就不用再去敲無線偵錯的門
+                if (udpAlive()) {
+                    sleep(20_000L)
+                    continue
+                }
                 if (!importKey(ctx)) {
                     sleep(120_000L)
                     continue
@@ -227,10 +307,12 @@ object Temple {
                         note("已連上眼鏡，開始聽鏡腿")
                         wait = 5_000L
                         listened = true
-                        setConnected(true)
+                        adbUp = true
+                        refresh()
                         listen(d, my)
                         if (!alive(my)) return
-                        setConnected(false)
+                        adbUp = false
+                        refresh()
                         note("跟眼鏡的連線斷了，等一下重連")
                         break
                     }
@@ -266,7 +348,7 @@ object Temple {
                         val c = (buf[i].toInt() and 0xFF).toChar()
                         if (c == '\n' || c == '\r') {
                             if (line.isNotEmpty()) {
-                                reKey.find(line)?.let { m -> onKey?.invoke(m.groupValues[1]) }
+                                reKey.find(line)?.let { m -> deliver(m.groupValues[1], "adb") }
                                 line.setLength(0)
                             }
                         } else if (line.length < 300) line.append(c)
