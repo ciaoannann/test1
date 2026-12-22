@@ -1019,13 +1019,13 @@ object GlassesLink {
                 // 鏡片上 1dp 實際只畫 1 格、2dp 畫 3 格（截圖量到的，小數會被捨去）。
                 // 兩側的邊是 13 格高，所以中間這一欄也要剛好 13 格：上邊 1、空 1、五列 1+3+1+3+1、空 1、下邊 1。
                 // 之前五列各 1 格，中間只有 9 格高，上下兩條邊就縮在裡面、框沒有合起來。
-                val rowH = if (r % 2 == 1) "2dp" else "1dp"
+                val rowH = if (r % 2 == 0) "2dp" else "1dp"   // 五列 3+1+3+1+3＝11 格，加上下邊和空格共 15 格，連凸點 16 格，跟旁邊的數字一樣高
                 midKids.add(box("horizontal", *Array(BATT_COLS) { c -> bar(cellId(r, c), "1dp", rowH, if (cellOn(bs, r, c)) GREEN else BLACK) }))
             }
             midKids.add(bar(null, "5dp", "1dp", BLACK))
             midKids.add(bar("batt_b", "5dp", "1dp", bcolor))
             val mid = box("vertical", *midKids.toTypedArray())
-            val bodyRow = box("horizontal", bar("batt_l", "1dp", "9dp", bcolor), mid, bar("batt_r", "1dp", "9dp", bcolor))
+            val bodyRow = box("horizontal", bar("batt_l", "1dp", "10dp", bcolor), mid, bar("batt_r", "1dp", "10dp", bcolor))
             val icon = box("vertical", bar(ID_BATT_NUB, "3dp", "1dp", bcolor), bodyRow)
             icon.getJSONObject("props").put("id", ID_BATT_BOX).put("marginTop", "5dp")
             val row = JSONObject().put("type", "LinearLayout").put(
