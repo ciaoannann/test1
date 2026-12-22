@@ -121,6 +121,28 @@ class HelperService : AccessibilityService() {
                 }
                 h.post(tick)
             }
+            "pair" -> {
+                // 無線偵錯那一頁裡，「使用配對碼配對裝置」排在 QR code 下面，鏡片上滑不到，替使用者捲過去點它
+                val row = find(root, listOf("使用配对码", "使用配對碼", "配对码配对", "配對碼配對", "pairing code"))
+                if (row != null) {
+                    clickable(row)?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                    note(this, "已經幫你點「使用配對碼配對裝置」。鏡片上應該有六位數的碼和一個埠號，那個畫面不要關。")
+                    action = ""; scrolls = 0
+                    return
+                }
+                val inPage = find(root, listOf("QR", "二维码", "二維碼", "IP 地址和端口", "IP 位址和通訊埠", "IP address")) != null
+                if (!inPage) {
+                    val w = find(root, listOf("无线调试", "無線偵錯", "無線調試", "Wireless debugging"))
+                    if (w != null) {
+                        clickable(w)?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                        return
+                    }
+                }
+                if (scrolls > 45 || !scrollDown(root)) {
+                    note(this, "找不到「使用配對碼配對裝置」（捲了 $scrolls 次）。畫面上有：" + texts(root).take(400))
+                    action = ""; scrolls = 0
+                }
+            }
             "wdbg" -> {
                 // 跳出「要不要允許在這個網路上無線調試」就按允許（這是使用者選了這個項目要做的事）
                 find(root, listOf("始终允许", "一律允許", "Always allow"))?.let { /* 那個勾不動它 */ }

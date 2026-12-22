@@ -60,6 +60,7 @@ class MainActivity : Activity() {
         items.addAll(listOf(
             "2 自動：去關於手機，幫我捲到版本號點 8 次" to Intent(Settings.ACTION_DEVICE_INFO_SETTINGS).putExtra(AUTO, "build"),
             "3 自動：去開發者選項，幫我打開無線調試" to Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).putExtra(AUTO, "wdbg"),
+            "★ 自動：打開配對碼畫面（無線偵錯已經開了才用）" to Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).putExtra(AUTO, "pair"),
             "4 開發者選項（自己操作）" to Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
             "5 關於手機（自己操作）" to Intent(Settings.ACTION_DEVICE_INFO_SETTINGS),
             "6 無障礙設定" to Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
