@@ -50,6 +50,8 @@ object GlassesLink {
     private const val ID_STEP = "tv_step"
     private const val ID_BATT_BOX = "batt_box"
     private val BATT_BARS = listOf("batt_l", "batt_t", "batt_b", "batt_r")
+    // 電池裡面的三格電量，由下往上
+    private val BATT_SEGS = listOf("batt_s1", "batt_s2", "batt_s3")
     private const val ID_BATT_NUB = "batt_nub"
     private const val ID_BATT_IN = "batt_in"
     private const val GREEN = "#FF00FF00"
@@ -726,7 +728,10 @@ object GlassesLink {
             val color = if (batt.isEmpty()) BLACK else GREEN
             for (id in BATT_BARS) updates.put(updateProps(id, JSONObject().put("backgroundColor", color)))
             updates.put(updateProps(ID_BATT_NUB, JSONObject().put("backgroundColor", color)))
-            updates.put(updateItem(ID_BATT_IN, batt.ifEmpty { " " }))
+            val lit = battSegs(batt)
+            for ((i, id) in BATT_SEGS.withIndex()) {
+                updates.put(updateProps(id, JSONObject().put("backgroundColor", if (i < lit) GREEN else BLACK)))
+            }
         }
         if (updates.length() == 0) return
         try {
@@ -760,7 +765,19 @@ object GlassesLink {
     private fun battState(): String =
         if (battNum.isEmpty() || !stepLineLayout() || clockPart().isEmpty()) "" else battNum
 
-    /** 這個排法下電池是用畫的（外框裡寫數字），文字那邊就不用再放電池符號和趴數。 */
+    /** 狀態（"" 或數字字串）換成要亮幾格：0–3。有電就至少亮一格。 */
+    private fun battSegs(state: String): Int {
+        if (state.isEmpty()) return 0
+        val n = state.filter { it.isDigit() }.toIntOrNull() ?: return 0
+        return when {
+            n >= 67 -> 3
+            n >= 34 -> 2
+            n >= 5 -> 1
+            else -> 0
+        }
+    }
+
+    /** 這個排法下電池是用畫的（直立的小電池，照 Rokid 自己的樣子），文字那邊放數字就好，不用電池符號。 */
     fun drawsBattery(): Boolean = stepLineLayout()
 
     /** num 是要寫在電池外框裡的數字；空字串代表不知道電量。 */
@@ -934,50 +951,52 @@ object GlassesLink {
                         .put("gravity", "start")
                         .put("marginTop", "4dp")
                 )
-            // 最底下那行：靠右一排，由左到右是電池小圖（數字在框裡）、充電閃電＋天氣＋時間
+            // 最底下那行：靠右一排，由左到右是電池小圖、（充電閃電）電量數字＋天氣＋時間。
+            // 電池照 Rokid 眼鏡自己主畫面右下角那顆畫：直立的小電池，上面一個小凸點，
+            // 裡面由下往上亮幾格代表電量，數字寫在電池右邊。
+            // 尺寸是照鏡片截圖量的（鏡片 1dp＝1.5 像素）：旁邊數字的頂端在這一行往下 7 像素、高 16 像素，
+            // 所以電池從 5dp 開始，凸點 1dp＋本體 10dp，總高 11dp，跟數字一樣高。
             val bs = battState()
             val bcolor = if (bs.isEmpty()) BLACK else GREEN
+            val lit = battSegs(bs)
             status.getJSONObject("props").put("layout_width", "wrap_content").put("gravity", "start")
-            // 電池外框四條邊各自畫一條細線。
-            // （上一版靠容器留邊來當外框，鏡片只留了上下、沒留左右，所以只剩兩條橫線。）
-            // 對齊旁邊的字：照鏡片截圖量到，溫度和時間的數字頂端在這一行往下 7 像素、底端在往下 22 像素
-            // （鏡片 1dp＝1.5 像素）。所以外框頂端放在 5dp、總高 11dp（裡面 9dp、上下各 1dp），
-            // 上緣就會跟雲、溫度的最高點齊，下緣跟數字的底齊。
-            fun bar(id: String, w: String, hgt: String, top: String) = JSONObject().put("type", "TextView").put(
-                "props", JSONObject()
-                    .put("id", id)
-                    .put("layout_width", w)
-                    .put("layout_height", hgt)
-                    .put("text", "")
-                    .put("backgroundColor", bcolor)
-                    .put("marginTop", top)
+            fun bar(id: String?, w: String, hgt: String, color: String) = JSONObject().put("type", "TextView").put(
+                "props", JSONObject().apply {
+                    if (id != null) put("id", id)
+                    put("layout_width", w)
+                    put("layout_height", hgt)
+                    put("text", "")
+                    put("backgroundColor", color)
+                }
             )
-            val battIn = JSONObject().put("type", "TextView").put(
+            fun box(orientation: String, vararg kids: JSONObject) = JSONObject().put("type", "LinearLayout").put(
                 "props", JSONObject()
-                    .put("id", ID_BATT_IN)
-                    .put("layout_width", "24dp")
-                    .put("layout_height", "9dp")
-                    .put("text", bs.ifEmpty { " " })
-                    .put("textColor", GREEN)
-                    .put("textSize", "9sp")
-                    .put("gravity", "center")
-            )
-            val battMid = JSONObject().put("type", "LinearLayout").put(
-                "props", JSONObject()
-                    .put("id", ID_BATT_BOX)
                     .put("layout_width", "wrap_content")
                     .put("layout_height", "wrap_content")
-                    .put("orientation", "vertical")
-                    .put("marginTop", "5dp")
-            ).put("children", JSONArray().put(bar("batt_t", "24dp", "1dp", "0dp")).put(battIn).put(bar("batt_b", "24dp", "1dp", "0dp")))
-            val battNub = bar(ID_BATT_NUB, "2dp", "5dp", "8dp")
+                    .put("orientation", orientation)
+                    .put("gravity", "center")
+            ).put("children", JSONArray().apply { kids.forEach { put(it) } })
+            // 本體中間那一欄（寬 5dp）：上邊、空一格、三格電量（各寬 3dp、置中）、空一格、下邊
+            val mid = box(
+                "vertical",
+                bar("batt_t", "5dp", "1dp", bcolor),
+                bar(null, "5dp", "1dp", BLACK),
+                bar("batt_s3", "3dp", "2dp", if (lit >= 3) GREEN else BLACK),
+                bar("batt_s2", "3dp", "2dp", if (lit >= 2) GREEN else BLACK),
+                bar("batt_s1", "3dp", "2dp", if (lit >= 1) GREEN else BLACK),
+                bar(null, "5dp", "1dp", BLACK),
+                bar("batt_b", "5dp", "1dp", bcolor),
+            )
+            val bodyRow = box("horizontal", bar("batt_l", "1dp", "10dp", bcolor), mid, bar("batt_r", "1dp", "10dp", bcolor))
+            val icon = box("vertical", bar(ID_BATT_NUB, "3dp", "1dp", bcolor), bodyRow)
+            icon.getJSONObject("props").put("id", ID_BATT_BOX).put("marginTop", "5dp")
             val row = JSONObject().put("type", "LinearLayout").put(
                 "props", JSONObject()
                     .put("layout_width", "match_parent")
                     .put("layout_height", "wrap_content")
                     .put("orientation", "horizontal")
                     .put("gravity", "end")
-            ).put("children", JSONArray().put(bar("batt_l", "1dp", "11dp", "5dp")).put(battMid).put(bar("batt_r", "1dp", "11dp", "5dp")).put(battNub).put(status))
+            ).put("children", JSONArray().put(icon).put(status))
             sentBatt = bs
             root.put("children", JSONArray().put(body).put(step).put(row))
         }

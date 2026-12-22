@@ -1033,9 +1033,9 @@ class MirrorService : AccessibilityService() {
         // 眼鏡電量：Hi Rokid 沒給的話，跟手機的藍牙要；都沒有這一段就不出現
         val batt = GlassesBattery.state()
         if (batt != null && clock.isNotEmpty()) {
-            // 電池用畫的時候（外框裡寫數字，像手機狀態列），文字這邊只在充電時放一個閃電；
+            // 電池用畫的時候（直立小電池，照 Rokid 自己的樣子），數字寫在電池右邊，充電時數字前面多一個閃電；
             // 不是這個排法才用符號加趴數
-            clock = if (GlassesLink.drawsBattery()) (if (batt.charging) "⚡ " else " ") + " $clock"
+            clock = if (GlassesLink.drawsBattery()) (if (batt.charging) "⚡" else "") + "${batt.num}  $clock"
             else (if (batt.charging) "🔋⚡" else "🔋") + "${batt.text}  $clock"
         }
         GlassesLink.setBattery(if (batt != null && clock.isNotEmpty()) batt.num else "")
