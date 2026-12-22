@@ -451,7 +451,8 @@ echo "== 結束 =="
             err = "等了 ${timeoutMs / 1000} 秒沒做完"
             t.interrupt()
         }
-        val raw = synchronized(sb) { sb.toString() }.replace("\r", "")
+        // 讀的時候先當成單位元組存著（找記號用），這裡再還原成正常的文字，中文才不會變亂碼
+        val raw = String(sb.toString().toByteArray(Charsets.ISO_8859_1), Charsets.UTF_8).replace("\r", "")
         val i = raw.lastIndexOf(mark)
         val body = (if (i >= 0) raw.substring(0, i) else raw).trim()
         return if (err.isNotEmpty()) "$body\n（失敗：$err）".trim() else body
