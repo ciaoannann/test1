@@ -1046,7 +1046,8 @@ object GlassesLink {
                         .put("text", userText)
                         .put("textColor", DIM)
                         .put("textSize", "12sp")
-                        .put("gravity", "end")
+                        // 這一塊整個靠右放，但裡面的字從左邊開始排：第二行才會從左往右長，不會掛在右邊跳
+                        .put("gravity", "start")
                 )
                 val userRow = JSONObject().put("type", "LinearLayout").put(
                     "props", JSONObject()

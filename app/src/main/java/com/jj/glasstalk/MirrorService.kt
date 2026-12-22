@@ -1026,7 +1026,11 @@ class MirrorService : AccessibilityService() {
             val turn = transcript.renderTurn(Prefs.mirrorChars, "📄 ")
             // 你正在講、還沒變成泡泡的那一行優先放在右上。
             // Claude 的回答不因為你開口就收掉（你常常邊聽邊插話，回音也會被當成你在講），等新的回答出來才換。
-            userLine = if (liveText.isNotEmpty()) liveText else turn.first.takeLast(60)
+            // 右上那一塊固定每行 20 個字、最多兩行，字是從左往右填。
+            // 上一版是「永遠取最後 30 個字、靠右排」，每多一個字整塊就重排一次，所以看起來一直跳，
+            // 而且第二行只掛著三五個字。現在是填滿一行才換行，超過兩行就整行往上捲一行。
+            val liveAll = if (transcriptBack == 0) transcriptLive.trim() else ""
+            userLine = userBlock(if (liveAll.isNotEmpty()) liveAll else turn.first)
             body = turn.second
         } else {
             body = transcript.render(budget, transcriptBack, "📄 ", "我：", 8)
@@ -1087,6 +1091,14 @@ class MirrorService : AccessibilityService() {
         // 沒有字幕的時候連時間也不顯示，鏡片才是乾淨的
         GlassesLink.setStatusAndBody(if (body.isEmpty() && userLine.isEmpty()) "" else status, body)
         MirrorState.changed()
+    }
+
+    /** 把使用者的話排成每行固定字數、最多兩行；太長就留最後兩行（整行整行捲，不是一個字一個字移）。 */
+    private fun userBlock(text: String, perLine: Int = 20, maxLines: Int = 2): String {
+        val t = text.replace('\n', ' ').trim()
+        if (t.isEmpty()) return ""
+        val lines = t.chunked(perLine)
+        return lines.takeLast(maxLines).joinToString("\n")
     }
 
     /** 口袋模式下用音量鍵往回看、往後看（一次三句）。 */
