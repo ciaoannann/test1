@@ -964,6 +964,9 @@ object GlassesLink {
                 .put(chart)
                 .put(textNode("符號 ☀☁☂❄ ↑↓ ▁▃▅▇ ●○", 13, "match_parent"))
                 .put(textNode("卡片候選 1✉ 2📄 3❏ 4☰ 5✎ 6▤ 7📝", 15, "match_parent"))
+                // 現成符號測試：看眼鏡的字型裡有沒有無線、訊號、電池這幾個符號（沒有的會變成方框或空白）
+                .put(textNode("無線候選 1\uD83D\uDEDC 2\uD83D\uDCF6 3\uD83D\uDCE1 4\u2301 5\u25E0", 15, "match_parent"))
+                .put(textNode("電池候選 6\uD83D\uDD0B 7\uD83E\uDEAB 8\u26A1 9\uD83D\uDD0C", 15, "match_parent"))
         )
         return root.toString()
     }
