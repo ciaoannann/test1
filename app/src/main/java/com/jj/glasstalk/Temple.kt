@@ -35,15 +35,26 @@ object Temple {
         }
     }
 
+    // 每啟動一次就換一個號碼。舊的那一條看到號碼不是自己的就收工。
+    // 上一版沒有這個：按一次設定的「儲存」就多一條在跑，兩三條搶同一條連線，
+    // 互相把對方踢掉，所以紀錄裡每二十幾秒就斷一次、還誤報「連到的不是 Rokid 眼鏡」，那段時間點鏡腿就沒反應。
+    @Volatile private var gen = 0
+
+    @Synchronized
     fun start(ctx: Context) {
         if (running || !Prefs.templeOn) return
         running = true
+        val my = ++gen
         val app = ctx.applicationContext
-        thread = Thread { loop(app) }.apply { isDaemon = true; name = "temple"; start() }
+        thread = Thread { loop(app, my) }.apply { isDaemon = true; name = "temple-$my"; start() }
     }
 
+    private fun alive(my: Int) = running && gen == my
+
+    @Synchronized
     fun stop() {
         running = false
+        gen++
         setConnected(false)
         try { thread?.interrupt() } catch (_: Throwable) {}
         thread = null
@@ -175,9 +186,9 @@ object Temple {
 
     private val reKey = Regex("EV_KEY\\s+(KEY_[A-Z0-9_]+)\\s+DOWN")
 
-    private fun loop(ctx: Context) {
+    private fun loop(ctx: Context, my: Int) {
         var wait = 5_000L
-        while (running) {
+        while (alive(my)) {
             try {
                 if (!Prefs.templeOn) return
                 if (!importKey(ctx)) {
@@ -193,7 +204,7 @@ object Temple {
                 for (round in 0..1) {
                     if (round == 1) targets.apply { clear(); addAll(discover(ctx)) }
                     for (t in targets) {
-                        if (!running) return
+                        if (!alive(my)) return
                         val host = t.substringBeforeLast(':').trim()
                         val port = t.substringAfterLast(':').trim().toIntOrNull() ?: continue
                         if (!isLocal(host)) continue
@@ -201,6 +212,12 @@ object Temple {
                         val ok = try { d.connect(host, port) } catch (_: Throwable) { false }
                         if (!ok) continue
                         val brand = ask(d, "getprop ro.product.manufacturer; getprop ro.product.brand; getprop ro.product.model", 6_000L)
+                        if (!alive(my)) return
+                        if (brand.isBlank()) {
+                            // 沒有回應不等於不是眼鏡，多半是連線剛好斷了：下一輪再試
+                            try { d.disconnect() } catch (_: Throwable) {}
+                            continue
+                        }
                         if (!brand.contains("rokid", ignoreCase = true)) {
                             note("連到的不是 Rokid 眼鏡，不繼續")
                             try { d.disconnect() } catch (_: Throwable) {}
@@ -211,13 +228,15 @@ object Temple {
                         wait = 5_000L
                         listened = true
                         setConnected(true)
-                        listen(d)
+                        listen(d, my)
+                        if (!alive(my)) return
                         setConnected(false)
                         note("跟眼鏡的連線斷了，等一下重連")
                         break
                     }
                     if (listened) break
                 }
+                if (!alive(my)) return
                 if (!listened) {
                     note("找不到眼鏡的無線偵錯（可能沒開，或位址換了）。會每隔一陣子再找")
                     wait = (wait * 2).coerceAtMost(60_000L)
@@ -234,13 +253,13 @@ object Temple {
     }
 
     /** 一直聽，直到連線斷掉。只取「哪個鍵被按下」，其他不留。 */
-    private fun listen(d: TempleAdb) {
+    private fun listen(d: TempleAdb, my: Int) {
         try {
             d.openStream("shell:getevent -l").use { st ->
                 val ins = st.openInputStream()
                 val buf = ByteArray(4096)
                 val line = StringBuilder()
-                while (running) {
+                while (alive(my)) {
                     val n = ins.read(buf)
                     if (n < 0) break
                     for (i in 0 until n) {
@@ -256,7 +275,8 @@ object Temple {
             }
         } catch (_: Throwable) {
         } finally {
-            try { d.disconnect() } catch (_: Throwable) {}
+            // 已經換人接手的話，連線是新的那一條在用，不能關
+            if (alive(my)) try { d.disconnect() } catch (_: Throwable) {}
         }
     }
 }
