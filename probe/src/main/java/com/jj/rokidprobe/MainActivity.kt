@@ -597,6 +597,108 @@ echo "== 結束 =="
         }.start()
     }
 
+    /**
+     * 錄鏡片畫面：等 5 秒（讓你切去 Claude 那邊講話），錄 15 秒，再把影片從眼鏡拿回手機。
+     * 影片存到相簿 Movies/RokidProbe；另外每半秒抽一格排成一張大圖，存到 Pictures/RokidProbe，
+     * 那張圖可以直接傳到聊天（影片不一定傳得上去）。眼鏡上的暫存檔錄完就刪掉。
+     */
+    private fun runRecord() {
+        val ip = etIp.text.toString().trim()
+        val port = etConn.text.toString().trim().toIntOrNull()
+        if (ip.isEmpty() || port == null) {
+            Toast.makeText(this, "位址和連線埠要填", Toast.LENGTH_LONG).show()
+            return
+        }
+        status("正在連 $ip:$port …")
+        Thread {
+            val sb = StringBuilder("== 錄鏡片畫面 $ip:$port ==\n")
+            try {
+                val d = WirelessAdb.get(this)
+                try { d.disconnect() } catch (_: Exception) {}
+                if (!d.connect(ip, port)) {
+                    sb.append("連不上。先確認眼鏡的無線偵錯開著、連線埠對。\n")
+                } else {
+                    for (i in 5 downTo 1) {
+                        status("$i 秒後開始錄。現在可以切到 Claude 那邊，讓鏡片出字。\n（這個 App 放到背景沒關係，不要把它滑掉）")
+                        Thread.sleep(1000)
+                    }
+                    status("錄影中，15 秒…（鏡片上做你想讓我看的事）")
+                    val tmp = "/sdcard/Download/gt-rec.mp4"
+                    val rec = wadbRun(d, "screenrecord --time-limit 15 --bit-rate 1500000 $tmp 2>&1; echo rc=\$?; ls -l $tmp 2>&1", 40_000L)
+                    sb.append("錄影指令：${rec.take(300)}\n")
+                    status("錄好了，正在把影片從眼鏡拿回來…（可能要半分鐘）")
+                    val b64 = wadbRun(d, "base64 $tmp 2>/dev/null", 120_000L)
+                    wadbRun(d, "rm -f $tmp", 8_000L)
+                    val clean = b64.substringBefore("（失敗").filter { it.isLetterOrDigit() || it == '+' || it == '/' || it == '=' }
+                    val bytes = try { android.util.Base64.decode(clean, android.util.Base64.DEFAULT) } catch (e: Exception) { ByteArray(0) }
+                    if (bytes.size < 2000) {
+                        sb.append("影片沒拿到（只有 ${bytes.size} 位元組）。" + (if (b64.contains("（失敗")) b64.substringAfter("（失敗").take(120) else "") + "\n")
+                    } else {
+                        val stamp = SimpleDateFormat("MMdd-HHmmss", Locale.US).format(Date())
+                        val vv = ContentValues().apply {
+                            put(MediaStore.Video.Media.DISPLAY_NAME, "lens-$stamp.mp4")
+                            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                            put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/RokidProbe")
+                        }
+                        val vuri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, vv)
+                        if (vuri != null) contentResolver.openOutputStream(vuri)?.use { it.write(bytes) }
+                        sb.append("影片：${bytes.size / 1024} KB，存到相簿 Movies/RokidProbe/lens-$stamp.mp4\n")
+                        // 每半秒抽一格，排成一張 6 欄的大圖
+                        status("正在把影片抽成一張圖…")
+                        try {
+                            val f = File(cacheDir, "rec.mp4").apply { writeBytes(bytes) }
+                            val mmr = android.media.MediaMetadataRetriever()
+                            mmr.setDataSource(f.absolutePath)
+                            val durMs = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 15000L
+                            val frames = ArrayList<android.graphics.Bitmap>()
+                            var t = 0L
+                            while (t < durMs && frames.size < 30) {
+                                mmr.getFrameAtTime(t * 1000, android.media.MediaMetadataRetriever.OPTION_CLOSEST)?.let { frames.add(it) }
+                                t += 500
+                            }
+                            mmr.release()
+                            f.delete()
+                            if (frames.isNotEmpty()) {
+                                val fw = frames[0].width / 2
+                                val fh = frames[0].height / 2
+                                val cols = 6
+                                val rows = (frames.size + cols - 1) / cols
+                                val sheet = android.graphics.Bitmap.createBitmap(fw * cols, fh * rows, android.graphics.Bitmap.Config.ARGB_8888)
+                                val cv = android.graphics.Canvas(sheet)
+                                val paint = android.graphics.Paint().apply { color = android.graphics.Color.YELLOW; textSize = 22f; isAntiAlias = true }
+                                for ((i, fr) in frames.withIndex()) {
+                                    val x = (i % cols) * fw
+                                    val y = (i / cols) * fh
+                                    cv.drawBitmap(fr, null, android.graphics.Rect(x, y, x + fw, y + fh), null)
+                                    cv.drawText(String.format(Locale.US, "%.1fs", i * 0.5), x + 4f, y + 22f, paint)
+                                }
+                                val pv = ContentValues().apply {
+                                    put(MediaStore.Images.Media.DISPLAY_NAME, "lens-rec-$stamp.png")
+                                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                                    put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/RokidProbe")
+                                }
+                                val puri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, pv)
+                                if (puri != null) contentResolver.openOutputStream(puri)?.use { sheet.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                                sb.append("抽格大圖：${frames.size} 格（每半秒一格），存到相簿 Pictures/RokidProbe/lens-rec-$stamp.png\n")
+                                runOnUiThread { shot?.setImageBitmap(sheet) }
+                            } else {
+                                sb.append("抽格：影片裡抽不出畫面。\n")
+                            }
+                        } catch (e: Exception) {
+                            sb.append("抽格失敗：${e.javaClass.simpleName} ${(e.message ?: "").take(80)}\n")
+                        }
+                    }
+                    try { d.disconnect() } catch (_: Exception) {}
+                }
+            } catch (e: Exception) {
+                sb.append("失敗：${e.javaClass.simpleName} ${(e.message ?: "").take(160)}\n")
+            }
+            val stamp = SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date())
+            report = "Rokid 探測報告（錄影）$stamp\n\n$sb"
+            status(report)
+        }.start()
+    }
+
     private fun field(hint: String, value: String, number: Boolean): EditText = EditText(this).apply {
         this.hint = hint
         setText(value)
@@ -684,6 +786,10 @@ echo "== 結束 =="
         row.addView(Button(this).apply { text = "配對"; setOnClickListener { runPair() } }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         row.addView(Button(this).apply { text = "連線並截圖"; setOnClickListener { runWireless() } }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 2f))
         root.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        root.addView(Button(this).apply {
+            text = "錄鏡片畫面（5 秒後開始，錄 15 秒）"
+            setOnClickListener { runRecord() }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(Button(this).apply {
             text = "自動配對（等眼鏡的小幫手送配對碼，不用自己打）"
             setOnClickListener { runAutoPair() }
