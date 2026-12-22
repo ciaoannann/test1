@@ -618,15 +618,30 @@ echo "== 結束 =="
                 if (!d.connect(ip, port)) {
                     sb.append("連不上。先確認眼鏡的無線偵錯開著、連線埠對。\n")
                 } else {
-                    for (i in 5 downTo 1) {
-                        status("$i 秒後開始錄。現在可以切到 Claude 那邊，讓鏡片出字。\n（這個 App 放到背景沒關係，不要把它滑掉）")
-                        Thread.sleep(1000)
-                    }
-                    status("錄影中，15 秒…（鏡片上做你想讓我看的事）")
+                    // 倒數和錄影都交給眼鏡自己做：手機一切到別的 App，這個 App 就會被手機凍住，
+                    // 上一版的倒數就是這樣停掉的。現在是先把「等 5 秒、錄 15 秒」整個丟給眼鏡，
+                    // 眼鏡自己照做，手機這邊被凍住也沒關係，回來再去拿影片。
                     val tmp = "/sdcard/Download/gt-rec.mp4"
-                    val rec = wadbRun(d, "screenrecord --time-limit 15 --bit-rate 1500000 $tmp 2>&1; echo rc=\$?; ls -l $tmp 2>&1", 40_000L)
-                    sb.append("錄影指令：${rec.take(300)}\n")
-                    status("錄好了，正在把影片從眼鏡拿回來…（可能要半分鐘）")
+                    wadbRun(d, "rm -f $tmp; nohup sh -c 'sleep 5; screenrecord --time-limit 15 --bit-rate 1500000 $tmp' >/dev/null 2>&1 &", 8_000L)
+                    val startAt = System.currentTimeMillis()
+                    try { d.disconnect() } catch (_: Exception) {}
+                    status("已經交代眼鏡了：5 秒後開始錄，錄 15 秒。\n現在就切到 Claude 那邊講話。\n大約 25 秒後回到這裡，它會自己去拿影片。")
+                    while (System.currentTimeMillis() - startAt < 22_000L) Thread.sleep(500)
+                    status("時間到了，回眼鏡拿影片…（可能要半分鐘）")
+                    var rec = ""
+                    for (attempt in 1..6) {
+                        try {
+                            try { d.disconnect() } catch (_: Exception) {}
+                            if (d.connect(ip, port)) {
+                                rec = wadbRun(d, "pidof screenrecord; ls -l $tmp 2>&1", 8_000L)
+                                // 還在錄（查得到那個程序）就再等一下
+                                if (!rec.lineSequence().first().trim().all { it.isDigit() } || rec.lineSequence().first().isBlank()) break
+                            }
+                        } catch (_: Exception) {
+                        }
+                        Thread.sleep(2000)
+                    }
+                    sb.append("眼鏡上的影片檔：${rec.take(200)}\n")
                     val b64 = wadbRun(d, "base64 $tmp 2>/dev/null", 120_000L)
                     wadbRun(d, "rm -f $tmp", 8_000L)
                     val clean = b64.substringBefore("（失敗").filter { it.isLetterOrDigit() || it == '+' || it == '/' || it == '=' }
@@ -787,7 +802,7 @@ echo "== 結束 =="
         row.addView(Button(this).apply { text = "連線並截圖"; setOnClickListener { runWireless() } }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 2f))
         root.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(Button(this).apply {
-            text = "錄鏡片畫面（5 秒後開始，錄 15 秒）"
+            text = "錄鏡片畫面（按了就切去 Claude，5 秒後開始錄 15 秒）"
             setOnClickListener { runRecord() }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(Button(this).apply {
