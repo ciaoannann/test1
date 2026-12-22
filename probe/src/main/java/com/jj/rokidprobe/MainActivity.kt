@@ -419,13 +419,42 @@ echo "== 結束 =="
     private lateinit var etPairPort: EditText
     private lateinit var etCode: EditText
 
-    private fun wadbRun(d: WirelessAdb, cmd: String, max: Int = 600): String = try {
-        d.openStream("shell:$cmd").use { st ->
-            val o = st.openInputStream().readBytes()
-            String(o).trim().take(max)
+    /**
+     * 在眼鏡上跑一段指令，讀到結尾記號就收工。
+     * 不等「對方關線」才算讀完（上一版就是卡在等這個），而且有時間上限，超過就自己斷開。
+     */
+    private fun wadbRun(d: WirelessAdb, cmd: String, timeoutMs: Long = 20_000L): String {
+        val mark = "__DONE_${System.nanoTime()}__"
+        val sb = StringBuilder()
+        var err = ""
+        val t = Thread {
+            try {
+                d.openStream("shell:$cmd; echo $mark").use { st ->
+                    val ins = st.openInputStream()
+                    val buf = ByteArray(16384)
+                    while (true) {
+                        val n = ins.read(buf)
+                        if (n < 0) break
+                        sb.append(String(buf, 0, n, Charsets.ISO_8859_1))
+                        // 記號前面要是換行才算（指令本身被回顯出來的那一次不算）
+                        val i = sb.lastIndexOf(mark)
+                        if (i > 0 && (sb[i - 1] == '\n' || sb[i - 1] == '\r')) break
+                    }
+                }
+            } catch (e: Exception) {
+                err = e.javaClass.simpleName + " " + (e.message ?: "").take(80)
+            }
         }
-    } catch (e: Exception) {
-        "（失敗：${e.javaClass.simpleName}）"
+        t.start()
+        t.join(timeoutMs)
+        if (t.isAlive) {
+            err = "等了 ${timeoutMs / 1000} 秒沒做完"
+            t.interrupt()
+        }
+        val raw = synchronized(sb) { sb.toString() }.replace("\r", "")
+        val i = raw.lastIndexOf(mark)
+        val body = (if (i >= 0) raw.substring(0, i) else raw).trim()
+        return if (err.isNotEmpty()) "$body\n（失敗：$err）".trim() else body
     }
 
     private fun runPair() {
@@ -519,44 +548,41 @@ echo "== 結束 =="
                 if (!ok) {
                     sb.append("連不上（眼鏡沒接受）。如果還沒配對過，先配對。\n")
                 } else {
-                    val who = wadbRun(d, "getprop ro.product.manufacturer; getprop ro.product.brand; getprop ro.product.model; getprop ro.product.name", 200)
-                    if (!who.contains("rokid", true) && !who.contains("glass", true) && !who.contains("sprite", true)) {
-                        sb.append("這台不是 Rokid 眼鏡（它說自己是：${who.replace('\n', ' ')}），不繼續，什麼都沒動。\n")
-                    } else {
-                        fun sh(label: String, cmd: String, max: Int = 600) {
-                            status("連上了，正在看：$label …")
-                            sb.append("$label：${wadbRun(d, cmd, max)}\n")
-                        }
-                        sh("型號", "getprop ro.product.model")
-                        sh("系統版本", "getprop ro.build.version.release; getprop ro.build.version.sdk")
-                        sh("韌體", "getprop ro.build.display.id")
-                        sh("身分", "id | cut -c1-40")
-                        sh("螢幕大小", "wm size; wm density")
-                        sh("電量", "dumpsys battery | grep -E 'level|status|AC powered|USB powered'")
-                        sh("裝了哪些 Rokid 程式", "pm list packages | grep -i -E 'rokid|sprite' | head -40", 1500)
-                        sh("現在最上面的畫面", "dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | head -3")
-                        sh("能不能截圖", "which screencap; which screenrecord")
-                        status("正在截鏡片畫面…")
-                        try {
-                            val bytes = d.openStream("exec:screencap -p").use { it.openInputStream().readBytes() }
-                            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                            if (bmp == null) {
-                                sb.append("截圖：拿到 ${bytes.size} 位元組，但不是看得懂的圖\n")
-                            } else {
-                                val name = "lens-" + SimpleDateFormat("MMdd-HHmmss", Locale.US).format(Date()) + ".png"
-                                val v = ContentValues().apply {
-                                    put(MediaStore.Images.Media.DISPLAY_NAME, name)
-                                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                                    put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/RokidProbe")
-                                }
-                                val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v)
-                                if (uri != null) contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
-                                sb.append("截圖：成功，${bmp.width}×${bmp.height}，存到相簿 Pictures/RokidProbe/$name\n")
-                                runOnUiThread { shot?.setImageBitmap(bmp) }
+                    status("連上了，正在問眼鏡的基本資料…")
+                    val info = wadbRun(d, listOf(
+                        "echo \"裝置：\$(getprop ro.product.manufacturer) \$(getprop ro.product.brand) \$(getprop ro.product.model) \$(getprop ro.product.name)\"",
+                        "echo \"系統：Android \$(getprop ro.build.version.release)（API \$(getprop ro.build.version.sdk)）\"",
+                        "echo \"韌體：\$(getprop ro.build.display.id)\"",
+                        "echo \"身分：\$(id -un 2>/dev/null)\"",
+                        "echo \"螢幕：\$(wm size 2>&1 | tr '\\n' ' ') \$(wm density 2>&1 | tr '\\n' ' ')\"",
+                        "echo \"電量：\$(dumpsys battery 2>/dev/null | grep -E 'level|status' | tr '\\n' ' ')\"",
+                        "echo \"最上面的畫面：\$(dumpsys activity activities 2>/dev/null | grep -E 'topResumedActivity|mResumedActivity' | head -1)\"",
+                        "echo \"Rokid 程式：\$(pm list packages 2>/dev/null | grep -i -E 'rokid|sprite' | tr '\\n' ' ')\"",
+                    ).joinToString("; "))
+                    sb.append(info.take(3000)).append("\n\n")
+                    status("正在截鏡片畫面…")
+                    try {
+                        // 圖用文字編碼（base64）傳回來，比直接傳原始資料穩
+                        val b64 = wadbRun(d, "screencap -p 2>/dev/null | base64", 40_000L)
+                        val clean = b64.substringBefore("（失敗").filter { it.isLetterOrDigit() || it == '+' || it == '/' || it == '=' }
+                        val bytes = android.util.Base64.decode(clean, android.util.Base64.DEFAULT)
+                        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        if (bmp == null) {
+                            sb.append("截圖：拿到 ${bytes.size} 位元組，但不是看得懂的圖。" + (if (b64.contains("（失敗")) b64.substringAfter("（失敗") else "") + "\n")
+                        } else {
+                            val name = "lens-" + SimpleDateFormat("MMdd-HHmmss", Locale.US).format(Date()) + ".png"
+                            val v = ContentValues().apply {
+                                put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/RokidProbe")
                             }
-                        } catch (e: Exception) {
-                            sb.append("截圖：失敗（${e.javaClass.simpleName} ${(e.message ?: "").take(80)}）\n")
+                            val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v)
+                            if (uri != null) contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                            sb.append("截圖：成功，${bmp.width}×${bmp.height}，存到相簿 Pictures/RokidProbe/$name\n")
+                            runOnUiThread { shot?.setImageBitmap(bmp) }
                         }
+                    } catch (e: Exception) {
+                        sb.append("截圖：失敗（${e.javaClass.simpleName} ${(e.message ?: "").take(80)}）\n")
                     }
                     try { d.disconnect() } catch (_: Exception) {}
                 }
