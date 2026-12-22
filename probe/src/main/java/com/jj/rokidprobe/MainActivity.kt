@@ -619,10 +619,29 @@ echo "== 結束 =="
         status("正在連 $ip:$port …")
         Thread {
             val sb = StringBuilder("== 錄鏡片畫面 $ip:$port ==\n")
+            var stage = "開始"
             try {
+                stage = "準備連線"
                 val d = WirelessAdb.get(this)
                 try { d.disconnect() } catch (_: Exception) {}
-                if (!d.connect(ip, port)) {
+                // 連線偶爾第一次會被拒絕（上一條連線還沒收乾淨），所以最多試三次
+                var connected = false
+                var lastErr = ""
+                for (i in 1..3) {
+                    stage = "連線第 $i 次"
+                    status("正在連眼鏡（第 $i 次）…")
+                    try {
+                        if (d.connect(ip, port)) { connected = true; break }
+                        lastErr = "眼鏡沒有回應"
+                    } catch (e: Exception) {
+                        lastErr = e.javaClass.simpleName + " " + (e.message ?: "") + (e.cause?.let { "／" + it.javaClass.simpleName + " " + (it.message ?: "") } ?: "")
+                        try { d.disconnect() } catch (_: Exception) {}
+                    }
+                    Thread.sleep(1500)
+                }
+                stage = "交代錄影"
+                if (!connected) {
+                    sb.append("三次都連不上：${lastErr.take(200)}\n")
                     sb.append("連不上。先確認眼鏡的無線偵錯開著、連線埠對。\n")
                 } else {
                     // 倒數和錄影都交給眼鏡自己做：手機一切到別的 App，這個 App 就會被手機凍住，
@@ -647,6 +666,7 @@ echo "== 結束 =="
                     try { d.disconnect() } catch (_: Exception) {}
                     status("已經交代眼鏡了：5 秒後開始錄，錄 15 秒。\n現在就切到 Claude 那邊講話。\n大約 25 秒後回到這裡，它會自己去拿影片。")
                     while (System.currentTimeMillis() - startAt < 22_000L) Thread.sleep(500)
+                    stage = "回眼鏡拿影片"
                     status("時間到了，回眼鏡拿影片…（可能要半分鐘）")
                     var rec = ""
                     for (attempt in 1..6) {
@@ -728,7 +748,7 @@ echo "== 結束 =="
                     try { d.disconnect() } catch (_: Exception) {}
                 }
             } catch (e: Exception) {
-                sb.append("失敗：${e.javaClass.simpleName} ${(e.message ?: "").take(160)}\n")
+                sb.append("失敗在「$stage」：${e.javaClass.simpleName} ${(e.message ?: "").take(160)}${e.cause?.let { "／" + it.javaClass.simpleName + " " + (it.message ?: "").take(100) } ?: ""}\n")
             }
             val stamp = SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date())
             report = "Rokid 探測報告（錄影）$stamp\n\n$sb"
