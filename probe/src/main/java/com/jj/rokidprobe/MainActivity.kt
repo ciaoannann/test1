@@ -633,9 +633,16 @@ echo "== 結束 =="
                     // 1. 整段要包在括號裡。不包的話「&」後面直接接下一個指令，眼鏡的殼會當成語法錯誤，整行不執行。
                     // 2. 要用 setsid 讓它自成一組。錄影程式自己會聽「連線斷了」的訊號，一聽到就停；
                     //    只用 nohup 擋不住，手機這邊一斷線它就跟著停了。
-                    val job = "sleep 5; screenrecord --time-limit 15 --bit-rate 1500000 $tmp"
-                    val started = wadbRun(d, "rm -f $tmp; if command -v setsid >/dev/null 2>&1; then (setsid sh -c '$job' >/dev/null 2>&1 </dev/null &); echo setsid; else (nohup sh -c '$job' >/dev/null 2>&1 </dev/null &); echo nohup; fi", 8_000L)
-                    sb.append("交代眼鏡：用 ${started.take(80)}\n")
+                    // 3. 上一版指令送到了（回報「用 setsid」），但眼鏡還是沒錄出檔案。
+                    //    最可能是：指令一交代完這條連線就收掉，那時候背景那一份還沒來得及自成一組，就跟著被收掉了。
+                    //    所以現在：背景那份一開始就先設定「不理會斷線訊號」，交代完多等 1 秒再走，
+                    //    並且把它的編號和它說的話留在眼鏡的暫存區，拿影片的時候一起看，才知道它到底有沒有活著。
+                    val log = "/data/local/tmp/gt-rec.log"
+                    val pidf = "/data/local/tmp/gt-rec.pid"
+                    val job = "trap \"\" HUP; echo \$\$ > $pidf; sleep 5; screenrecord --time-limit 15 --bit-rate 1500000 $tmp; echo exit=\$?"
+                    val alive = "sleep 1; if kill -0 \$(cat $pidf 2>/dev/null) 2>/dev/null; then echo alive; else echo dead; fi"
+                    val started = wadbRun(d, "rm -f $tmp $log $pidf; if command -v setsid >/dev/null 2>&1; then (setsid sh -c '$job' >$log 2>&1 </dev/null &); echo setsid; else (nohup sh -c '$job' >$log 2>&1 </dev/null &); echo nohup; fi; $alive", 10_000L)
+                    sb.append("交代眼鏡：${started.replace("\n", " ").take(80)}\n")
                     val startAt = System.currentTimeMillis()
                     try { d.disconnect() } catch (_: Exception) {}
                     status("已經交代眼鏡了：5 秒後開始錄，錄 15 秒。\n現在就切到 Claude 那邊講話。\n大約 25 秒後回到這裡，它會自己去拿影片。")
@@ -655,6 +662,8 @@ echo "== 結束 =="
                         Thread.sleep(2000)
                     }
                     sb.append("眼鏡上的影片檔：${rec.take(200)}\n")
+                    val jobLog = wadbRun(d, "if kill -0 \$(cat $pidf 2>/dev/null) 2>/dev/null; then echo alive; else echo dead; fi; cat $log 2>&1 | head -5; rm -f $log $pidf", 8_000L)
+                    sb.append("背景那份：${jobLog.take(300)}\n")
                     val b64 = wadbRun(d, "base64 $tmp 2>/dev/null", 120_000L)
                     wadbRun(d, "rm -f $tmp", 8_000L)
                     val clean = b64.substringBefore("（失敗").filter { it.isLetterOrDigit() || it == '+' || it == '/' || it == '=' }
