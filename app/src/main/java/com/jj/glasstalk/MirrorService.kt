@@ -1115,6 +1115,7 @@ class MirrorService : AccessibilityService() {
                 DiagLog.add("鏡像", "字幕：不在口袋模式，鏡片保持空白")
                 GlassesLink.useMirrorLayout(true)
                 GlassesLink.setUserText("")
+                GlassesLink.setCardText("")
                 GlassesLink.setStatusAndBody("", "")
             }
             MirrorState.changed()
@@ -1127,9 +1128,11 @@ class MirrorService : AccessibilityService() {
         // 「一問一答」的排法（照 Hi Rokid）：你最近那句放右上，Claude 的回答放下面。往回翻的時候先用原本的排法。
         val chat = Prefs.mirrorChatStyle && transcriptBack == 0
         var userLine = ""
+        var cardLine = ""
         var body: String
         if (chat) {
-            val turn = transcript.renderTurn(Prefs.mirrorChars, "📄 ")
+            // 卡片（文件、檔案的名稱）不混在回答裡：先用一個看不見的記號標出來，下面再把那幾行挑出去另外放小字
+            val turn = transcript.renderTurn(Prefs.mirrorChars, "\u0001")
             // 你正在講、還沒變成泡泡的那一行優先放在右上。
             // Claude 的回答不因為你開口就收掉（你常常邊聽邊插話，回音也會被當成你在講），等新的回答出來才換。
             // 右上那一塊固定每行 20 個字、最多兩行，字是從左往右填。
@@ -1137,7 +1140,13 @@ class MirrorService : AccessibilityService() {
             // 而且第二行只掛著三五個字。現在是填滿一行才換行，超過兩行就整行往上捲一行。
             val liveAll = if (transcriptBack == 0) transcriptLive.trim() else ""
             userLine = userBlock(if (liveAll.isNotEmpty()) liveAll else turn.first)
-            body = turn.second
+            val plain = ArrayList<String>()
+            val cardLines = ArrayList<String>()
+            for (line in turn.second.split('\n')) {
+                if (line.startsWith("\u0001")) cardLines.add("📄 " + line.substring(1).trim().take(28)) else plain.add(line)
+            }
+            body = plain.joinToString("\n").replace("\u0001", "").trim('\n', ' ')
+            cardLine = cardLines.takeLast(2).joinToString("\n")
             // 查「字不更新」用：只記筆數和位置（第幾筆、多長、放出幾個字），不記任何對話內容
             val dbg = transcript.debugTurn()
             if (dbg != lastTurnDebug) {
@@ -1174,11 +1183,12 @@ class MirrorService : AccessibilityService() {
         val line1 = if (transcriptBack > 0) "往回看（音量下鍵回到最新）" else transcriptStep
         val status = if (line1.isEmpty() && clock.isEmpty()) "" else "$line1\n$clock"
         // 時間每分鐘會變，但那不算「有新的字」，不能讓它把自動清空的倒數重新算
-        val key = (if (transcriptBack > 0) status else "") + "\n" + userLine + "\n" + body
+        val key = (if (transcriptBack > 0) status else "") + "\n" + userLine + "\n" + body + "\n" + cardLine
         // 鏡片已經自動清空、而且沒有新的字的時候，右上那句不能再放回去。
         // 之前是每一輪都先把它交給鏡片，結果清空之後只要電量或時間一更新，它就跟著被畫回來，變成只剩你那句留在鏡片上。
         val stayHidden = key == transcriptShown && transcriptHidden
         GlassesLink.setUserText(if (stayHidden) "" else userLine)
+        GlassesLink.setCardText(if (stayHidden) "" else cardLine)
         GlassesLink.setBattery(if (batt != null && clock.isNotEmpty() && !stayHidden) batt.num else "", batt?.charging == true)
         if (key == transcriptShown) {
             if (!transcriptHidden && status != transcriptStatusShown && (body.isNotEmpty() || userLine.isNotEmpty())) {
@@ -1204,7 +1214,7 @@ class MirrorService : AccessibilityService() {
         GlassesLink.useMirrorLayout(true)
         transcriptStatusShown = status
         // 沒有字幕的時候連時間也不顯示，鏡片才是乾淨的
-        GlassesLink.setStatusAndBody(if (body.isEmpty() && userLine.isEmpty() && !peek) "" else status, body)
+        GlassesLink.setStatusAndBody(if (body.isEmpty() && userLine.isEmpty() && cardLine.isEmpty() && !peek) "" else status, body)
         MirrorState.changed()
     }
 

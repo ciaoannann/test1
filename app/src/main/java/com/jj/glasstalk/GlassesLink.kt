@@ -49,6 +49,7 @@ object GlassesLink {
     private const val ID_BODY = "tv_body"
     private const val ID_STEP = "tv_step"
     private const val ID_USER = "tv_user"
+    private const val ID_CARD = "tv_card"
     private const val ID_BATT_NUM = "tv_batt_num"
     private const val DIM = "#FF009600"   // 比較暗的綠：使用者的話、正在做什麼
     private const val ID_BATT_BOX = "batt_box"
@@ -595,12 +596,20 @@ object GlassesLink {
         userText = text
     }
 
+    // 「一問一答」排法裡，回答下面那一行小字：Claude 附的卡片（文件、檔案）的名稱
+    private var cardText = ""
+    private var sentCard: String? = null
+
+    fun setCardText(text: String) {
+        cardText = text
+    }
+
     /** 字幕模式是不是用「一問一答」的排法。 */
     fun chatStyle(): Boolean = mirrorLayout && Prefs.mirrorChatStyle
 
     fun setStatusAndBody(status: String, body: String) {
         // 整個清空的時候，右上那句使用者的話也要一起清，不然會剩它一行孤零零留在鏡片上
-        if (status.isEmpty() && body.isEmpty()) userText = ""
+        if (status.isEmpty() && body.isEmpty()) { userText = ""; cardText = "" }
         statusText = status
         bodyText = body
         pushIfChanged()
@@ -787,6 +796,9 @@ object GlassesLink {
         if (chatStyle() && (sentStatus == null || userText != sentUser)) {
             updates.put(updateItem(ID_USER, userText))
         }
+        if (chatStyle() && (sentStatus == null || cardText != sentCard)) {
+            updates.put(updateItem(ID_CARD, cardText))
+        }
         // 電池小圖，照手機狀態列的樣子：外框是一個綠底的小盒子，裡面一格黑底寫電量數字，右邊一個小凸點。
         // 充電中的閃電放在凸點右邊（在文字那一段裡）。
         // 鏡片清空或不知道電量時，把外框改成黑色（等於看不見）。
@@ -813,6 +825,7 @@ object GlassesLink {
                 sentBody = bodyText
                 sentBatt = batt
                 sentUser = userText
+                sentCard = cardText
                 lastPushAt = System.currentTimeMillis()
             } else {
                 DiagLog.add("眼鏡", "眼鏡不收畫面更新，標記為需要重開")
@@ -1210,7 +1223,19 @@ object GlassesLink {
                         .put("orientation", "horizontal")
                 ).put("children", JSONArray().put(status).put(rightGroup))
                 sentUser = userText
-                root.put("children", JSONArray().put(userRow).put(body).put(step).put(bottomRow))
+                // 卡片名稱：回答下面一行更小的暗色字（10sp，實際約 15 個點高），不跟回答混在一起
+                val cardView = JSONObject().put("type", "TextView").put(
+                    "props", JSONObject()
+                        .put("id", ID_CARD)
+                        .put("layout_width", "match_parent")
+                        .put("layout_height", "wrap_content")
+                        .put("text", cardText)
+                        .put("textColor", DIM)
+                        .put("textSize", "10sp")
+                        .put("gravity", "start")
+                )
+                sentCard = cardText
+                root.put("children", JSONArray().put(userRow).put(body).put(cardView).put(step).put(bottomRow))
                 return root.toString()
             }
             root.put("children", JSONArray().put(body).put(step).put(row))
