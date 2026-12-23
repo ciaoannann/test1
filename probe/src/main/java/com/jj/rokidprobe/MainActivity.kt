@@ -42,6 +42,7 @@ class MainActivity : Activity() {
     private lateinit var out: TextView
     private lateinit var btnRun: Button
     private var report = ""
+    @Volatile private var testRunning = false
 
     private val script = """
 P=com.rokid.sprite.global.aiapp
@@ -1568,14 +1569,14 @@ echo "== 結束 =="
 
 
     // 探測裡帶的小幫手是哪一版（跟 glasshelper/build.gradle.kts 的 versionName 一樣）
-    private val HELPER_WANT = "0.12.0"
+    private val HELPER_WANT = "0.12.1"
 
     /**
      * 小實驗（眼鏡 App 第一步）：眼鏡上的小幫手主動連到手機，手機送一行字、一張圖過去，小幫手直接畫在鏡片最上層。
      * 要回答的五個問題：疊層蓋不蓋得住桌面、睡著叫不叫得醒、熱點上連不連得到、鏡腿的鍵收不收得到、連著穩不穩。
      * 不改眼鏡的設定；中間會讓鏡片睡一下再叫醒（看叫不叫得醒）。完全不碰 GlassTalk。
      */
-    private fun runLinkTest(keysOnly: Boolean = false) {
+    private fun runLinkTest(keysOnly: Boolean = false, withRec: Boolean = false) {
         val ip = etIp.text.toString().trim()
         val port = etConn.text.toString().trim().toIntOrNull()
         if (ip.isEmpty() || port == null) {
@@ -1583,8 +1584,9 @@ echo "== 結束 =="
             return
         }
         status("正在連 $ip:$port …")
+        report = ""; testRunning = true
         Thread {
-            val title = if (keysOnly) "攔鍵小實驗" else "鏡片連線小實驗"
+            val title = if (keysOnly) (if (withRec) "攔鍵小實驗＋錄影" else "攔鍵小實驗") else "鏡片連線小實驗"
             val sb = StringBuilder("== $title $ip:$port ==\n")
             var stage = "開始"
             var server: java.net.ServerSocket? = null
@@ -1758,13 +1760,15 @@ echo "== 結束 =="
                             val vout = "/sdcard/Movies/ScreenRecord/gt-keys.mp4"
                             val rlog = "/sdcard/Android/data/com.jj.glasshelper/files/rec.log"
                             var recOn = false
-                            sb.append("\n【錄影】\n")
                             val tRec = System.currentTimeMillis()
+                            if (withRec) {
+                            sb.append("\n【錄影】\n")
                             sb.append("  請眼鏡開錄：${ask("rm -f $vout $rlog; am start-foreground-service -n com.jj.glasshelper/.RecService --ei ms 90000 --es out $vout 2>&1 | tail -1").take(160)}\n")
                             recOn = true
                             Thread.sleep(2500)
                             sb.append("  開錄後小幫手的紀錄：${ask("cat $rlog 2>&1").take(400)}\n")
                             sb.append("  開錄後連線還通嗎：${pings(3, 100)}\n")
+                            }
                             fun stopRec(why: String) {
                                 if (!recOn) return
                                 recOn = false
@@ -1839,7 +1843,9 @@ echo "== 結束 =="
 
                             // ── 把錄影拿回來 ──
                             sb.append("\n【錄影結果】\n")
-                            if (!recOn) {
+                            if (!withRec) {
+                                sb.append("  這顆按鈕不錄影（快）。需要看過程的時候按「攔鍵小實驗＋錄影」那一顆。\n")
+                            } else if (!recOn) {
                                 sb.append("  這次沒有影片：中途把錄影停掉了（原因在上面）。畫面請看截圖。\n")
                             } else {
                                 stopRec("測試做完")
@@ -1850,7 +1856,10 @@ echo "== 結束 =="
                                 sb.append("  小幫手的紀錄：${rl.take(900)}\n")
                                 val small = ask("logcat -d 2>/dev/null | grep -c 'less than 300'").trim()
                                 sb.append("  影片檔：${ask("ls -l /sdcard/Movies/ScreenRecord/ 2>&1").take(300)}\n")
-                                val vb64 = wadbRun(d, "base64 $vout 2>/dev/null", 300_000L)
+                                // 12-24：檔案被眼鏡丟掉的時候，這一步白等了 5 分鐘。先看檔案在不在、多大，不在就不搬。
+                                val vsize = ask("wc -c < $vout 2>/dev/null || echo 0").trim().lineSequence().firstOrNull()?.trim()?.toLongOrNull() ?: 0L
+                                sb.append("  影片大小：$vsize 位元組\n")
+                                val vb64 = if (vsize < 2000L) "" else { reconnect(); wadbRun(d, "base64 $vout 2>/dev/null", 20_000L + vsize / 20_000L * 1000L) }
                                 val vclean = vb64.substringBefore("（失敗").filter { it.isLetterOrDigit() || it == '+' || it == '/' || it == '=' }
                                 val vbytes = try { android.util.Base64.decode(vclean, android.util.Base64.DEFAULT) } catch (e: Exception) { ByteArray(0) }
                                 if (vbytes.size < 2000) {
@@ -2024,6 +2033,7 @@ echo "== 結束 =="
             }
             val stamp = SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date())
             report = "Rokid 探測報告（$title）$stamp\n\n$sb"
+            testRunning = false
             status(report)
         }.start()
     }
@@ -2254,8 +2264,12 @@ echo "== 結束 =="
             setOnClickListener { runLinkTest() }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(Button(this).apply {
-            text = "攔鍵小實驗（會順便錄影。照鏡片上的字做：點一下、滑一下、再點三下，約 1 分半）"
+            text = "攔鍵小實驗（快，只截圖。照鏡片上的字做：點一下、滑一下、再點三下，約 1 分鐘）"
             setOnClickListener { runLinkTest(true) }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        root.addView(Button(this).apply {
+            text = "攔鍵小實驗＋錄影（同一個測試，多錄影，要多等一下。有狀況要看過程時才按）"
+            setOnClickListener { runLinkTest(true, true) }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(Button(this).apply {
             text = "回音診斷（回音時按一次、正常時也按一次）"
@@ -2320,7 +2334,7 @@ echo "== 結束 =="
 
     private fun send(askAgain: Boolean) {
         if (report.isEmpty()) {
-            Toast.makeText(this, "先按「開始找」", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, if (testRunning) "測試還在跑，報告還沒出來，請等一下" else "還沒有報告：先跑一個測試", Toast.LENGTH_LONG).show()
             return
         }
         val prefs = getSharedPreferences("probe", MODE_PRIVATE)
