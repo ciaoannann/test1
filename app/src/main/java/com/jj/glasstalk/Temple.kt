@@ -59,6 +59,7 @@ object Temple {
     @Volatile private var udpSock: java.net.DatagramSocket? = null
     private var lastKey = ""
     private var lastKeyAt = 0L
+    private val lastAtByKey = HashMap<String, Long>()
     private var lastKeySrc = ""
 
     private fun udpAlive() = System.currentTimeMillis() - udpBeatAt < 35_000L
@@ -73,7 +74,11 @@ object Temple {
         // 12-23 量到的：眼鏡上的小幫手會把同一下往兩三個位址各送一份，加上無線偵錯那條路的一份，
         // 一下就變成三份、間隔只有幾毫秒，結果「碰一下」直接被數成「連點三下」，鏡片一直亂切。
         // 以前只擋「不同來源」的重複，同一條路自己送來的重複沒擋到。
-        if (key == lastKey && now - lastKeyAt < 90L) return
+        // 同一下觸碰會從好幾條路各進來一份。要「每個鍵各記各的時間」：
+        // 只記最後一個鍵的話，中間夾了別的鍵（例如 碰一下、點、再來一份碰一下），重複的那份就漏過去，兩下會被算成三下。
+        val prev = lastAtByKey[key] ?: 0L
+        if (now - prev < 90L) return
+        lastAtByKey[key] = now
         lastKey = key; lastKeyAt = now; lastKeySrc = src
         try { onKey?.invoke(key) } catch (_: Throwable) {}
     }

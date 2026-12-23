@@ -48,6 +48,17 @@ object AudioSnap {
         } catch (_: Throwable) {
         }
         sb.append(micLine(am)).append('\n')
+        // 藍牙通話的「消回音、降噪」現在由誰做：on＝手機在做，off＝交給耳機（眼鏡）自己做
+        try {
+            val v = am.getParameters("bt_headset_nrec")
+            sb.append("藍牙通話的消回音：").append(when {
+                v.contains("=on") -> "手機在做（$v）"
+                v.contains("=off") -> "手機沒做，交給眼鏡自己做（$v）"
+                v.isBlank() -> "系統沒回答"
+                else -> v
+            }).append('\n')
+        } catch (_: Throwable) {
+        }
         fun vol(name: String, stream: Int) {
             try {
                 sb.append("音量 ").append(name).append("：").append(am.getStreamVolume(stream)).append("／").append(am.getStreamMaxVolume(stream)).append('\n')
