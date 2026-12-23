@@ -1197,6 +1197,69 @@ class MirrorService : AccessibilityService() {
     private var lastSwipeAt = 0L
     private var lastTempleLogAt = 0L
 
+    /** 這次的靜音是不是我們按的。使用者自己先靜音的，回來時不要替他打開。 */
+    private var mutedByUs = false
+
+    private fun muteKind(label: String): Int {
+        val l = label.lowercase()
+        val un = listOf("unmute", "取消靜音", "取消静音", "解除靜音", "解除静音", "開啟麥克風", "开启麦克风", "打開麥克風", "打开麦克风", "turn on mic")
+        val mu = listOf("mute", "靜音", "静音", "關閉麥克風", "关闭麦克风", "turn off mic")
+        val mic = listOf("麥克風", "麦克风", "microphone")
+        return when {
+            un.any { l.contains(it) } -> 2      // 現在是靜音中，按下去會打開
+            mu.any { l.contains(it) } -> 1      // 現在開著，按下去會靜音
+            mic.any { l.contains(it) } || l == "mic" -> 3   // 只寫麥克風，看不出狀態
+            else -> 0
+        }
+    }
+
+    private fun clickUp(node: AccessibilityNodeInfo): Boolean {
+        var n: AccessibilityNodeInfo? = node
+        var hops = 0
+        while (n != null && hops < 5) {
+            if (n.isClickable) return try { n.performAction(AccessibilityNodeInfo.ACTION_CLICK) } catch (_: Throwable) { false }
+            n = n.parent
+            hops++
+        }
+        return false
+    }
+
+    /**
+     * 連點三下退出時，順便按 Claude 通話畫面的麥克風靜音；回來時按回去。
+     * 只找按鈕的名稱（靜音／麥克風這類字），不讀對話內容。找不到時把畫面上短短的按鈕名稱記下來，之後好對照。
+     */
+    private fun setCallMute(mute: Boolean): String {
+        if (!mute && !mutedByUs) return "不是我們關的，不動"
+        val root = findClaudeRoot() ?: return "讀不到 Claude 畫面（要停在通話畫面、螢幕亮著），沒按到"
+        val found = ArrayList<Pair<AccessibilityNodeInfo, Int>>()
+        val names = ArrayList<String>()
+        fun walk(n: AccessibilityNodeInfo?, depth: Int) {
+            if (n == null || depth > 40) return
+            val label = (n.contentDescription ?: n.text)?.toString()?.trim().orEmpty()
+            if (label.isNotEmpty() && label.length <= 24) {
+                val k = muteKind(label)
+                if (k != 0) found.add(n to k)
+                else if (n.isClickable && label.length <= 12 && names.size < 14) names.add(label)
+            }
+            for (i in 0 until n.childCount) walk(try { n.getChild(i) } catch (_: Throwable) { null }, depth + 1)
+        }
+        walk(root, 0)
+        val canMute = found.firstOrNull { it.second == 1 }?.first
+        val canUnmute = found.firstOrNull { it.second == 2 }?.first
+        val plain = if (callActive()) found.firstOrNull { it.second == 3 }?.first else null
+        if (mute) {
+            if (canMute != null) { mutedByUs = clickUp(canMute); return if (mutedByUs) "已按靜音" else "找到靜音鈕但按不下去" }
+            if (canUnmute != null) { mutedByUs = false; return "本來就靜音了，不動" }
+            if (plain != null) { mutedByUs = clickUp(plain); return if (mutedByUs) "按了麥克風鈕（看不出狀態，當成已靜音）" else "找到麥克風鈕但按不下去" }
+            return "找不到靜音鈕。畫面上的按鈕：" + names.joinToString("、").ifEmpty { "（沒有短名稱的按鈕）" }
+        }
+        mutedByUs = false
+        if (canUnmute != null) return if (clickUp(canUnmute)) "已取消靜音" else "找到取消靜音鈕但按不下去"
+        if (canMute != null) return "麥克風已經是開的，不動"
+        if (plain != null) return if (clickUp(plain)) "按了麥克風鈕（當成已打開）" else "找到麥克風鈕但按不下去"
+        return "找不到取消靜音鈕。畫面上的按鈕：" + names.joinToString("、").ifEmpty { "（沒有短名稱的按鈕）" }
+    }
+
     private val tapTimes = ArrayList<Long>()
 
     /**
@@ -1222,6 +1285,7 @@ class MirrorService : AccessibilityService() {
             val park = !GlassesLink.parked
             DiagLog.add("鏡腿", if (park) "連點三下：退出鏡片，交還給 Rokid" else "連點三下：回到鏡片")
             GlassesLink.setParked(park)
+            DiagLog.add("鏡腿", "Claude 通話麥克風：" + setCallMute(park))
             if (!park) {
                 transcriptBack = 0
                 transcriptHidden = false
