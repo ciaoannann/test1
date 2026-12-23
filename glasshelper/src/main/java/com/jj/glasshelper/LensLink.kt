@@ -38,7 +38,7 @@ class LensLink(private val svc: HelperService) {
 
     companion object {
         const val PORT = 47820
-        const val VERSION = "0.12.1"
+        const val VERSION = "0.12.2"
         const val GREEN = 0xFF40FF5E.toInt()
         const val DIM = 0xFF1E8A32.toInt()
     }
@@ -83,14 +83,18 @@ class LensLink(private val svc: HelperService) {
     //（12-24 量到：連點三下只來 1 個 ENTER、卻有 3 個 DASHBOARD）。所以數的是 DASHBOARD：0.6 秒內接著來的算同一串，滿三下就關。
     // 滑動也會先送 DASHBOARD，所以一看到方向鍵就把這串作廢。主執行緒叫。
     private val taps = ArrayList<Long>()
+    @Volatile var eatUntil = 0L
     fun templeKey(name: String, at: Long) {
         if (name == "KEY_LEFT" || name == "KEY_UP" || name == "KEY_RIGHT" || name == "KEY_DOWN") { taps.clear(); return }
         if (name != "KEY_DASHBOARD") return
         if (taps.isNotEmpty() && at - taps.last() > 600L) taps.clear()
         taps.add(at)
         if (taps.size >= 3) {
+            val gaps = "${taps[1] - taps[0]},${taps[2] - taps[1]}"
             taps.clear()
-            hide("triple-tap")
+            // 第三下的「點擊」鍵會比「碰到」晚一點到；畫面關掉後再多攔 0.7 秒，不然那一個會漏給 Rokid（12-24 量到）
+            eatUntil = at + 700L
+            hide("triple-tap gaps=$gaps")
         }
     }
 

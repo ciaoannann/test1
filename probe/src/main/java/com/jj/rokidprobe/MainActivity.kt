@@ -1569,7 +1569,7 @@ echo "== 結束 =="
 
 
     // 探測裡帶的小幫手是哪一版（跟 glasshelper/build.gradle.kts 的 versionName 一樣）
-    private val HELPER_WANT = "0.12.1"
+    private val HELPER_WANT = "0.12.2"
 
     /**
      * 小實驗（眼鏡 App 第一步）：眼鏡上的小幫手主動連到手機，手機送一行字、一張圖過去，小幫手直接畫在鏡片最上層。
@@ -1699,6 +1699,7 @@ echo "== 結束 =="
                         sb.append("【問題二：連得到】眼鏡在 ${(System.currentTimeMillis() - tWait) / 100 / 10.0} 秒後連過來了，來自 ${s.inetAddress.hostAddress}\n")
                         val q = java.util.concurrent.LinkedBlockingQueue<String>()
                         val keys = java.util.concurrent.CopyOnWriteArrayList<String>()
+                        var lastKt = 0L
                         val lines = java.util.concurrent.CopyOnWriteArrayList<String>()   // 鍵名＋是攔下還是放行
                         val os = s.getOutputStream()
                         Thread {
@@ -1706,7 +1707,7 @@ echo "== 結束 =="
                                 val br = s.getInputStream().bufferedReader(Charsets.UTF_8)
                                 while (true) {
                                     val l = br.readLine() ?: break
-                                    if (l.startsWith("KEY ")) { keys.add(l.substring(4).substringBefore(' ')); val w = l.split(' '); lines.add(w.getOrElse(1) { "?" } + " " + w.getOrElse(3) { "" }) } else q.offer(l)
+                                    if (l.startsWith("KEY ")) { keys.add(l.substring(4).substringBefore(' ')); val w = l.split(' '); val kt = w.getOrNull(2)?.toLongOrNull() ?: 0L; val gap = if (lastKt == 0L || kt == 0L) "" else "（+${kt - lastKt} 毫秒）"; lastKt = kt; lines.add(w.getOrElse(1) { "?" }.removePrefix("KEY_") + " " + w.getOrElse(3) { "" } + gap) } else { if (l.startsWith("HIDDEN")) lines.add("〔畫面關掉：${l.removePrefix("HIDDEN ")}〕"); q.offer(l) }
                                 }
                             } catch (_: Exception) {
                             }
@@ -1798,7 +1799,7 @@ echo "== 結束 =="
                             saveShot("keys1")
                             val leak = top1 != top0
                             val still = st1.contains("shown=true")
-                            val eaten1 = k1.count { it.endsWith("eaten") }
+                            val eaten1 = k1.count { it.contains(" eaten") }
                             sb.append("  【判斷】" + when {
                                 k1.isEmpty() -> "這 12 秒一個鍵都沒收到，判斷不了（可能沒點到，或鍵根本沒經過小幫手）。"
                                 leak -> "沒攔住：最前面的畫面變了（$top0 → $top1），Rokid 還是收到了。"
@@ -1824,7 +1825,7 @@ echo "== 結束 =="
                                 hid != null && hid.contains("triple-tap") && top2 == top0 -> "過了：點三下把我們的畫面關掉，回到原本的 Rokid 畫面。"
                                 hid != null && hid.contains("triple-tap") -> "點三下有關掉我們的畫面，但最前面的畫面變了（$top0 → $top2），有鍵漏過去。"
                                 hid != null -> "畫面關了，但不是點三下關的（$hid）。"
-                                else -> "沒過：15 秒內沒有偵測到連點三下（收到 ${k2.count { it.startsWith("KEY_ENTER") }} 次點擊）。"
+                                else -> "沒過：15 秒內沒有偵測到連點三下（收到 ${k2.count { it.startsWith("ENTER") }} 次點擊）。"
                             } + "\n")
 
                             sb.append("\n【第三段：畫面關掉之後，鍵要照舊放行】\n")
@@ -1837,7 +1838,7 @@ echo "== 結束 =="
                             sb.append("  之後最前面的畫面：${top()}\n")
                             sb.append("  【判斷】" + when {
                                 k3.isEmpty() -> "這 8 秒沒收到鍵，判斷不了（手機畫面上有提示，鏡片上沒有，可能沒看到）。"
-                                k3.any { it.endsWith("eaten") } -> "有問題：畫面已經關了還在攔鍵。"
+                                k3.any { it.contains(" eaten") } -> "有問題：畫面已經關了還在攔鍵。"
                                 else -> "正常：畫面關掉後鍵是放行的（${k3.size} 個）。"
                             } + "\n")
 

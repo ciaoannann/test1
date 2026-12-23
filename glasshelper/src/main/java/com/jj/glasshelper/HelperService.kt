@@ -159,7 +159,7 @@ class HelperService : AccessibilityService() {
                 if (name != null && l != null) {
                     val id = event.scanCode * 1000 + event.keyCode
                     if (event.action == android.view.KeyEvent.ACTION_DOWN) {
-                        if (l.isShown()) {
+                        if (l.isShown() || event.eventTime < l.eatUntil) {
                             eaten.add(id)
                             if (event.repeatCount == 0) {
                                 l.send("KEY $name ${event.eventTime} eaten")
