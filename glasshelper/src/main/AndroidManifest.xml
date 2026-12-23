@@ -2,10 +2,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- 只在眼鏡連著的那個區域網路裡用：把配對碼交給手機上的 Rokid 探測、把鏡腿按了哪個鍵告訴手機上的 GlassTalk；不連外面的網站 -->
+    <!-- 只在眼鏡連著的那個區域網路裡用：把配對碼交給手機上的 Rokid 探測、把鏡腿按了哪個鍵告訴手機上的 GlassTalk、連到手機拿要顯示在鏡片上的字跟圖；不連外面的網站 -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- 只用來問「這個網路的閘道是誰」：眼鏡連手機熱點的時候，閘道就是手機，鏡腿的訊號直接送給它 -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- 小實驗：手機說要顯示東西的時候，把睡著的鏡片叫醒幾秒 -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- 只為了看得到眼鏡自己的錄影服務，才能請它錄鏡片畫面 -->
     <!-- 錄影那幾十秒要以「前景服務」的身分跑，眼鏡才不會把它當成背景程式擋掉 -->

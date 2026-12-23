@@ -148,7 +148,11 @@ class HelperService : AccessibilityService() {
     override fun onKeyEvent(event: android.view.KeyEvent?): Boolean {
         try {
             if (event != null && event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                keyName(event)?.let { if (sendQ.size < 50) sendQ.offer(it) }
+                keyName(event)?.let {
+                    if (sendQ.size < 50) sendQ.offer(it)
+                    // 小實驗：鏡片連線連著的時候，同一個鍵也走那條線送一份（原本那條廣播照舊，不受影響）
+                    lens?.send("KEY $it ${event.eventTime}")
+                }
             }
         } catch (_: Exception) {
         }
@@ -179,15 +183,20 @@ class HelperService : AccessibilityService() {
     private var scrolls = 0
     private var lastAct = 0L
 
+    private var lens: LensLink? = null
+
     override fun onServiceConnected() {
         running = this
         startRelay()
         startSender()
+        try { lens = LensLink(this).also { it.start() } } catch (_: Throwable) {}
     }
 
     override fun onDestroy() {
         running = null
         sending = false
+        try { lens?.stop() } catch (_: Throwable) {}
+        lens = null
         try { server?.close() } catch (_: Exception) {}
         super.onDestroy()
     }

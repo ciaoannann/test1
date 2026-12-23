@@ -1325,7 +1325,7 @@ echo "== 結束 =="
                   val rlog = "/sdcard/Android/data/com.jj.glasshelper/files/rec.log"
                   if (!stopOnly) {
                     stage = "看眼鏡上的小幫手是哪一版"
-                    val want = "0.10.0"
+                    val want = HELPER_WANT
                     val have = wadbRun(d, "dumpsys package com.jj.glasshelper | grep versionName", 10_000L)
                     sb.append("眼鏡上的小幫手：${have.trim().ifEmpty { "沒裝" }.take(60)}\n")
                     val svc = wadbRun(d, "dumpsys package com.rokid.os.sprite.record | grep -e versionName -e RecordingService | head -4", 10_000L)
@@ -1487,7 +1487,7 @@ echo "== 結束 =="
                     sb.append("連不上眼鏡。先確認無線偵錯開著、連線埠對。\n")
                 } else {
                     stage = "看眼鏡上的小幫手是哪一版"
-                    val want = "0.10.0"
+                    val want = HELPER_WANT
                     val have = wadbRun(d, "dumpsys package com.jj.glasshelper | grep versionName", 10_000L)
                     sb.append("眼鏡上的小幫手：${have.trim().ifEmpty { "沒裝" }.take(60)}\n")
                     if (!have.contains("versionName=$want")) {
@@ -1562,6 +1562,291 @@ echo "== 結束 =="
             }
             val stamp = SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date())
             report = "Rokid 探測報告（鏡片圖片測試）$stamp\n\n$sb"
+            status(report)
+        }.start()
+    }
+
+
+    // 探測裡帶的小幫手是哪一版（跟 glasshelper/build.gradle.kts 的 versionName 一樣）
+    private val HELPER_WANT = "0.11.0"
+
+    /**
+     * 小實驗（眼鏡 App 第一步）：眼鏡上的小幫手主動連到手機，手機送一行字、一張圖過去，小幫手直接畫在鏡片最上層。
+     * 要回答的五個問題：疊層蓋不蓋得住桌面、睡著叫不叫得醒、熱點上連不連得到、鏡腿的鍵收不收得到、連著穩不穩。
+     * 不改眼鏡的設定；中間會讓鏡片睡一下再叫醒（看叫不叫得醒）。完全不碰 GlassTalk。
+     */
+    private fun runLinkTest() {
+        val ip = etIp.text.toString().trim()
+        val port = etConn.text.toString().trim().toIntOrNull()
+        if (ip.isEmpty() || port == null) {
+            Toast.makeText(this, "位址和連線埠要填", Toast.LENGTH_LONG).show()
+            return
+        }
+        status("正在連 $ip:$port …")
+        Thread {
+            val sb = StringBuilder("== 鏡片連線小實驗 $ip:$port ==\n")
+            var stage = "開始"
+            var server: java.net.ServerSocket? = null
+            var sock: java.net.Socket? = null
+            try {
+                val d = WirelessAdb.get(this)
+                fun reconnect(): Boolean {
+                    for (i in 1..4) {
+                        try { d.disconnect() } catch (_: Exception) {}
+                        try { if (d.connect(ip, port)) return true } catch (_: Exception) {}
+                        Thread.sleep(1500)
+                    }
+                    return false
+                }
+                fun one(cmd: String, ms: Long = 10_000L) = wadbRun(d, cmd, ms).trim().replace("\n", "／")
+                fun saveShot(tag: String) {
+                    val b64 = wadbRun(d, "screencap -p 2>/dev/null | base64", 60_000L)
+                    val clean = b64.substringBefore("（失敗").filter { it.isLetterOrDigit() || it == '+' || it == '/' || it == '=' }
+                    val bytes = try { android.util.Base64.decode(clean, android.util.Base64.DEFAULT) } catch (e: Exception) { ByteArray(0) }
+                    if (bytes.size < 500) { sb.append("  截圖沒拿到（只有 ${bytes.size} 位元組）\n"); return }
+                    val stamp = SimpleDateFormat("MMdd-HHmmss", Locale.US).format(Date())
+                    val name = "lens-link-$tag-$stamp.png"
+                    val pv = ContentValues().apply {
+                        put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                        put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                        put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/RokidProbe")
+                    }
+                    val puri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, pv)
+                    if (puri != null) contentResolver.openOutputStream(puri)?.use { it.write(bytes) }
+                    // 截圖是不是全黑，手機自己先看一下（Claude 看不到相簿，至少報告裡有數字）
+                    var lit = -1
+                    try {
+                        val bm = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        if (bm != null) {
+                            var n = 0
+                            val px = IntArray(bm.width * bm.height)
+                            bm.getPixels(px, 0, bm.width, 0, 0, bm.width, bm.height)
+                            for (c in px) if (((c shr 8) and 0xFF) > 40) n++
+                            lit = n
+                            runOnUiThread { shot?.setImageBitmap(bm) }
+                        }
+                    } catch (_: Exception) {
+                    }
+                    sb.append("  截圖 ${bytes.size / 1024} KB，亮的點有 $lit 個，存到相簿 Pictures/RokidProbe/$name\n")
+                }
+                stage = "連線"
+                if (!reconnect()) {
+                    sb.append("連不上眼鏡（無線偵錯）。先確認它開著、連線埠對。\n")
+                } else {
+                    // 先把手機這邊的門開好，眼鏡一起來就連得到
+                    stage = "在手機上開門"
+                    server = java.net.ServerSocket()
+                    server.reuseAddress = true
+                    server.bind(java.net.InetSocketAddress(47820))
+                    server.soTimeout = 45_000
+                    val mine = ArrayList<String>()
+                    try {
+                        for (ni in java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
+                            if (!ni.isUp || ni.isLoopback) continue
+                            for (a in java.util.Collections.list(ni.inetAddresses)) if (a is java.net.Inet4Address) mine.add("${ni.name}=${a.hostAddress}")
+                        }
+                    } catch (_: Exception) {
+                    }
+                    sb.append("手機的位址：${mine.joinToString(" ")}\n")
+                    sb.append("眼鏡的路由：${one("ip route | head -4")}\n")
+
+                    stage = "看眼鏡上的小幫手是哪一版"
+                    val have = wadbRun(d, "dumpsys package com.jj.glasshelper | grep versionName", 10_000L)
+                    sb.append("眼鏡上的小幫手：${have.trim().ifEmpty { "沒裝" }.take(60)}\n")
+                    if (!have.contains("versionName=$HELPER_WANT")) {
+                        stage = "把新版小幫手送到眼鏡"
+                        status("正在把新版小幫手送到眼鏡…")
+                        val apk = assets.open("GlassHelper.apk").use { it.readBytes() }
+                        d.openStream("exec:cat > /data/local/tmp/gh.apk").use { st ->
+                            val os = st.openOutputStream()
+                            var off = 0
+                            while (off < apk.size) {
+                                val n = minOf(32768, apk.size - off)
+                                os.write(apk, off, n)
+                                off += n
+                            }
+                            os.flush()
+                        }
+                        Thread.sleep(800)
+                        if (!reconnect()) throw RuntimeException("送完檔案後連不回眼鏡")
+                        val size = wadbRun(d, "wc -c < /data/local/tmp/gh.apk", 10_000L).trim().lineSequence().firstOrNull().orEmpty()
+                        if (size.trim() != apk.size.toString()) throw RuntimeException("檔案沒送完整（$size／${apk.size}）")
+                        stage = "安裝小幫手"
+                        status("正在眼鏡上安裝小幫手…")
+                        val inst = wadbRun(d, "pm install -r /data/local/tmp/gh.apk 2>&1", 90_000L)
+                        wadbRun(d, "rm -f /data/local/tmp/gh.apk", 8_000L)
+                        sb.append("安裝結果：${inst.trim().replace("\n", "／").take(200)}\n")
+                        if (!inst.contains("Success")) throw RuntimeException("小幫手裝不上去")
+                        sb.append("給權限、啟動開機服務：${one("pm grant com.jj.glasshelper android.permission.WRITE_SECURE_SETTINGS 2>&1; am start-foreground-service -n com.jj.glasshelper/.BootService 2>&1 | tail -1", 20_000L).take(200)}\n")
+                    }
+                    sb.append("無障礙開著的服務：${one("settings get secure enabled_accessibility_services").take(200)}\n")
+
+                    stage = "等眼鏡連過來"
+                    status("等眼鏡上的小幫手連過來（最多 45 秒）…")
+                    val tWait = System.currentTimeMillis()
+                    sock = try { server.accept() } catch (e: java.net.SocketTimeoutException) { null }
+                    if (sock == null) {
+                        sb.append("【問題二：連不到】等了 45 秒，眼鏡沒有連過來。\n")
+                        sb.append("  無障礙開著的服務（再看一次）：${one("settings get secure enabled_accessibility_services").take(200)}\n")
+                        sb.append("  小幫手的行程：${one("ps -A | grep glasshelper").take(200)}\n")
+                        sb.append("  眼鏡看得到手機嗎：${one("ping -c 2 -W 2 ${mine.firstOrNull { it.startsWith("ap") || it.startsWith("wlan") || it.startsWith("swlan") }?.substringAfter('=') ?: "192.168.47.1"} 2>&1 | tail -2", 12_000L).take(200)}\n")
+                    } else {
+                        val s = sock
+                        s.tcpNoDelay = true
+                        sb.append("【問題二：連得到】眼鏡在 ${(System.currentTimeMillis() - tWait) / 100 / 10.0} 秒後連過來了，來自 ${s.inetAddress.hostAddress}\n")
+                        val q = java.util.concurrent.LinkedBlockingQueue<String>()
+                        val keys = java.util.concurrent.CopyOnWriteArrayList<String>()
+                        val os = s.getOutputStream()
+                        Thread {
+                            try {
+                                val br = s.getInputStream().bufferedReader(Charsets.UTF_8)
+                                while (true) {
+                                    val l = br.readLine() ?: break
+                                    if (l.startsWith("KEY ")) keys.add(l.substring(4).substringBefore(' ')) else q.offer(l)
+                                }
+                            } catch (_: Exception) {
+                            }
+                            q.offer("CLOSED")
+                        }.apply { isDaemon = true }.start()
+                        fun tx(line: String) { synchronized(os) { os.write((line + "\n").toByteArray(Charsets.UTF_8)); os.flush() } }
+                        fun waitFor(prefix: String, ms: Long): String? {
+                            val end = System.currentTimeMillis() + ms
+                            while (true) {
+                                val left = end - System.currentTimeMillis()
+                                if (left <= 0) return null
+                                val l = q.poll(left, java.util.concurrent.TimeUnit.MILLISECONDS) ?: return null
+                                if (l.startsWith(prefix)) return l
+                                if (l == "CLOSED") { q.offer(l); return null }
+                                if (l.startsWith("ERR")) sb.append("  眼鏡回報：$l\n")
+                            }
+                        }
+                        fun b64(t: String) = android.util.Base64.encodeToString(t.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
+                        fun pings(n: Int, gapMs: Long): String {
+                            val rt = ArrayList<Long>()
+                            var lost = 0
+                            for (i in 1..n) {
+                                val t0 = System.nanoTime()
+                                try { tx("PING $i") } catch (_: Exception) { lost++; continue }
+                                if (waitFor("PONG $i", 2000) != null) rt.add((System.nanoTime() - t0) / 1_000_000) else lost++
+                                if (gapMs > 0) Thread.sleep(gapMs)
+                            }
+                            return if (rt.isEmpty()) "全部沒回（$lost 次）" else "來回 ${rt.size} 次，最快 ${rt.min()} 毫秒、平均 ${rt.sum() / rt.size} 毫秒、最慢 ${rt.max()} 毫秒，沒回 $lost 次"
+                        }
+
+                        stage = "打招呼"
+                        sb.append("眼鏡說：${waitFor("HELLO", 5000) ?: "（沒打招呼）"}\n")
+                        sb.append("一來一回要多久：${pings(10, 100)}\n")
+
+                        stage = "送一行字"
+                        status("請看鏡片：應該出現一段綠色的字（8 秒）…")
+                        sb.append("\n【問題一之一：送一行字】\n")
+                        sb.append("  送之前最前面的畫面：${one("dumpsys activity activities | grep topResumedActivity | head -1").take(160)}\n")
+                        one("input keyevent KEYCODE_WAKEUP")
+                        tx("SHOW 8000 1 " + b64("眼鏡 App 連線成功。\n這行字是手機送過來，\n由眼鏡自己畫在鏡片上的。\n\n看得到這段字，就代表\n這條路是通的。"))
+                        sb.append("  眼鏡回報：${waitFor("SHOWN", 4000) ?: "（沒回報畫出來）"}\n")
+                        Thread.sleep(1500)
+                        saveShot("text")
+
+                        stage = "送整張圖"
+                        status("請看鏡片：應該換成一張圖（8 秒）…")
+                        sb.append("\n【問題一之二：送整張圖】\n")
+                        val bm = android.graphics.Bitmap.createBitmap(480, 640, android.graphics.Bitmap.Config.ARGB_8888)
+                        run {
+                            val cv = android.graphics.Canvas(bm)
+                            cv.drawColor(android.graphics.Color.BLACK)
+                            val g = 0xFF40FF5E.toInt()
+                            val dim = 0xFF1E8A32.toInt()
+                            val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+                            p.style = android.graphics.Paint.Style.STROKE; p.strokeWidth = 2f; p.color = dim
+                            cv.drawRoundRect(android.graphics.RectF(20f, 20f, 460f, 620f), 18f, 18f, p)
+                            p.style = android.graphics.Paint.Style.FILL; p.color = g; p.textSize = 34f
+                            cv.drawText("整張圖測試", 44f, 80f, p)
+                            p.color = dim; p.textSize = 20f
+                            cv.drawText("手機畫好 480×640，眼鏡原樣貼上", 44f, 112f, p)
+                            // 一個長條圖：Nexus 每個月出了幾版（7 到 12 月，從它的程式倉庫數出來的）
+                            val vals = intArrayOf(51, 24, 10, 8, 14, 2)
+                            val labs = arrayOf("7", "8", "9", "10", "11", "12")
+                            val baseY = 430f
+                            for (i in vals.indices) {
+                                val x = 60f + i * 64f
+                                val hgt = vals[i] * 4.6f
+                                p.color = g
+                                cv.drawRoundRect(android.graphics.RectF(x, baseY - hgt, x + 40f, baseY), 6f, 6f, p)
+                                p.textSize = 20f
+                                cv.drawText(vals[i].toString(), x + 20f - p.measureText(vals[i].toString()) / 2, baseY - hgt - 8f, p)
+                                p.color = dim
+                                cv.drawText(labs[i], x + 20f - p.measureText(labs[i]) / 2, baseY + 26f, p)
+                            }
+                            p.color = dim; p.strokeWidth = 2f
+                            cv.drawLine(50f, baseY, 440f, baseY, p)
+                            p.textSize = 20f
+                            cv.drawText("每月出版次數（月）", 44f, 490f, p)
+                            // 細線、圓、八階亮度：看細節糊不糊
+                            for (i in 0..7) {
+                                val v = 32 + i * 31
+                                p.color = android.graphics.Color.rgb(v * 64 / 255, v, v * 94 / 255)
+                                cv.drawRect(44f + i * 50f, 520f, 86f + i * 50f, 560f, p)
+                            }
+                            p.color = g; p.style = android.graphics.Paint.Style.STROKE; p.strokeWidth = 1f
+                            for (i in 0..5) cv.drawLine(44f + i * 6f, 575f, 44f + i * 6f, 600f, p)
+                            cv.drawCircle(130f, 588f, 12f, p)
+                            p.style = android.graphics.Paint.Style.FILL; p.textSize = 16f
+                            cv.drawText("小字 16：細節清不清楚", 160f, 594f, p)
+                        }
+                        val bos = java.io.ByteArrayOutputStream()
+                        bm.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bos)
+                        val png = bos.toByteArray()
+                        val tImg = System.currentTimeMillis()
+                        synchronized(os) { os.write(("IMG 8000 1 ${png.size}\n").toByteArray()); os.write(png); os.flush() }
+                        sb.append("  圖檔 ${png.size} 位元組\n")
+                        sb.append("  眼鏡回報：${waitFor("GOTIMG", 6000) ?: "（沒回報收到）"}\n")
+                        val shown = waitFor("SHOWN", 4000)
+                        sb.append("  眼鏡回報：${shown ?: "（沒回報畫出來）"}；從送出到畫好 ${System.currentTimeMillis() - tImg} 毫秒\n")
+                        Thread.sleep(1500)
+                        saveShot("image")
+
+                        stage = "睡著叫醒"
+                        status("測試：讓鏡片睡著，再叫醒它（幾秒）…")
+                        sb.append("\n【問題一之三：睡著叫不叫得醒】\n")
+                        tx("HIDE"); waitFor("HIDDEN", 3000)
+                        one("input keyevent KEYCODE_SLEEP")
+                        Thread.sleep(2500)
+                        sb.append("  睡下去之後：${one("dumpsys power | grep mWakefulness= | head -1").take(80)}\n")
+                        tx("SHOW 6000 1 " + b64("鏡片剛剛睡著了，\n這行字把它叫醒。"))
+                        sb.append("  眼鏡回報：${waitFor("SHOWN", 4000) ?: "（沒回報畫出來）"}\n")
+                        Thread.sleep(2000)
+                        sb.append("  送字之後：${one("dumpsys power | grep mWakefulness= | head -1").take(80)}\n")
+                        saveShot("wake")
+
+                        stage = "鏡腿的鍵"
+                        keys.clear()
+                        status("現在請「點一下鏡腿」，再「往前滑一下」（有 12 秒）…")
+                        sb.append("\n【問題三：鏡腿的鍵收不收得到】\n")
+                        tx("SHOW 12000 1 " + b64("請點一下鏡腿，\n再往前滑一下。\n\n（12 秒）"))
+                        Thread.sleep(12_500)
+                        sb.append("  這條線收到的鍵：${if (keys.isEmpty()) "（一個都沒有）" else keys.joinToString(" ")}\n")
+
+                        stage = "連著穩不穩"
+                        status("最後看連線穩不穩（30 秒，不用做什麼）…")
+                        sb.append("\n【問題五的一部分：連著 30 秒】\n")
+                        val st0 = run { tx("STAT"); waitFor("STAT", 3000) }
+                        sb.append("  每秒一來一回：${pings(30, 1000)}\n")
+                        val st1 = run { tx("STAT"); waitFor("STAT", 3000) }
+                        sb.append("  開始：${st0 ?: "?"}\n  結束：${st1 ?: "?"}\n")
+                        sb.append("  （電量只看 30 秒看不出掉多快，要另外做長時間的測試）\n")
+                        tx("HIDE"); waitFor("HIDDEN", 2000)
+                        sb.append("\n還沒測：問題四（眼鏡重開機後會不會自己起來連回來）。\n")
+                    }
+                    try { d.disconnect() } catch (_: Exception) {}
+                }
+            } catch (e: Exception) {
+                sb.append("失敗在「$stage」：${e.javaClass.simpleName} ${(e.message ?: "").take(160)}\n")
+            } finally {
+                try { sock?.close() } catch (_: Exception) {}
+                try { server?.close() } catch (_: Exception) {}
+            }
+            val stamp = SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date())
+            report = "Rokid 探測報告（鏡片連線小實驗）$stamp\n\n$sb"
             status(report)
         }.start()
     }
@@ -1786,6 +2071,10 @@ echo "== 結束 =="
         root.addView(Button(this).apply {
             text = "守著等眼鏡連上，一連上就敲門（3 分鐘）"
             setOnClickListener { runWatch() }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        root.addView(Button(this).apply {
+            text = "鏡片連線小實驗（眼鏡連手機，送一行字跟一張圖到鏡片，約 1 分半）"
+            setOnClickListener { runLinkTest() }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(Button(this).apply {
             text = "回音診斷（回音時按一次、正常時也按一次）"
