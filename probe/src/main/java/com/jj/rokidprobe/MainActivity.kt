@@ -1778,7 +1778,7 @@ echo "== 結束 =="
                             sb.append("\n【第二段：點三下，我們的畫面要關掉】\n")
                             keys.clear(); lines.clear()
                             status("請看鏡片照著做：連點三下鏡腿（15 秒內）…")
-                            tx("SHOW 30000 1 " + b64("第二段（15 秒內）\n\n請連點三下鏡腿。\n\n這個畫面應該會關掉，\n回到 Rokid。"))
+                            tx("SHOW 30000 1 " + b64("第二段（15 秒內）\n\n請連點三下鏡腿。\n\n這個畫面應該會關掉，\n回到 Rokid。\n\n關掉之後，\n請再點一下鏡腿。"))
                             waitFor("SHOWN", 4000)
                             val hid = waitFor("HIDDEN", 15_000)
                             Thread.sleep(1500)
