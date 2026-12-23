@@ -419,7 +419,7 @@ class MainActivity : Activity() {
             // 下面五段都是用 root 跟系統問的，只挑跟我們有關的幾行。問不到就寫問不到，不影響寄信。
             // 系統日誌要最先抓：後面幾段查詢自己會在日誌裡洗出一大堆字，晚抓就只剩最後一秒
             extra.append(rootSection("回音相關：藍牙通話有沒有開消回音、用哪種音質（最近的系統日誌）",
-                "logcat -d -t 30000 | grep -i -e nrec -e 'echo' -e 'AcousticEcho' -e 'aec' -e 'wbs' -e 'msbc' -e 'cvsd' -e 'swb' -e 'setParameters.*bt' -e 'audioConnected' -e 'SCO' | grep -v -e AppsFilter -e glasstalk | tail -60", 7000))
+                "logcat -d -t 30000 | grep -e NREC -e nrec -e 'bt_headset' -e 'AcousticEcho' -e 'echo_reference' -e ' AEC' -e 'aec_' -e 'mSBC' -e 'CVSD' -e 'bt_wbs' -e 'bt_swb' -e 'BT_SCO' -e 'bt_sco' -e 'SCO-' -e 'eSCO' -e 'ScoSocket' -e 'audioConnected' -e 'HeadsetStateMachine' | grep -v -e AppsFilter -e glasstalk -e 'scope=' | tail -60", 7000))
             extra.append(rootSection("回音相關：手機現在掛在收音上的處理（消回音、降噪）",
                 "dumpsys media.audio_flinger | grep -i -B2 -A12 'Effect' | grep -i -e 'aec' -e 'echo' -e 'noise' -e 'ns' -e 'name' -e 'session' | head -30; dumpsys audio | grep -i -e nrec -e 'bt_headset' | head -10", 3500))
             extra.append(rootSection("藍牙：眼鏡連了哪幾條、最近的連線變化",

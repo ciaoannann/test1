@@ -2390,6 +2390,8 @@ class MirrorService : AccessibilityService() {
                         .append(':').append(text.length)
                     // 使用者在設定裡同意之後，才多記每段的前幾個字
                     if (snippets) shape.append('「').append(text.take(8)).append('」')
+                    // 四個字以內的多半是 App 自己的小標籤（例如排隊中、時間），不是對話內容；記下來才分得出「排在最底下、還沒送出的那句」
+                    else if (text.length <= 4) shape.append('「').append(text).append('」')
                 }
             }
         }
