@@ -1177,8 +1177,12 @@ echo "== 結束 =="
             addView(shot, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(out)
         }
-        root.addView(ScrollView(this).apply { addView(inner) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-        setContentView(root)
+        // 按鈕越加越多，整頁都要能上下滑：按鈕、截圖、結果文字全部放進同一個可以滑的框
+        root.addView(inner, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        setContentView(ScrollView(this).apply {
+            isFillViewport = true
+            addView(root, android.view.ViewGroup.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        })
     }
 
     private fun run() {
