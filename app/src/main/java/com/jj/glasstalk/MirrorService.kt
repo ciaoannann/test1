@@ -1637,12 +1637,44 @@ class MirrorService : AccessibilityService() {
                 showTranscript()
             }
             "KEY_LEFT", "KEY_UP", "KEY_RIGHT", "KEY_DOWN" -> {
-                if (now - lastSwipeAt < 500L) return
+                if (now - lastSwipeAt < 300L) return
                 lastSwipeAt = now
-                val earlier = key == "KEY_LEFT" || key == "KEY_UP"
-                DiagLog.add("鏡腿", "滑一下（$key）：" + (if (earlier) "往回看" else "往最新"))
-                pageTranscript(earlier)
+                // 跟眼鏡自己的音量頁同一個方向：右（往後滑的那個鍵）大聲，左小聲。翻字幕改由手機音量鍵負責。
+                val louder = key == "KEY_RIGHT" || key == "KEY_DOWN"
+                DiagLog.add("鏡腿", "滑一下（$key）：" + templeVolume(louder))
             }
+        }
+    }
+
+    /**
+     * 鏡腿滑動調音量：調的是「現在正在用的那一條」。
+     * 通話模式（Claude 選「藍牙」出口時）調通話音量；一般模式（選 Glasses 出口時）調媒體音量。
+     * 媒體音量在這支手機有 150 格，一格一格調幾乎沒感覺，所以一次走十五分之一。
+     */
+    private fun templeVolume(louder: Boolean): String {
+        return try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val inCall = am.mode == AudioManager.MODE_IN_COMMUNICATION || am.mode == AudioManager.MODE_IN_CALL
+            val stream = if (!inCall) AudioManager.STREAM_MUSIC else if (am.isBluetoothScoOn) 6 else AudioManager.STREAM_VOICE_CALL
+            val name = when (stream) { AudioManager.STREAM_MUSIC -> "媒體"; 6 -> "藍牙通話"; else -> "通話" }
+            val max = am.getStreamMaxVolume(stream)
+            val before = am.getStreamVolume(stream)
+            val step = (max / 15).coerceAtLeast(1)
+            val want = (before + (if (louder) step else -step)).coerceIn(if (inCall) 1 else 0, max)
+            try {
+                am.setStreamVolume(stream, want, 0)
+            } catch (_: Throwable) {
+            }
+            var after = am.getStreamVolume(stream)
+            if (after == before && want != before) {
+                // 有些手機不讓直接設通話那條，改用「調最相關的那一條」
+                am.adjustVolume(if (louder) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, 0)
+                after = am.getStreamVolume(stream)
+            }
+            (if (louder) "大聲一點" else "小聲一點") + "，$name $before → $after（最大 $max）" +
+                (if (after == before) (if (want == before) "，已經到底了" else "，系統沒讓它動") else "")
+        } catch (t: Throwable) {
+            "調音量失敗：" + t.javaClass.simpleName
         }
     }
 
