@@ -1336,8 +1336,10 @@ echo "== 結束 =="
                     val started = wadbRun(d, "rm -f $out $rlog; logcat -c; if command -v setsid >/dev/null 2>&1; then (setsid sh -c '$job' >/data/local/tmp/gt-rr.log 2>&1 </dev/null &); echo setsid; else (nohup sh -c '$job' >/data/local/tmp/gt-rr.log 2>&1 </dev/null &); echo nohup; fi; sleep 1", 12_000L)
                     sb.append("交代眼鏡：${started.trim().replace("\n", " ").take(60)}\n")
                     try { d.disconnect() } catch (_: Exception) {}
-                    sb.append("5 秒後開始錄。錄夠了回來按「停止，把影片拿回來」。最長 5 分鐘，時間到它會自己停。\n")
+                    recMark(System.currentTimeMillis() + 4000L)
+                    sb.append("5 秒後開始錄（上面那顆按鈕會倒數、計時）。錄夠了回來按「停止，把影片拿回來」。最長 5 分鐘，時間到它會自己停。\n注意：至少錄 20 秒，而且鏡片上要有畫面。太短或整段都是黑的，檔案不到 300 KB，眼鏡自己的錄影功能會把它丟掉。\n")
                   } else {
+                    recMark(0L)
                     stage = "叫眼鏡停止錄影"
                     status("正在叫眼鏡停止錄影…")
                     val stop = wadbRun(d, "am start-foreground-service -n com.jj.glasshelper/.RecService --ez stop true 2>&1", 12_000L)
@@ -1358,6 +1360,8 @@ echo "== 結束 =="
                     val clean = b64.substringBefore("（失敗").filter { it.isLetterOrDigit() || it == '+' || it == '/' || it == '=' }
                     val bytes = try { android.util.Base64.decode(clean, android.util.Base64.DEFAULT) } catch (e: Exception) { ByteArray(0) }
                     if (bytes.size < 2000) {
+                        if (sb.contains("less than 300 KB"))
+                            sb.insert(0, "這次沒有影片：錄得太短，或鏡片上幾乎沒有畫面，檔案不到 300 KB，被眼鏡自己的錄影功能丟掉了（這是它的規矩，不是壞掉）。\n再錄一次：至少 20 秒，而且讓鏡片上有東西在動（叫 Hi Rokid、或讓字幕跑）。\n\n")
                         sb.append("影片沒拿到（只有 ${bytes.size} 位元組）。\n")
                     } else {
                         val stamp = SimpleDateFormat("MMdd-HHmmss", Locale.US).format(Date())
@@ -1480,11 +1484,40 @@ echo "== 結束 =="
         }.start()
     }
 
+    // ── 錄鏡片的倒數和計時：寫在「開始錄」那顆按鈕上（倒數 5 秒 → 錄影中 mm:ss），回到這個畫面也接得上 ──
+    private val REC_IDLE = "● 開始錄鏡片（眼鏡自己的錄影；按了 5 秒後開始，最長 5 分鐘）"
+    private var btnRec: Button? = null
+    private val recUi = android.os.Handler(android.os.Looper.getMainLooper())
+    private val recTick = object : Runnable {
+        override fun run() {
+            val at = getSharedPreferences("probe", MODE_PRIVATE).getLong("recAt", 0L)
+            val b = btnRec
+            if (at <= 0L || b == null) { b?.text = REC_IDLE; return }
+            val now = System.currentTimeMillis()
+            when {
+                now < at -> b.text = "● ${((at - now + 999) / 1000)} 秒後開始錄…（現在讓鏡片上有畫面）"
+                now - at > 300_000L -> { recMark(0L); b.text = REC_IDLE; return }
+                else -> {
+                    val sec = (now - at) / 1000
+                    b.text = String.format(Locale.US, "● 錄影中 %d:%02d%s", sec / 60, sec % 60, if (sec < 20) "（至少錄 20 秒，太短眼鏡會自己丟掉）" else "（錄夠了按下面的停止）")
+                }
+            }
+            recUi.postDelayed(this, 500L)
+        }
+    }
+
+    /** 記下「幾點開始錄」（0＝沒在錄），並讓按鈕開始或停止跳字。 */
+    private fun recMark(at: Long) {
+        getSharedPreferences("probe", MODE_PRIVATE).edit().putLong("recAt", at).apply()
+        runOnUiThread { recUi.removeCallbacks(recTick); recUi.post(recTick) }
+    }
+
     // ── 眼鏡上的小幫手會把無線偵錯的位址和連線埠報過來（眼鏡每次重開機都會換），這裡收到就自動填好 ──
     @Volatile private var portSock: java.net.DatagramSocket? = null
 
     override fun onResume() {
         super.onResume()
+        recUi.removeCallbacks(recTick); recUi.post(recTick)
         if (portSock != null) return
         Thread {
             try {
@@ -1556,8 +1589,9 @@ echo "== 結束 =="
             setOnClickListener { runRecord() }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(Button(this).apply {
-            text = "● 開始錄鏡片（眼鏡自己的錄影；按了 5 秒後開始，最長 5 分鐘）"
+            text = REC_IDLE
             setOnClickListener { runRokidRecord(false) }
+            btnRec = this
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(Button(this).apply {
             text = "■ 停止，把影片拿回來"
