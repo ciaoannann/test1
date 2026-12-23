@@ -32,6 +32,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- 小實驗：直接在鏡片上畫一張圖，十幾秒後自己關掉。由手機上的 Rokid 探測叫起來 -->
+        <activity
+            android:name=".PicActivity"
+            android:exported="true"
+            android:excludeFromRecents="true" />
         <service
             android:name=".HelperService"
             android:exported="true"

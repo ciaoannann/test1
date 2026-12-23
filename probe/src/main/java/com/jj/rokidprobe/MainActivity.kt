@@ -1290,7 +1290,7 @@ echo "== 結束 =="
                   val rlog = "/sdcard/Android/data/com.jj.glasshelper/files/rec.log"
                   if (!stopOnly) {
                     stage = "看眼鏡上的小幫手是哪一版"
-                    val want = "0.9.1"
+                    val want = "0.10.0"
                     val have = wadbRun(d, "dumpsys package com.jj.glasshelper | grep versionName", 10_000L)
                     sb.append("眼鏡上的小幫手：${have.trim().ifEmpty { "沒裝" }.take(60)}\n")
                     val svc = wadbRun(d, "dumpsys package com.rokid.os.sprite.record | grep -e versionName -e RecordingService | head -4", 10_000L)
@@ -1418,6 +1418,115 @@ echo "== 結束 =="
             }
             val stamp = SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date())
             report = "Rokid 探測報告（眼鏡自己的錄影${if (stopOnly) "：停止並拿回" else "：開始"}）$stamp\n\n$sb"
+            status(report)
+        }.start()
+    }
+
+    /**
+     * 小實驗：請眼鏡上的小幫手直接在鏡片畫一張圖（線條、圓、漸層、點陣圖），看住在眼鏡裡的 App 畫不畫得出真的圖。
+     * 只是顯示 15 秒，不改眼鏡任何設定。順便從眼鏡截一張圖回來，存到相簿，Claude 也看得到結果。
+     */
+    private fun runPicTest() {
+        val ip = etIp.text.toString().trim()
+        val port = etConn.text.toString().trim().toIntOrNull()
+        if (ip.isEmpty() || port == null) {
+            Toast.makeText(this, "位址和連線埠要填", Toast.LENGTH_LONG).show()
+            return
+        }
+        status("正在連 $ip:$port …")
+        Thread {
+            val sb = StringBuilder("== 鏡片圖片測試 $ip:$port ==\n")
+            var stage = "開始"
+            try {
+                val d = WirelessAdb.get(this)
+                fun reconnect(): Boolean {
+                    for (i in 1..4) {
+                        try { d.disconnect() } catch (_: Exception) {}
+                        try { if (d.connect(ip, port)) return true } catch (_: Exception) {}
+                        Thread.sleep(1500)
+                    }
+                    return false
+                }
+                stage = "連線"
+                if (!reconnect()) {
+                    sb.append("連不上眼鏡。先確認無線偵錯開著、連線埠對。\n")
+                } else {
+                    stage = "看眼鏡上的小幫手是哪一版"
+                    val want = "0.10.0"
+                    val have = wadbRun(d, "dumpsys package com.jj.glasshelper | grep versionName", 10_000L)
+                    sb.append("眼鏡上的小幫手：${have.trim().ifEmpty { "沒裝" }.take(60)}\n")
+                    if (!have.contains("versionName=$want")) {
+                        stage = "把新版小幫手送到眼鏡"
+                        status("正在把新版小幫手送到眼鏡…")
+                        val apk = assets.open("GlassHelper.apk").use { it.readBytes() }
+                        d.openStream("exec:cat > /data/local/tmp/gh.apk").use { st ->
+                            val os = st.openOutputStream()
+                            var off = 0
+                            while (off < apk.size) {
+                                val n = minOf(32768, apk.size - off)
+                                os.write(apk, off, n)
+                                off += n
+                            }
+                            os.flush()
+                        }
+                        Thread.sleep(800)
+                        if (!reconnect()) throw RuntimeException("送完檔案後連不回眼鏡")
+                        val size = wadbRun(d, "wc -c < /data/local/tmp/gh.apk", 10_000L).trim().lineSequence().firstOrNull().orEmpty()
+                        sb.append("送到眼鏡：$size／${apk.size} 位元組\n")
+                        if (size.trim() != apk.size.toString()) throw RuntimeException("檔案沒送完整（$size／${apk.size}）")
+                        stage = "安裝小幫手"
+                        status("正在眼鏡上安裝小幫手…")
+                        val inst = wadbRun(d, "pm install -r /data/local/tmp/gh.apk 2>&1", 90_000L)
+                        wadbRun(d, "rm -f /data/local/tmp/gh.apk", 8_000L)
+                        sb.append("安裝結果：${inst.trim().replace("\n", "／").take(200)}\n")
+                        if (!inst.contains("Success")) throw RuntimeException("小幫手裝不上去")
+                        // 重裝之後開機服務跟無障礙會停掉，照錄影那顆的做法叫回來
+                        val grant = wadbRun(d, "pm grant com.jj.glasshelper android.permission.WRITE_SECURE_SETTINGS 2>&1; am start-foreground-service -n com.jj.glasshelper/.BootService 2>&1 | tail -1", 20_000L)
+                        sb.append("給權限、啟動開機服務：${grant.trim().replace("\n", "／").take(200)}\n")
+                    }
+                    stage = "叫小幫手畫圖"
+                    status("請看鏡片：圖應該出現了（15 秒）…")
+                    val plog = "/sdcard/Android/data/com.jj.glasshelper/files/pic.log"
+                    val st = wadbRun(d, "rm -f $plog; input keyevent KEYCODE_WAKEUP; am start -n com.jj.glasshelper/.PicActivity --ei ms 15000 2>&1", 15_000L)
+                    sb.append("啟動：${st.trim().replace("\n", "／").take(300)}\n")
+                    Thread.sleep(3500)
+                    stage = "看現在鏡片最前面是誰"
+                    sb.append("最前面的畫面：${wadbRun(d, "dumpsys activity activities | grep -e topResumedActivity -e mResumedActivity | head -3", 10_000L).trim().replace("\n", "／").take(300)}\n")
+                    sb.append("螢幕狀態：${wadbRun(d, "dumpsys power | grep -e mWakefulness= -e 'Display Power' | head -3", 10_000L).trim().replace("\n", "／").take(200)}\n")
+                    stage = "從眼鏡截圖"
+                    val b64 = wadbRun(d, "screencap -p 2>/dev/null | base64", 60_000L)
+                    val clean = b64.substringBefore("（失敗").filter { it.isLetterOrDigit() || it == '+' || it == '/' || it == '=' }
+                    val bytes = try { android.util.Base64.decode(clean, android.util.Base64.DEFAULT) } catch (e: Exception) { ByteArray(0) }
+                    if (bytes.size < 500) {
+                        sb.append("截圖沒拿到（只有 ${bytes.size} 位元組）。\n")
+                    } else {
+                        val stamp = SimpleDateFormat("MMdd-HHmmss", Locale.US).format(Date())
+                        val pv = ContentValues().apply {
+                            put(MediaStore.Images.Media.DISPLAY_NAME, "lens-pic-test-$stamp.png")
+                            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/RokidProbe")
+                        }
+                        val puri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, pv)
+                        if (puri != null) contentResolver.openOutputStream(puri)?.use { it.write(bytes) }
+                        sb.append("截圖：${bytes.size / 1024} KB，存到相簿 Pictures/RokidProbe/lens-pic-test-$stamp.png（請把這張傳給 Claude）\n")
+                        try {
+                            val bm = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                            if (bm != null) runOnUiThread { shot?.setImageBitmap(bm) }
+                        } catch (_: Exception) {
+                        }
+                    }
+                    Thread.sleep(13_000)
+                    if (reconnect()) {
+                        sb.append("小幫手畫圖的紀錄：\n${wadbRun(d, "cat $plog 2>&1", 10_000L).trim().take(1200)}\n")
+                        sb.append("結束後最前面的畫面：${wadbRun(d, "dumpsys activity activities | grep -e topResumedActivity | head -2", 10_000L).trim().replace("\n", "／").take(200)}\n")
+                    }
+                    try { d.disconnect() } catch (_: Exception) {}
+                }
+            } catch (e: Exception) {
+                sb.append("失敗在「$stage」：${e.javaClass.simpleName} ${(e.message ?: "").take(160)}\n")
+            }
+            val stamp = SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date())
+            report = "Rokid 探測報告（鏡片圖片測試）$stamp\n\n$sb"
             status(report)
         }.start()
     }
@@ -1608,6 +1717,10 @@ echo "== 結束 =="
         root.addView(Button(this).apply {
             text = "■ 停止，把影片拿回來"
             setOnClickListener { runRokidRecord(true) }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        root.addView(Button(this).apply {
+            text = "鏡片圖片測試（小幫手直接在鏡片畫一張圖，15 秒）"
+            setOnClickListener { runPicTest() }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(Button(this).apply {
             text = "照 Claude 開的清單查眼鏡（只看不改）"
