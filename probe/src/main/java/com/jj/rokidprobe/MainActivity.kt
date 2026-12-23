@@ -751,43 +751,65 @@ echo "== 結束 =="
                         }
                         if (pulls.isNotEmpty()) {
                             val stampZ = SimpleDateFormat("MMdd-HHmmss", Locale.US).format(Date())
-                            val zname = "rokid-pull-$stampZ.zip"
-                            sb.append("\n### 抓檔案到手機：下載/RokidProbe/$zname\n")
+                            sb.append("\n### 抓檔案到手機\n")
+                            // 先把要抓的檔案全部包成一個 zip，寫在 App 自己的暫存區
+                            val tmp = java.io.File(cacheDir, "pull-$stampZ.zip")
+                            var grand = 0L
                             try {
-                                val v = android.content.ContentValues().apply {
-                                    put(MediaStore.Downloads.DISPLAY_NAME, zname)
-                                    put(MediaStore.Downloads.MIME_TYPE, "application/zip")
-                                    put(MediaStore.Downloads.RELATIVE_PATH, "Download/RokidProbe")
-                                }
-                                val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v)!!
-                                var grand = 0L
-                                contentResolver.openOutputStream(uri)!!.use { os ->
-                                    java.util.zip.ZipOutputStream(java.io.BufferedOutputStream(os, 1 shl 16)).use { zip ->
-                                        for ((i, pl) in pulls.withIndex()) {
-                                            val w = pl.split(Regex("\\s+"))
-                                            val path = w[1]
-                                            val member = w.getOrNull(2)
-                                            val base = path.substringAfterLast('/')
-                                            val name = if (member == null) base else base.removeSuffix(".apk") + "/" + member
-                                            try {
-                                                val n = pullInto(d, zip, path, member, name) { got ->
-                                                    status("抓第 ${i + 1}／${pulls.size} 個：$name\n已經 ${got / 1_000_000} MB…（全部共 ${(grand + got) / 1_000_000} MB）")
-                                                }
-                                                grand += n
-                                                sb.append("  好了 $name：$n 位元組\n")
-                                            } catch (e: Exception) {
-                                                sb.append("  失敗 $name：${e.javaClass.simpleName} ${(e.message ?: "").take(100)}\n")
-                                                try { zip.closeEntry() } catch (_: Exception) {}
-                                                // 斷線的話重連一次再繼續下一個
-                                                try { d.disconnect() } catch (_: Exception) {}
-                                                try { d.connect(ip, port) } catch (_: Exception) {}
+                                java.util.zip.ZipOutputStream(java.io.BufferedOutputStream(java.io.FileOutputStream(tmp), 1 shl 16)).use { zip ->
+                                    for ((i, pl) in pulls.withIndex()) {
+                                        val w = pl.split(Regex("\\s+"))
+                                        val path = w[1]
+                                        val member = w.getOrNull(2)
+                                        val base = path.substringAfterLast('/')
+                                        val name = if (member == null) base else base.removeSuffix(".apk") + "/" + member
+                                        try {
+                                            val n = pullInto(d, zip, path, member, name) { got ->
+                                                status("抓第 ${i + 1}／${pulls.size} 個：$name\n已經 ${got / 1_000_000} MB…（全部共 ${(grand + got) / 1_000_000} MB）")
                                             }
+                                            grand += n
+                                            sb.append("  好了 $name：$n 位元組\n")
+                                        } catch (e: Exception) {
+                                            sb.append("  失敗 $name：${e.javaClass.simpleName} ${(e.message ?: "").take(100)}\n")
+                                            try { zip.closeEntry() } catch (_: Exception) {}
+                                            try { d.disconnect() } catch (_: Exception) {}
+                                            try { d.connect(ip, port) } catch (_: Exception) {}
                                         }
                                     }
                                 }
-                                sb.append("  全部共 $grand 位元組，存在手機的 下載/RokidProbe/$zname\n")
+                                // 再把 zip 切成每塊 9 MB 以下，存到下載資料夾（連接器一次只能拿 10 MB，所以切小）
+                                val part = 9_000_000
+                                val size = tmp.length()
+                                val parts = ((size + part - 1) / part).toInt().coerceAtLeast(1)
+                                status("在手機上把檔案切成 $parts 塊…")
+                                java.io.FileInputStream(tmp).use { fis ->
+                                    val buf = ByteArray(1 shl 16)
+                                    for (idx in 1..parts) {
+                                        val pname = "rokid-pull-$stampZ.%03d".format(idx)
+                                        val v = android.content.ContentValues().apply {
+                                            put(MediaStore.Downloads.DISPLAY_NAME, pname)
+                                            put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
+                                            put(MediaStore.Downloads.RELATIVE_PATH, "Download/RokidProbe")
+                                        }
+                                        val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v)!!
+                                        var written = 0
+                                        contentResolver.openOutputStream(uri)!!.use { os ->
+                                            while (written < part) {
+                                                val want = minOf(buf.size, part - written)
+                                                val r = fis.read(buf, 0, want)
+                                                if (r < 0) break
+                                                os.write(buf, 0, r); written += r
+                                            }
+                                        }
+                                        sb.append("  第 $idx／$parts 塊：$pname（$written 位元組）\n")
+                                    }
+                                }
+                                sb.append("  全部共 $grand 位元組，切成 $parts 塊存在 下載/RokidProbe/，檔名 rokid-pull-$stampZ.001 到 .%03d\n".format(parts))
+                                sb.append("  把這 $parts 塊都上傳雲端硬碟，Claude 會自己接回去。\n")
                             } catch (e: Exception) {
                                 sb.append("  存檔失敗：${e.javaClass.simpleName} ${(e.message ?: "").take(120)}\n")
+                            } finally {
+                                try { tmp.delete() } catch (_: Exception) {}
                             }
                         }
                     }
