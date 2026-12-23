@@ -1290,7 +1290,7 @@ echo "== 結束 =="
                   val rlog = "/sdcard/Android/data/com.jj.glasshelper/files/rec.log"
                   if (!stopOnly) {
                     stage = "看眼鏡上的小幫手是哪一版"
-                    val want = "0.8.2"
+                    val want = "0.9.0"
                     val have = wadbRun(d, "dumpsys package com.jj.glasshelper | grep versionName", 10_000L)
                     sb.append("眼鏡上的小幫手：${have.trim().ifEmpty { "沒裝" }.take(60)}\n")
                     val svc = wadbRun(d, "dumpsys package com.rokid.os.sprite.record | grep -e versionName -e RecordingService | head -4", 10_000L)
@@ -1327,6 +1327,10 @@ echo "== 結束 =="
                         sb.append("安裝結果：${inst.trim().replace("\n", "／").take(200)}\n")
                         if (!inst.contains("Success")) throw RuntimeException("小幫手裝不上去")
                     }
+                    // 給小幫手「改系統設定」的權限（給一次就一直有），並把它的開機服務叫起來：
+                    // 之後眼鏡重開機，它會自己把無線偵錯打開、把新的連線埠報給手機上的 GlassTalk
+                    val grant = wadbRun(d, "pm grant com.jj.glasshelper android.permission.WRITE_SECURE_SETTINGS 2>&1; dumpsys package com.jj.glasshelper | grep -c 'WRITE_SECURE_SETTINGS: granted=true'; am start-foreground-service -n com.jj.glasshelper/.BootService 2>&1 | tail -1", 20_000L)
+                    sb.append("給小幫手權限、啟動開機服務：${grant.trim().replace("\n", "／").take(200)}\n")
                     stage = "交代錄影"
                     val job = "trap \"\" HUP; sleep 5; am start-foreground-service -n com.jj.glasshelper/.RecService --ei ms 300000 --es out $out"
                     val started = wadbRun(d, "rm -f $out $rlog; logcat -c; if command -v setsid >/dev/null 2>&1; then (setsid sh -c '$job' >/data/local/tmp/gt-rr.log 2>&1 </dev/null &); echo setsid; else (nohup sh -c '$job' >/data/local/tmp/gt-rr.log 2>&1 </dev/null &); echo nohup; fi; sleep 1", 12_000L)
@@ -1345,6 +1349,7 @@ echo "== 結束 =="
                     if (!reconnect()) throw RuntimeException("回頭連不上眼鏡")
                     sb.append("啟動小幫手：${wadbRun(d, "cat /data/local/tmp/gt-rr.log 2>&1; rm -f /data/local/tmp/gt-rr.log", 8_000L).trim().replace("\n", "／").take(300)}\n")
                     sb.append("小幫手的紀錄：\n${wadbRun(d, "cat $rlog 2>&1", 10_000L).trim().take(2500)}\n")
+                    sb.append("小幫手開機服務的紀錄：\n${wadbRun(d, "tail -12 /sdcard/Android/data/com.jj.glasshelper/files/boot.log 2>&1; echo port=\$(getprop service.adb.tls.port)", 10_000L).trim().take(1500)}\n")
                     reconnect()
                     sb.append("錄影服務自己的紀錄：\n${wadbRun(d, "logcat -d 2>/dev/null | grep -e RecordService -e ScreenRecordService -e glasshelper | tail -40", 20_000L).trim().take(4000)}\n")
                     reconnect()

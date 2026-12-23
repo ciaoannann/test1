@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- 只在眼鏡連著的那個區域網路裡用：把配對碼交給手機上的 Rokid 探測、把鏡腿按了哪個鍵告訴手機上的 GlassTalk；不連外面的網站 -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -9,6 +10,12 @@
     <!-- 只為了看得到眼鏡自己的錄影服務，才能請它錄鏡片畫面 -->
     <!-- 錄影那幾十秒要以「前景服務」的身分跑，眼鏡才不會把它當成背景程式擋掉 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- 眼鏡開機後自己起來 -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- 把無線偵錯和自己的無障礙開回來要用。一般 App 拿不到，要由手機上的 Rokid 探測用無線偵錯給一次 -->
+    <uses-permission
+        android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
     <queries>
         <package android:name="com.rokid.os.sprite.record" />
     </queries>
@@ -41,5 +48,16 @@
         <service
             android:name=".RecService"
             android:exported="true" />
+        <!-- 開機後顧著無線偵錯，把新的連線埠報給手機 -->
+        <service
+            android:name=".BootService"
+            android:exported="true" />
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>
