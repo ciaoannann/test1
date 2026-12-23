@@ -10,6 +10,7 @@ object AudioSnap {
     fun deviceName(d: AudioDeviceInfo?): String {
         if (d == null) return "沒有指定"
         val kind = when (d.type) {
+            AudioDeviceInfo.TYPE_BUILTIN_MIC -> "手機自己的麥克風"
             AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "手機聽筒"
             AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "手機喇叭"
             AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "藍牙（通話用的那條）"
@@ -46,6 +47,7 @@ object AudioSnap {
             sb.append("接著的所有出聲裝置：").append(am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).joinToString("、") { deviceName(it) }).append('\n')
         } catch (_: Throwable) {
         }
+        sb.append(micLine(am)).append('\n')
         fun vol(name: String, stream: Int) {
             try {
                 sb.append("音量 ").append(name).append("：").append(am.getStreamVolume(stream)).append("／").append(am.getStreamMaxVolume(stream)).append('\n')
@@ -58,5 +60,24 @@ object AudioSnap {
         sb.append("擴音開著：").append(am.isSpeakerphoneOn).append("，藍牙通話那條開著：").append(am.isBluetoothScoOn)
             .append("，有音樂在播：").append(am.isMusicActive).append("，手機麥克風被系統關掉：").append(am.isMicrophoneMute)
         return sb.toString()
+    }
+
+    /** 現在是哪一支麥克風在收音：問系統目前的收音清單，寫成一句白話。 */
+    fun micLine(am: AudioManager): String {
+        return try {
+            val list = am.activeRecordingConfigurations
+            if (list.isEmpty()) "現在收音的麥克風：沒有 App 在收音"
+            else "現在收音的麥克風：" + list.joinToString("；") { c ->
+                val d = c.audioDevice
+                val who = when (d?.type) {
+                    AudioDeviceInfo.TYPE_BUILTIN_MIC -> "手機自己的麥克風"
+                    AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET -> "眼鏡的麥克風（走藍牙）"
+                    else -> deviceName(d)
+                }
+                who + (if (c.isClientSilenced) "，被系統消音了" else "")
+            }
+        } catch (_: Throwable) {
+            "現在收音的麥克風：讀不到"
+        }
     }
 }

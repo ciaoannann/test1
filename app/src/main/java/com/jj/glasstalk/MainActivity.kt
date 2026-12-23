@@ -427,6 +427,8 @@ class MainActivity : Activity() {
                 "logcat -d -b events -t 3000 | grep -e am_kill -e am_proc_died -e am_proc_start -e am_freeze -e am_unfreeze -e am_low_memory | grep -i -e anthropic -e glasstalk -e rokid | tail -30", 5000))
             extra.append(rootSection("系統日誌：最近跟我們有關的（聲音、藍牙、Claude、Hi Rokid）",
                 "logcat -d -t 20000 | grep -v -e AppsFilter -e 'In isSpeakerphoneOn' -e 'In isBluetoothScoOn' -e 'requestedCommunicationDevice, device: null' -e 'non sticky GC' | grep -i -e anthropic -e glasstalk -e 'rokid' -e 'AudioService' -e 'BluetoothHeadset' -e 'BtScoManager' -e 'AS.BtHelper' -e 'AudioDeviceBroker' -e 'absolute' -e 'avrcp' -e 'A2dp' | grep -v -e 'jj.glasstalk.*DiagLog' | tail -150", 16000))
+            extra.append(rootSection("系統底層：現在收音走哪個裝置",
+                "dumpsys media.audio_flinger | grep -i -e 'Input thread' -e 'Input device' -e 'input devices' -e 'Standby' | head -30; dumpsys media.audio_policy | grep -i -A12 'Inputs dump' | head -40", 3500))
             extra.append(rootSection("眼鏡這條藍牙的音量是誰在管（手機管還是眼鏡自己管）",
                 "settings get global bluetooth_disable_absolute_volume; getprop persist.bluetooth.disableabsvol; dumpsys audio | grep -i -e 'absolute' -e 'avrcp' -e 'STREAM_MUSIC' -A3 | head -40", 3000))
             val text = base + "\n\n== 寄出這一刻手機的聲音狀況 ==\n" + audio + extra + "\n\n== 系統的使用記錄（最近 3 小時；只有 App 名稱和螢幕開關，系統自己記的） ==\n" + usage
