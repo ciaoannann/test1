@@ -159,6 +159,8 @@ class Transcript(private val maxEntries: Int = 400) {
         }
         // 上面插入過幾筆，定位點的位置就往後移幾格
         var lower = anchorEntry + insertedAbove
+        // 清掉過期尾巴時，那些尾巴裡「已經放出來給你看過」的字數。接著補進來的新字先扣掉這麼多，不重播。
+        var credit = 0
         // 定位點以下：往後對，對不到的就是新的話
         for (bi in anchorBlock + 1 until blocks.size) {
             val b = blocks[bi]
@@ -183,8 +185,13 @@ class Transcript(private val maxEntries: Int = 400) {
                 // 紀錄尾巴上如果留著幾筆「現在畫面上已經沒有」的東西（講到一半被改寫的字、暫時出現的字），
                 // 新的話就會被當成插在中間的舊話，鏡片上變成「字從中間冒出來」。
                 // 所以：後面只剩少少幾筆、而且畫面上剩下的段落都對不到它們，就把那幾筆當成過期的清掉。
+                // 12-23 的紀錄：Claude 邊講邊出現的那幾段字，講完之後會被 App 整批換成另一種寫法（字不一樣、段數也不一樣）。
+                // 原本的那一整輪（你那句 + 六段回答，共 7 筆）就全部過期了。以前這裡最多只清 6 筆，7 筆就不清，
+                // 結果之後所有新的話都被插在這 7 筆「前面」當成舊話，鏡片永遠停在那 7 筆上——這就是「字幕卡住」。
+                // 現在：口袋模式（一直跟在對話最底下）時，畫面最下面就是最新的，紀錄裡排在它後面、畫面上又找不到的，
+                // 不管幾筆都是過期的；不在口袋模式時保守一點，最多清 12 筆。
                 val trailing = entries.size - (lower + 1)
-                if (trailing in 1..6) {
+                if (trailing in 1..(if (following) 60 else 12)) {
                     var anyVisible = false
                     for (rest in bi until blocks.size) {
                         for (k in lower + 1 until entries.size) {
@@ -192,7 +199,10 @@ class Transcript(private val maxEntries: Int = 400) {
                         }
                     }
                     if (!anyVisible) {
-                        while (entries.size > lower + 1) entries.removeAt(entries.size - 1)
+                        while (entries.size > lower + 1) {
+                            val gone = entries.removeAt(entries.size - 1)
+                            if (!gone.user && !gone.card) credit += gone.shown.coerceAtMost(gone.text.length)
+                        }
                         changed = true
                     }
                 }
@@ -200,7 +210,13 @@ class Transcript(private val maxEntries: Int = 400) {
                 // 插在中間的是舊話；紀錄裡已經有一模一樣的就不要再插一次（免得越記越亂）
                 if (!atEnd && entries.any { it.user == b.user && it.text == b.text }) continue
                 // 接在最後面的才是新講的話，要一句一句放出來
-                entries.add(lower + 1, Entry(b.user, b.text, b.card, if (atEnd) 0 else b.text.length))
+                // 接在最後面的新字：如果是剛清掉的尾巴「換個寫法」又出現，前面已經看過的份量就不再重播
+                var shown0 = if (atEnd) 0 else b.text.length
+                if (atEnd && !b.user && !b.card && credit > 0) {
+                    shown0 = minOf(b.text.length, credit)
+                    credit -= shown0
+                }
+                entries.add(lower + 1, Entry(b.user, b.text, b.card, shown0))
                 if (atEnd && b.user) lastSyncNewUser = true
                 lower++
                 changed = true
