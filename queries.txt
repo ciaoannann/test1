@@ -1,0 +1,20 @@
+#! 系統總覽：來電、通知、鏡片畫面是誰在畫
+# 這份清單是 Claude 想在眼鏡上查的東西。只看，不改。探測 App 會先把它整份給你看過才跑。
+pm list packages -f
+pm list packages | grep -i -E "rokid|cxr|sprite|glass|launcher|assist|notif|phone|telecom|dialer"
+ps -A | grep -i -E "rokid|cxr|glass|assist|launcher|system_server|surfaceflinger"
+getprop | grep -i -E "rokid|ro.build.version|ro.product|ro.build.display|persist.sys"
+dumpsys window windows | grep -E "Window #|mOwnerUid|package=|ty=|isVisible|mHasSurface" | head -160
+dumpsys activity activities | grep -E "Display #|Task\{|ActivityRecord|mResumedActivity|topResumedActivity|mFocusedApp" | head -80
+dumpsys SurfaceFlinger --list | head -80
+dumpsys display | grep -E "mBaseDisplayInfo|DisplayDeviceInfo|uniqueId|density" | head -20
+dumpsys notification | grep -i -E "NotificationRecord|pkg=|importance=|listener|enabled for|ManagedServiceInfo|component" | head -120
+settings get secure enabled_notification_listeners
+settings get secure enabled_accessibility_services
+dumpsys telecom | head -90
+dumpsys activity services | grep -E "ServiceRecord" | head -120
+dumpsys activity broadcasts | grep -i -E "PHONE_STATE|NOTIFICATION|rokid|cxr" | head -80
+dumpsys input | grep -B2 -A24 PSOC
+find /vendor/usr /system/usr /odm /product -name *.kl
+dumpsys window policy | head -90
+dumpsys accessibility | head -90

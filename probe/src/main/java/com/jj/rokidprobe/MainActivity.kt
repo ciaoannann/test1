@@ -604,6 +604,106 @@ echo "== 結束 =="
         }.start()
     }
 
+    // ───────────── 照清單查眼鏡：Claude 把想查的指令寫在 GitHub 上，這裡抓下來、給使用者看過、同意了才在眼鏡上跑 ─────────────
+
+    private val QUERY_URL = "https://raw.githubusercontent.com/ciaoannann/test1/rokidprobe/queries.txt"
+
+    // 只准「看」的指令。每一段（用 | 接起來的每一截）開頭都要是這裡面的字，而且整行不能有會改東西或串別的指令的符號。
+    private val QUERY_OK = setOf(
+        "dumpsys", "getprop", "pm", "cmd", "cat", "ls", "logcat", "settings", "ip", "ps", "grep", "head", "tail", "wc",
+        "getevent", "find", "stat", "df", "id", "uname", "service", "sort", "uniq", "cut", "tr", "sed", "strings", "du", "date", "wm", "top"
+    )
+
+    private fun queryAllowed(cmd: String): String? {
+        for (bad in listOf(">", ";", "&", "`", "$(", "\n", "\r")) if (cmd.contains(bad)) return "有不准用的符號 $bad"
+        for (seg in cmd.split('|')) {
+            val w = seg.trim().split(Regex("\\s+"))
+            val first = w.firstOrNull().orEmpty()
+            if (first !in QUERY_OK) return "不在允許清單裡：$first"
+            val second = w.getOrNull(1).orEmpty()
+            if (first == "pm" && second !in setOf("list", "path", "dump")) return "pm 只准 list／path／dump"
+            if (first == "settings" && second !in setOf("get", "list")) return "settings 只准 get／list"
+            if (first == "cmd" && second !in setOf("package", "notification", "overlay", "activity", "window") ) return "cmd 只准幾種查詢"
+            if (first == "cmd" && w.drop(2).any { it in setOf("install", "uninstall", "clear", "set", "enable", "disable", "grant", "revoke", "start", "broadcast", "force-stop", "kill", "post", "snooze") }) return "cmd 後面有會改東西的字"
+            if (first == "logcat" && !w.contains("-d")) return "logcat 要加 -d（只倒出來，不一直等）"
+            if (first == "getevent" && !w.any { it.startsWith("-") && it.contains('p') }) return "getevent 只准 -p（列裝置）"
+            if (first == "sed" && w.any { it == "-i" || it.startsWith("-i") }) return "sed 不准 -i"
+            if (first == "top" && !w.contains("-n")) return "top 要加 -n"
+            if (first == "find" && w.any { it in setOf("-delete", "-exec", "-execdir", "-ok") }) return "find 不准刪或執行"
+        }
+        return null
+    }
+
+    private fun runQuery() {
+        val ip = etIp.text.toString().trim()
+        val port = etConn.text.toString().trim().toIntOrNull()
+        if (ip.isEmpty() || port == null) { status("先填眼鏡的位址和連線埠。"); return }
+        status("正在抓 Claude 開的清單…")
+        Thread {
+            val lines = try {
+                val c = java.net.URL(QUERY_URL + "?t=" + System.currentTimeMillis()).openConnection() as java.net.HttpURLConnection
+                c.connectTimeout = 10_000; c.readTimeout = 10_000
+                c.setRequestProperty("Cache-Control", "no-cache")
+                val t = c.inputStream.bufferedReader().readText()
+                c.disconnect()
+                t.lines().map { it.trim() }.filter { it.isNotEmpty() }
+            } catch (e: Exception) {
+                status("抓不到清單：${e.javaClass.simpleName} ${(e.message ?: "").take(80)}\n手機要有網路。"); return@Thread
+            }
+            val title = lines.firstOrNull { it.startsWith("#!") }?.removePrefix("#!")?.trim() ?: "查詢"
+            val cmds = lines.filter { !it.startsWith("#") }
+            if (cmds.isEmpty()) { status("清單是空的，Claude 目前沒有要查的東西。"); return@Thread }
+            if (cmds.size > 60) { status("清單太長（${cmds.size} 行），不跑。"); return@Thread }
+            val bad = cmds.mapNotNull { c -> queryAllowed(c)?.let { "$c\n  → $it" } }
+            if (bad.isNotEmpty()) { status("清單裡有不准跑的指令，整份都不跑：\n\n" + bad.joinToString("\n")); return@Thread }
+            runOnUiThread {
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Claude 想在眼鏡上查這些（$title）")
+                    .setMessage("這些指令只看、不改眼鏡上的任何東西。共 ${cmds.size} 行：\n\n" + cmds.joinToString("\n\n"))
+                    .setPositiveButton("好，去查") { _, _ -> doQuery(ip, port, title, cmds) }
+                    .setNegativeButton("不要", null)
+                    .show()
+            }
+        }.start()
+    }
+
+    private fun doQuery(ip: String, port: Int, title: String, cmds: List<String>) {
+        status("正在連眼鏡…")
+        Thread {
+            val sb = StringBuilder("== 照清單查眼鏡 $ip:$port ==\n")
+            try {
+                val d = WirelessAdb.get(this)
+                try { d.disconnect() } catch (_: Exception) {}
+                var ok = false
+                for (i in 1..3) {
+                    try { if (d.connect(ip, port)) { ok = true; break } } catch (_: Exception) { try { d.disconnect() } catch (_: Exception) {} }
+                    Thread.sleep(1500)
+                }
+                if (!ok) sb.append("連不上。先確認眼鏡的無線偵錯開著、位址和連線埠對。\n")
+                else {
+                    val model = wadbRun(d, "getprop ro.product.brand; getprop ro.product.model", 8000L)
+                    if (!model.contains("rokid", true)) {
+                        sb.append("對方不像 Rokid 眼鏡，不查。\n")
+                    } else {
+                        val each = (170_000 / cmds.size).coerceIn(2_000, 60_000)
+                        for ((i, c) in cmds.withIndex()) {
+                            status("查第 ${i + 1}／${cmds.size} 項…")
+                            val out = try { wadbRun(d, c, 40_000L) } catch (e: Exception) { "失敗：${e.javaClass.simpleName}" }
+                            sb.append("\n### ").append(c).append("\n")
+                            sb.append(if (out.length > each) out.take(each) + "\n…（太長，後面 ${out.length - each} 個字省略）" else out).append("\n")
+                        }
+                    }
+                    try { d.disconnect() } catch (_: Exception) {}
+                }
+            } catch (e: Exception) {
+                sb.append("失敗：${e.javaClass.simpleName} ${(e.message ?: "").take(120)}\n")
+            }
+            val stamp = SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date())
+            report = "Rokid 探測報告（查詢：$title）$stamp\n\n$sb"
+            status("查完了，共 ${report.length} 個字。按下面「用 Gmail 把報告寄給自己」。\n\n" + report.take(3000))
+        }.start()
+    }
+
     /** 檢查眼鏡上的設定小幫手：裝的是哪一版、無障礙有沒有開、有沒有在跑、眼鏡現在的網路位址和閘道。只看，不改。 */
     private fun runHelperCheck() {
         val ip = etIp.text.toString().trim()
@@ -1030,6 +1130,10 @@ echo "== 結束 =="
         root.addView(Button(this).apply {
             text = "錄鏡片畫面（按了就切去 Claude，5 秒後開始錄 15 秒）"
             setOnClickListener { runRecord() }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        root.addView(Button(this).apply {
+            text = "照 Claude 開的清單查眼鏡（只看不改）"
+            setOnClickListener { runQuery() }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(Button(this).apply {
             text = "檢查眼鏡上的小幫手（版本、有沒有開、網路）"
