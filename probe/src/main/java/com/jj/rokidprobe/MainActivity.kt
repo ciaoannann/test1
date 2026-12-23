@@ -1752,12 +1752,39 @@ echo "== 結束 =="
                             reconnect()
                             one("input keyevent KEYCODE_WAKEUP")
                             Thread.sleep(800)
+                            // ── 順便錄影：請眼鏡自己的錄影功能把整段錄下來（JJ 要求測試都要錄）──
+                            // 上次手動「先錄再跑」會卡住，原因還不知道。所以這裡在連線已經通了之後才開錄，
+                            // 而且開錄之後如果畫面畫不出來，就自己把錄影停掉、不錄照樣把測試做完，並在報告裡寫清楚卡在哪。
+                            val vout = "/sdcard/Movies/ScreenRecord/gt-keys.mp4"
+                            val rlog = "/sdcard/Android/data/com.jj.glasshelper/files/rec.log"
+                            var recOn = false
+                            sb.append("\n【錄影】\n")
+                            val tRec = System.currentTimeMillis()
+                            sb.append("  請眼鏡開錄：${ask("rm -f $vout $rlog; am start-foreground-service -n com.jj.glasshelper/.RecService --ei ms 90000 --es out $vout 2>&1 | tail -1").take(160)}\n")
+                            recOn = true
+                            Thread.sleep(2500)
+                            sb.append("  開錄後小幫手的紀錄：${ask("cat $rlog 2>&1").take(400)}\n")
+                            sb.append("  開錄後連線還通嗎：${pings(3, 100)}\n")
+                            fun stopRec(why: String) {
+                                if (!recOn) return
+                                recOn = false
+                                sb.append("  停止錄影（$why），錄了 ${(System.currentTimeMillis() - tRec) / 1000} 秒：${ask("am start-foreground-service -n com.jj.glasshelper/.RecService --ez stop true 2>&1 | tail -1").take(120)}\n")
+                            }
                             val top0 = top()
                             sb.append("\n【第一段：點一下、滑一下，Rokid 不該有反應】\n  開始前最前面的畫面：$top0\n")
                             keys.clear(); lines.clear()
                             status("請看鏡片照著做：點一下鏡腿，再往前滑一下（12 秒）…")
                             tx("SHOW 30000 1 " + b64("第一段（12 秒）\n\n請點一下鏡腿，\n放開，\n再往前滑一下。\n\n翻譯不應該跳出來。"))
-                            sb.append("  眼鏡回報：${waitFor("SHOWN", 4000) ?: "（沒回報畫出來）"}\n")
+                            var sh1 = waitFor("SHOWN", 4000)
+                            if (sh1 == null) {
+                                sb.append("  ※ 錄影開著的時候，畫面沒有畫出來。先把錄影停掉，再畫一次。\n")
+                                sb.append("    當時連線：${pings(2, 100)}\n")
+                                stopRec("錄影開著時畫不出來")
+                                Thread.sleep(4000)
+                                tx("SHOW 30000 1 " + b64("第一段（12 秒）\n\n請點一下鏡腿，\n放開，\n再往前滑一下。\n\n翻譯不應該跳出來。"))
+                                sh1 = waitFor("SHOWN", 5000)
+                            }
+                            sb.append("  眼鏡回報：${sh1 ?: "（沒回報畫出來）"}\n")
                             Thread.sleep(12_000)
                             val k1 = lines.toList()
                             val st1 = stat()
@@ -1809,6 +1836,82 @@ echo "== 結束 =="
                                 k3.any { it.endsWith("eaten") } -> "有問題：畫面已經關了還在攔鍵。"
                                 else -> "正常：畫面關掉後鍵是放行的（${k3.size} 個）。"
                             } + "\n")
+
+                            // ── 把錄影拿回來 ──
+                            sb.append("\n【錄影結果】\n")
+                            if (!recOn) {
+                                sb.append("  這次沒有影片：中途把錄影停掉了（原因在上面）。畫面請看截圖。\n")
+                            } else {
+                                stopRec("測試做完")
+                                status("回眼鏡拿影片…")
+                                Thread.sleep(6000)
+                                reconnect()
+                                val rl = ask("cat $rlog 2>&1 | tail -12")
+                                sb.append("  小幫手的紀錄：${rl.take(900)}\n")
+                                val small = ask("logcat -d 2>/dev/null | grep -c 'less than 300'").trim()
+                                sb.append("  影片檔：${ask("ls -l /sdcard/Movies/ScreenRecord/ 2>&1").take(300)}\n")
+                                val vb64 = wadbRun(d, "base64 $vout 2>/dev/null", 300_000L)
+                                val vclean = vb64.substringBefore("（失敗").filter { it.isLetterOrDigit() || it == '+' || it == '/' || it == '=' }
+                                val vbytes = try { android.util.Base64.decode(vclean, android.util.Base64.DEFAULT) } catch (e: Exception) { ByteArray(0) }
+                                if (vbytes.size < 2000) {
+                                    sb.append("  影片沒拿到（只有 ${vbytes.size} 位元組）。眼鏡自己的規矩是不到 300 KB 的檔案會丟掉（紀錄裡出現 $small 次）；畫面大部分是黑的時候檔案就很小。畫面請看截圖。\n")
+                                } else {
+                                    val vstamp = SimpleDateFormat("MMdd-HHmmss", Locale.US).format(Date())
+                                    val vv = ContentValues().apply {
+                                        put(MediaStore.Video.Media.DISPLAY_NAME, "lens-keys-$vstamp.mp4")
+                                        put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                                        put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/RokidProbe")
+                                    }
+                                    val vuri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, vv)
+                                    if (vuri != null) contentResolver.openOutputStream(vuri)?.use { it.write(vbytes) }
+                                    sb.append("  影片 ${vbytes.size / 1024} KB，存到相簿 Movies/RokidProbe/lens-keys-$vstamp.mp4\n")
+                                    try {
+                                        val f = File(cacheDir, "kk.mp4").apply { writeBytes(vbytes) }
+                                        val mmr = android.media.MediaMetadataRetriever()
+                                        mmr.setDataSource(f.absolutePath)
+                                        val durMs = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 30000L
+                                        val frames = ArrayList<android.graphics.Bitmap>()
+                                        val step = maxOf(1000L, durMs / 30)
+                                        var t = 0L
+                                        var litFrames = 0
+                                        while (t < durMs && frames.size < 30) {
+                                            mmr.getFrameAtTime(t * 1000, android.media.MediaMetadataRetriever.OPTION_CLOSEST)?.let { fr ->
+                                                frames.add(fr)
+                                                var n = 0
+                                                val px = IntArray(fr.width * fr.height)
+                                                fr.getPixels(px, 0, fr.width, 0, 0, fr.width, fr.height)
+                                                for (c in px) if (((c shr 8) and 0xFF) > 40) n++
+                                                if (n > 500) litFrames++
+                                            }
+                                            t += step
+                                        }
+                                        mmr.release(); f.delete()
+                                        sb.append("  影片長 ${durMs / 1000} 秒，抽 ${frames.size} 格，其中有畫面（不是全黑）的 $litFrames 格\n")
+                                        sb.append("  【判斷】" + (if (litFrames == 0) "眼鏡自己的錄影錄不到小幫手畫的那一層（整段是黑的）。以後看畫面靠截圖。" else "錄得到：眼鏡自己的錄影看得見小幫手畫的畫面。") + "\n")
+                                        if (frames.isNotEmpty()) {
+                                            val fw = frames[0].width / 2; val fh = frames[0].height / 2; val cols = 6
+                                            val rows = (frames.size + cols - 1) / cols
+                                            val sheet = android.graphics.Bitmap.createBitmap(fw * cols, fh * rows, android.graphics.Bitmap.Config.ARGB_8888)
+                                            val cv = android.graphics.Canvas(sheet)
+                                            for ((i, fr) in frames.withIndex()) {
+                                                val x = (i % cols) * fw; val y = (i / cols) * fh
+                                                cv.drawBitmap(fr, null, android.graphics.Rect(x, y, x + fw, y + fh), null)
+                                            }
+                                            val pv = ContentValues().apply {
+                                                put(MediaStore.Images.Media.DISPLAY_NAME, "lens-keys-$vstamp.png")
+                                                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                                                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/RokidProbe")
+                                            }
+                                            val puri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, pv)
+                                            if (puri != null) contentResolver.openOutputStream(puri)?.use { sheet.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                                            sb.append("  抽格圖存到相簿 Pictures/RokidProbe/lens-keys-$vstamp.png\n")
+                                            runOnUiThread { shot?.setImageBitmap(sheet) }
+                                        }
+                                    } catch (e: Exception) {
+                                        sb.append("  抽格失敗：${e.javaClass.simpleName} ${(e.message ?: "").take(80)}\n")
+                                    }
+                                }
+                            }
                         } else {
                         stage = "送一行字"
                         status("請看鏡片：應該出現一段綠色的字（8 秒）…")
@@ -2151,7 +2254,7 @@ echo "== 結束 =="
             setOnClickListener { runLinkTest() }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(Button(this).apply {
-            text = "攔鍵小實驗（照鏡片上的字做：點一下、滑一下、再點三下，約 1 分鐘）"
+            text = "攔鍵小實驗（會順便錄影。照鏡片上的字做：點一下、滑一下、再點三下，約 1 分半）"
             setOnClickListener { runLinkTest(true) }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(Button(this).apply {
