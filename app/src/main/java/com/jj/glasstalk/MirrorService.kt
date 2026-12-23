@@ -1206,6 +1206,26 @@ class MirrorService : AccessibilityService() {
         get() = Prefs.mutedByUs
         set(v) { if (Prefs.mutedByUs != v) Prefs.mutedByUs = v }
     private var lastMuteFixAt = 0L
+    private var muteWatchUntil = 0L
+
+    /** 退出鏡片那一下沒靜到音（Claude 正在講話、或畫面一時讀不到）：接下來 40 秒每秒再看一次，麥克風一開就按掉。 */
+    private val muteWatch = object : Runnable {
+        override fun run() {
+            if (!GlassesLink.parked || mutedByUs) return
+            if (System.currentTimeMillis() > muteWatchUntil) {
+                DiagLog.add("鏡腿", "退出後 40 秒內麥克風都沒有變成開著，不再盯（可能本來就是你自己關的）")
+                return
+            }
+            val wasQuiet = quietScan
+            quietScan = true
+            val r = try { setCallMute(true) } catch (_: Throwable) { "出錯" } finally { quietScan = wasQuiet }
+            if (mutedByUs) {
+                DiagLog.add("鏡腿", "補按靜音成功：$r")
+                return
+            }
+            main.postDelayed(this, 1000L)
+        }
+    }
 
     /**
      * 兩邊對不上的時候補救：鏡片已經回來（沒退出），可是麥克風還停在我們上次幫忙關的狀態。
@@ -1293,8 +1313,12 @@ class MirrorService : AccessibilityService() {
             ?: byPlace?.takeIf { it.isCheckable }
         if (toggle != null) {
             val on = toggle.isChecked
+            val state = "（勾選=" + on + " 可按=" + toggle.isEnabled + " 狀態=" +
+                (try { toggle.stateDescription?.toString() } catch (_: Throwable) { null } ?: "無") + "）"
             if (mute) {
-                if (!on) { mutedByUs = false; return "麥克風本來就關著，不動" }
+                // 紀錄顯示：沒勾選不一定是靜音，Claude 自己在講話的時候這顆也會顯示沒勾選，
+                // 那時不按，等它講完麥克風又開了，就漏音。所以這裡先不動，外面會每秒再看一次，一變成開著就按。
+                if (!on) { mutedByUs = false; return "麥克風現在顯示關著，先不動，繼續盯" + state }
                 mutedByUs = clickUp(toggle)
                 return if (mutedByUs) "已靜音（麥克風鈕，原本開著）" else "找到麥克風鈕但按不下去"
             }
@@ -1354,6 +1378,11 @@ class MirrorService : AccessibilityService() {
             DiagLog.add("鏡腿", if (park) "連點三下：退出鏡片，交還給 Rokid" else "連點三下：回到鏡片")
             GlassesLink.setParked(park)
             DiagLog.add("鏡腿", "Claude 通話麥克風：" + setCallMute(park))
+            main.removeCallbacks(muteWatch)
+            if (park && !mutedByUs) {
+                muteWatchUntil = now + 40_000L
+                main.postDelayed(muteWatch, 1000L)
+            }
             if (!park) {
                 transcriptBack = 0
                 transcriptHidden = false
