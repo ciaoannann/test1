@@ -100,10 +100,16 @@ object GlassesBattery {
                         val ch = reCharging.find(line)?.groupValues?.get(1)
                         if (lv != null && lv in 0..100 && ch != null) {
                             val changed = lv != rootLevel || (ch == "true") != rootCharging
+                            val plugChanged = rootLevel != null && (ch == "true") != rootCharging
                             rootLevel = lv
                             rootCharging = ch == "true"
                             rootAt = if (stamp > 0) stamp else System.currentTimeMillis()
                             if (changed) saveLast()
+                            // 剛剛才發生的接上／拔掉充電（不是一開始倒出來的舊紀錄）：通知一聲，讓鏡片亮起來給使用者看電量
+                            if (plugChanged && kotlin.math.abs(System.currentTimeMillis() - rootAt) < 15_000L) {
+                                note("充電狀態變了：" + (if (rootCharging) "接上充電" else "拔掉充電") + "，電量 $lv")
+                                try { onPlugChanged?.invoke() } catch (_: Throwable) {}
+                            }
                         }
                     }
                 }
@@ -151,6 +157,10 @@ object GlassesBattery {
         } catch (_: Throwable) {
         }
     }
+
+    /** 眼鏡剛接上或拔掉充電時叫一聲（在背景執行緒）。 */
+    @Volatile
+    var onPlugChanged: (() -> Unit)? = null
 
     fun state(): State? {
         if (Prefs.rootBattery) {

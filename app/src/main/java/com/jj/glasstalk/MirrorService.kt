@@ -390,6 +390,7 @@ class MirrorService : AccessibilityService() {
         keepAlive()
         Temple.onKey = { key -> main.post { onTempleKey(key) } }
         Temple.onState = { main.post { GlassesLink.setTemple(Temple.connected) } }
+        GlassesBattery.onPlugChanged = { main.post { batteryPeek() } }
         Temple.start(this)
         try {
             val filter = IntentFilter()
@@ -1088,10 +1089,26 @@ class MirrorService : AccessibilityService() {
 
     private var lastTurnDebug = ""
 
+    private var batteryPeekUntil = 0L
+    private val batteryPeekEnd = Runnable { showTranscript() }
+
+    /** 眼鏡接上或拔掉充電：鏡片如果是清空的，亮起來一下讓使用者看電量。之後照平常的規則自己清空。 */
+    private fun batteryPeek() {
+        if (!Prefs.mirrorTranscript || TalkState.running || GlassesLink.parked) return
+        batteryPeekUntil = System.currentTimeMillis() + 15_000L
+        DiagLog.add("電量", "充電狀態變了，鏡片亮起來給你看電量")
+        transcriptHidden = false
+        transcriptShown = ""
+        showTranscript()
+        main.removeCallbacks(batteryPeekEnd)
+        main.postDelayed(batteryPeekEnd, 15_300L)
+    }
+
     private fun showTranscript() {
         main.removeCallbacks(pageRunnable)
         val now = System.currentTimeMillis()
-        if (Prefs.mirrorPocketOnly && pocketView == null) {
+        val peek = now < batteryPeekUntil
+        if (Prefs.mirrorPocketOnly && pocketView == null && !peek) {
             if (transcriptShown != POCKET_ONLY_BLANK) {
                 transcriptShown = POCKET_ONLY_BLANK
                 transcriptHidden = false
@@ -1187,7 +1204,7 @@ class MirrorService : AccessibilityService() {
         GlassesLink.useMirrorLayout(true)
         transcriptStatusShown = status
         // 沒有字幕的時候連時間也不顯示，鏡片才是乾淨的
-        GlassesLink.setStatusAndBody(if (body.isEmpty() && userLine.isEmpty()) "" else status, body)
+        GlassesLink.setStatusAndBody(if (body.isEmpty() && userLine.isEmpty() && !peek) "" else status, body)
         MirrorState.changed()
     }
 
