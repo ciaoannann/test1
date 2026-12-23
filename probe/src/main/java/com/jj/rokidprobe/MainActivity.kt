@@ -1290,7 +1290,7 @@ echo "== 結束 =="
                   val rlog = "/sdcard/Android/data/com.jj.glasshelper/files/rec.log"
                   if (!stopOnly) {
                     stage = "看眼鏡上的小幫手是哪一版"
-                    val want = "0.9.0"
+                    val want = "0.9.1"
                     val have = wadbRun(d, "dumpsys package com.jj.glasshelper | grep versionName", 10_000L)
                     sb.append("眼鏡上的小幫手：${have.trim().ifEmpty { "沒裝" }.take(60)}\n")
                     val svc = wadbRun(d, "dumpsys package com.rokid.os.sprite.record | grep -e versionName -e RecordingService | head -4", 10_000L)
@@ -1478,6 +1478,52 @@ echo "== 結束 =="
                 btnRun.isEnabled = true
             }
         }.start()
+    }
+
+    // ── 眼鏡上的小幫手會把無線偵錯的位址和連線埠報過來（眼鏡每次重開機都會換），這裡收到就自動填好 ──
+    @Volatile private var portSock: java.net.DatagramSocket? = null
+
+    override fun onResume() {
+        super.onResume()
+        if (portSock != null) return
+        Thread {
+            try {
+                val sock = java.net.DatagramSocket(null).apply {
+                    reuseAddress = true
+                    soTimeout = 0
+                    bind(java.net.InetSocketAddress(47813))
+                }
+                portSock = sock
+                val buf = ByteArray(64)
+                while (!sock.isClosed) {
+                    val pkt = java.net.DatagramPacket(buf, buf.size)
+                    sock.receive(pkt)
+                    val from = pkt.address?.hostAddress ?: continue
+                    val q = from.split('.').mapNotNull { it.toIntOrNull() }
+                    if (q.size != 4 || !(q[0] == 10 || (q[0] == 192 && q[1] == 168) || (q[0] == 172 && q[1] in 16..31))) continue
+                    val msg = String(pkt.data, 0, pkt.length, Charsets.US_ASCII).trim()
+                    if (!msg.startsWith("GT1 P ")) continue
+                    val port = msg.substring(6).trim().toIntOrNull() ?: continue
+                    if (port !in 1024..65535) continue
+                    runOnUiThread {
+                        if (etIp.text.toString().trim() != from || etConn.text.toString().trim() != port.toString()) {
+                            etIp.setText(from)
+                            etConn.setText(port.toString())
+                            getSharedPreferences("probe", MODE_PRIVATE).edit().putString("ip", from).putString("conn", port.toString()).apply()
+                            Toast.makeText(this, "眼鏡的小幫手報來新的位址，已自動填好：$from:$port", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }.apply { isDaemon = true; start() }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        val s0 = portSock
+        portSock = null
+        Thread { try { s0?.close() } catch (_: Exception) {} }.start()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

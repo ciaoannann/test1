@@ -191,7 +191,8 @@ class BootService : Service() {
                 if (port > 0 && wifi) {
                     if (sock == null || sock.isClosed) sock = DatagramSocket().apply { broadcast = true }
                     val b = "GT1 P $port".toByteArray()
-                    for (t in targets()) try { sock.send(DatagramPacket(b, b.size, t, 47812)) } catch (_: Exception) {}
+                    // 47812 是手機上的 GlassTalk 在聽，47813 是 Rokid 探測在聽（探測開著的時候）
+                    for (t in targets()) for (pt in intArrayOf(47812, 47813)) try { sock.send(DatagramPacket(b, b.size, t, pt)) } catch (_: Exception) {}
                 }
             } catch (e: Exception) {
                 log("loop: ${e.javaClass.simpleName} ${e.message}")
