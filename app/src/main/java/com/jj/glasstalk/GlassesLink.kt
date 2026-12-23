@@ -675,7 +675,17 @@ object GlassesLink {
             note("鏡腿連點三下：回到鏡片畫面")
             lastOpenAt = 0L
             holdOpenUntil = 0L
-            ensureViewOpen()
+            // 紀錄顯示：連點三下的前兩下會被眼鏡當成「返回」，畫面是眼鏡自己關的；
+            // 這種情況直接要求重開一定被拒絕，要重新連線才開得起來（約 0.4 秒）。所以回來時直接重連。
+            val ctx = appContext
+            val token = Prefs.token
+            if (ctx != null && token.isNotBlank()) {
+                lastResetAt = System.currentTimeMillis()
+                disconnectInternal()
+                connect(ctx, token)
+            } else {
+                ensureViewOpen()
+            }
         }
         onStateChanged?.invoke()
     }

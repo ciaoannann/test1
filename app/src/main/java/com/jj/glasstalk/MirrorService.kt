@@ -1261,6 +1261,7 @@ class MirrorService : AccessibilityService() {
     }
 
     private val tapTimes = ArrayList<Long>()
+    private var lastToggleAt = 0L
 
     /**
      * 連點三下：每一下觸碰都會送一個 KEY_DASHBOARD。0.6 秒內接著來的算同一串，湊滿三下就切換。
@@ -1272,10 +1273,16 @@ class MirrorService : AccessibilityService() {
             return false
         }
         if (key != "KEY_DASHBOARD") return false
+        // 剛切換完的兩秒內不再算，免得一直點就來回切
+        if (now - lastToggleAt < 2000L) {
+            tapTimes.clear()
+            return false
+        }
         if (tapTimes.isNotEmpty() && now - tapTimes.last() > 600L) tapTimes.clear()
         tapTimes.add(now)
         if (tapTimes.size < 3) return false
         tapTimes.clear()
+        lastToggleAt = now
         return true
     }
 
