@@ -1,19 +1,26 @@
-#! 系統總覽：來電、通知、鏡片畫面是誰在畫
-# 這份清單是 Claude 想在眼鏡上查的東西。只看，不改。探測 App 會先把它整份給你看過才跑。
-pm list packages -f
-ps -A | grep -i -e rokid -e cxr -e glass -e assist -e launcher -e system_server -e surfaceflinger
-getprop | grep -i -e rokid -e ro.build.version -e ro.product -e ro.build.display -e persist.sys
-dumpsys window windows | grep -e "Window #" -e mOwnerUid -e package= -e ty= -e isVisible -e mHasSurface | head -160
-dumpsys activity activities | grep -e "Display #" -e "Task{" -e ActivityRecord -e mResumedActivity -e topResumedActivity -e mFocusedApp | head -80
-dumpsys SurfaceFlinger --list | head -80
-dumpsys display | grep -e mBaseDisplayInfo -e DisplayDeviceInfo -e uniqueId -e density | head -20
-dumpsys notification | grep -i -e NotificationRecord -e pkg= -e importance= -e listener -e "enabled for" -e ManagedServiceInfo -e component | head -120
-settings get secure enabled_notification_listeners
-settings get secure enabled_accessibility_services
-dumpsys telecom | head -90
-dumpsys activity services | grep -e ServiceRecord | head -120
-dumpsys activity broadcasts | grep -i -e PHONE_STATE -e NOTIFICATION -e rokid -e cxr | head -80
-dumpsys input | grep -B2 -A24 PSOC
-find /vendor/usr /system/usr /odm /product -name *.kl
-dumpsys window policy | head -90
-dumpsys accessibility | head -90
+#! 完整盤點：硬體、功能、每個 Rokid 程式對外開了什麼
+# 第二份清單。把眼鏡有什麼一次列完：硬體、感應器、相機、字型、每個 Rokid 程式的畫面／服務／指令。只看，不改。
+ls -la /product/app/RokidSpriteAssistServer /product/app/RokidSpriteLauncher /system/app/CXRService /product/app/RokidSpriteLive /product/app/RokidSpriteRecordServer /product/app/RokidScreenRecord /system/priv-app/RokidSysConfig /product/app/RokidOtaUpgrade
+pm list features
+dumpsys sensorservice | head -60
+dumpsys media.camera | grep -i -e "Camera ID" -e "Device " -e Facing -e Resolution -e "android.sensor.info.pixelArraySize" -e "Number of camera" | head -30
+dumpsys audio | grep -i -e "Devices:" -e "mic" -e "speaker" -e "STREAM_" -e "Bluetooth" | head -50
+dumpsys battery
+ls /system/fonts /product/fonts
+service list | grep -i -e rokid -e cxr -e sprite -e glass -e assist
+dumpsys package com.rokid.os.sprite.assistserver | grep -e "Activity Resolver" -e "Service Resolver" -e "Receiver Resolver" -e "Provider" -e "com.rokid" -e "Action:" -e "versionName" -e "permission" | head -260
+dumpsys package com.rokid.os.sprite.launcher | grep -e "com.rokid" -e "Action:" -e versionName | head -90
+dumpsys package com.rokid.cxrservice | grep -e "com.rokid" -e "Action:" -e versionName -e permission | head -90
+dumpsys package com.rokid.sysconfig | grep -e "com.rokid" -e "Action:" -e versionName | head -50
+dumpsys package com.rokid.os.sprite.live | grep -e "com.rokid" -e "Action:" -e versionName | head -40
+dumpsys package com.rokid.os.sprite.record | grep -e "com.rokid" -e "Action:" -e versionName | head -40
+dumpsys package com.rokid.os.master.screenstream | grep -e "com.rokid" -e "Action:" -e versionName | head -40
+dumpsys activity broadcasts | grep -e "Action:" | sort | uniq | grep -i -e rokid -e yoda -e sprite -e cxr -e glass | head -120
+find /product/etc /system/etc /vendor/etc -iname *rokid*
+find /product /system/etc -iname *sprite* -o -iname *cxr* -o -iname *yoda*
+settings list global | grep -i -e rokid -e adb -e accessib -e develop -e wifi_on -e bluetooth
+settings list secure | grep -i -e rokid -e accessib -e notification -e input_method
+settings list system | grep -i -e rokid -e screen -e volume -e font
+dumpsys accessibility | grep -i -e "installed" -e "Enabled services" -e "Bound services" -e glasshelper
+logcat -d -t 4000 | grep -i -e accessib -e glasshelper | tail -40
+dumpsys bluetooth_manager | grep -i -e "name:" -e profile -e "state:" -e Connected | head -40
