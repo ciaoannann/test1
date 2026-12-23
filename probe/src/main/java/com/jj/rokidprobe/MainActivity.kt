@@ -704,6 +704,7 @@ echo "== 結束 =="
             "cat $spi/language 2>&1",
             "cat $spi/suspend 2>&1",
             "logcat -d -t 30000 | grep -e 'AUDIO_STATE_CHANGED' -e 'TelephoneManager' -e 'PhoneCallManager' -e 'hfp_on' -e 'rt600' -e 'RT600' | tail -80",
+            "logcat -d -t 30000 | grep -e 'pal_aec_enable' -e 'ROKID_AUDIO' -e 'PsensorObserver' -e 'TAKE_STATUS' -e 'LEG_STATUS' -e 'glassTakeOn' -e 'take_on' -e 'psensor' | tail -60",
             "logcat -d -t 30000 | grep -i -e 'HeadsetClientStateMachine' -e 'audioStateChanged' -e 'ScoSocket' -e 'mAudioState' -e 'audio_route' | tail -40",
             "dumpsys bluetooth_manager | grep -i -e 'HeadsetClient' -e 'mAudioState' -e 'mAudioWbs' -e 'nrec' -e 'codec' -e 'msbc' -e 'cvsd' | head -40",
             "dumpsys audio | grep -i -e 'mode' -e 'sco' -e 'STREAM_BLUETOOTH_SCO' -e 'STREAM_VOICE_CALL' -e 'STREAM_MUSIC' | head -40",
@@ -778,6 +779,8 @@ echo "== 結束 =="
                             // 檔案內容不能截斷（截了就拆不開），最多帶 260,000 個字，大約 190 KB 的檔案
                             val cap = if (isFile) 260_000 else each
                             if (isFile && out.length > cap) sb.append("（檔案太大，${out.length} 個字，這條路帶不回來）\n")
+                            // 系統記錄（logcat）最新的在最後面，太長時要留「後面」；其他的留前面
+                            else if (c.startsWith("logcat ")) { val cap2 = cap * 3; sb.append(if (out.length > cap2) "…（太長，前面 ${out.length - cap2} 個字省略）\n" + out.takeLast(cap2) else out).append("\n") }
                             else sb.append(if (out.length > cap) out.take(cap) + "\n…（太長，後面 ${out.length - cap} 個字省略）" else out).append("\n")
                             if (isFile) sb.append("### 檔案結束\n")
                         }
