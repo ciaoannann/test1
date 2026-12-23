@@ -489,6 +489,7 @@ object GlassesLink {
     }
 
     fun disconnect() {
+        parked = false
         disconnectInternal()
         note("已中斷眼鏡連線")
         onStateChanged?.invoke()
@@ -648,8 +649,40 @@ object GlassesLink {
         reopenView()
     }
 
+    /**
+     * 使用者在鏡腿連點三下說「先退下」：把鏡片畫面關掉，而且不再自己開回來，
+     * 鏡片就還給 Rokid（Hi Rokid 的助手才能用）。跟眼鏡的連線留著，再點三下馬上回來。
+     */
+    @Volatile
+    var parked = false
+        private set
+
+    fun setParked(on: Boolean) {
+        if (parked == on) return
+        parked = on
+        main.removeCallbacks(retryOpenRunnable)
+        openRefusals = 0
+        if (on) {
+            note("鏡腿連點三下：退出鏡片畫面，不自動開回來")
+            try {
+                if (viewReady) service?.closeCustomView()
+            } catch (_: Throwable) {
+            }
+            viewReady = false
+            sentStatus = null
+            sentBody = null
+        } else {
+            note("鏡腿連點三下：回到鏡片畫面")
+            lastOpenAt = 0L
+            holdOpenUntil = 0L
+            ensureViewOpen()
+        }
+        onStateChanged?.invoke()
+    }
+
     private fun ensureViewOpen() {
         val svc = service ?: return
+        if (parked) return
         if (!linkReady || viewReady) return
         val now = System.currentTimeMillis()
         if (now < holdOpenUntil) return

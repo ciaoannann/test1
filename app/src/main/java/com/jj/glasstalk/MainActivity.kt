@@ -160,6 +160,7 @@ class MainActivity : Activity() {
 
     private fun render() {
         val glasses = when {
+            GlassesLink.linkReady && GlassesLink.parked -> "眼鏡：已連線，你在鏡腿連點三下退出了。再連點三下回來"
             GlassesLink.linkReady && GlassesLink.viewReady -> "眼鏡：已連線，鏡片畫面已開啟"
             GlassesLink.linkReady -> "眼鏡：已連線，正在開啟鏡片畫面…"
             GlassesLink.connecting -> "眼鏡：連線中…"

@@ -1197,9 +1197,42 @@ class MirrorService : AccessibilityService() {
     private var lastSwipeAt = 0L
     private var lastTempleLogAt = 0L
 
+    private val tapTimes = ArrayList<Long>()
+
+    /**
+     * 連點三下：每一下觸碰都會送一個 KEY_DASHBOARD。0.6 秒內接著來的算同一串，湊滿三下就切換。
+     * 滑動也會先送 KEY_DASHBOARD，所以一看到方向鍵就把這串作廢，免得連滑三次被當成連點三下。
+     */
+    private fun tripleTap(key: String, now: Long): Boolean {
+        if (key == "KEY_LEFT" || key == "KEY_UP" || key == "KEY_RIGHT" || key == "KEY_DOWN") {
+            tapTimes.clear()
+            return false
+        }
+        if (key != "KEY_DASHBOARD") return false
+        if (tapTimes.isNotEmpty() && now - tapTimes.last() > 600L) tapTimes.clear()
+        tapTimes.add(now)
+        if (tapTimes.size < 3) return false
+        tapTimes.clear()
+        return true
+    }
+
     private fun onTempleKey(key: String) {
-        if (!Prefs.mirrorTranscript || TalkState.running) return
         val now = System.currentTimeMillis()
+        if (!TalkState.running && tripleTap(key, now)) {
+            val park = !GlassesLink.parked
+            DiagLog.add("鏡腿", if (park) "連點三下：退出鏡片，交還給 Rokid" else "連點三下：回到鏡片")
+            GlassesLink.setParked(park)
+            if (!park) {
+                transcriptBack = 0
+                transcriptHidden = false
+                transcriptShown = ""
+                if (Prefs.mirrorTranscript) showTranscript() else GlassesLink.resend()
+            }
+            return
+        }
+        // 退下的時候，鏡腿的其他動作是給 Rokid 用的，不要跟著翻頁
+        if (GlassesLink.parked) return
+        if (!Prefs.mirrorTranscript || TalkState.running) return
         // 每一次碰鏡腿都會先送一個 KEY_DASHBOARD（手指碰到的那一下），之後才是點（ENTER）或滑（方向鍵）。
         // 實測滑有反應、點卻沒把字幕叫回來，表示點的那個 ENTER 不一定每次都送。
         // 所以改成：字幕清掉的時候，手指一碰到鏡腿就叫回來，不等 ENTER。
