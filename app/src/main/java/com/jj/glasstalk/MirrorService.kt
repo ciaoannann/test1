@@ -1494,16 +1494,27 @@ class MirrorService : AccessibilityService() {
         if (tapTimes.isNotEmpty() && now - tapTimes.last() > 600L) tapTimes.clear()
         tapTimes.add(now)
         if (tapTimes.size < 3) return false
+        lastTripleGaps = "${tapTimes[1] - tapTimes[0]}、${tapTimes[2] - tapTimes[1]} 毫秒"
         tapTimes.clear()
         lastToggleAt = now
         return true
     }
 
+    // 量你實際怎麼點鏡腿：每碰一下都記「距上一下隔多久」。先量再訂規則，不用猜。
+    // （時間是手機收到訊號的時間，經過無線傳過來會有幾十毫秒的誤差。）
+    private var lastTouchAt = 0L
+    private var lastTripleGaps = ""
+
     private fun onTempleKey(key: String) {
         val now = System.currentTimeMillis()
+        if (key == "KEY_DASHBOARD") {
+            val gap = now - lastTouchAt
+            DiagLog.add("鏡腿", if (lastTouchAt == 0L || gap > 5000L) "碰一下" else "碰一下（距上一下 $gap 毫秒）")
+            lastTouchAt = now
+        }
         if (!TalkState.running && tripleTap(key, now)) {
             val park = !GlassesLink.parked
-            DiagLog.add("鏡腿", if (park) "連點三下：退出鏡片，交還給 Rokid" else "連點三下：回到鏡片")
+            DiagLog.add("鏡腿", (if (park) "連點三下：退出鏡片，交還給 Rokid" else "連點三下：回到鏡片") + "（三下的間隔：$lastTripleGaps）")
             GlassesLink.setParked(park)
             DiagLog.add("鏡腿", "Claude 通話麥克風：" + setCallMute(park))
             main.removeCallbacks(muteWatch)
