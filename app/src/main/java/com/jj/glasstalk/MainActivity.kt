@@ -60,13 +60,13 @@ class MainActivity : Activity() {
         etInput = findViewById(R.id.et_input)
         spMode = findViewById(R.id.sp_mode)
 
-        btnConnect.setOnClickListener { onConnectClicked() }
+        btnConnect.setOnClickListener { tapped(btnConnect.text.toString()); onConnectClicked() }
         // 單獨一顆：只做一件事，把 Claude App 叫回前面（語音不會斷），不碰鏡像、不碰眼鏡
-        findViewById<Button>(R.id.btn_open_claude).setOnClickListener { openClaude() }
-        findViewById<Button>(R.id.btn_mirror).setOnClickListener { onMirrorClicked() }
-        findViewById<Button>(R.id.btn_mirror_restart).setOnClickListener { onMirrorRestartClicked() }
+        findViewById<Button>(R.id.btn_open_claude).setOnClickListener { tapped("回到 Claude App"); openClaude() }
+        findViewById<Button>(R.id.btn_mirror).setOnClickListener { tapped("Claude 鏡像"); onMirrorClicked() }
+        findViewById<Button>(R.id.btn_mirror_restart).setOnClickListener { tapped("重開鏡像"); onMirrorRestartClicked() }
         findViewById<Button>(R.id.btn_log).setOnClickListener { onLogClicked() }
-        findViewById<Button>(R.id.btn_log_mail).setOnClickListener { onLogMailClicked(false) }
+        findViewById<Button>(R.id.btn_log_mail).setOnClickListener { tapped("寄診斷紀錄"); onLogMailClicked(false) }
         findViewById<Button>(R.id.btn_log_mail).setOnLongClickListener { onLogMailClicked(true); true }
         findViewById<Button>(R.id.btn_draw_test).setOnClickListener {
             val ok = GlassesLink.showTestCard()
@@ -76,7 +76,7 @@ class MainActivity : Activity() {
                 android.widget.Toast.LENGTH_LONG
             ).show()
         }
-        findViewById<Button>(R.id.btn_teach).setOnClickListener { onTeachClicked() }
+        findViewById<Button>(R.id.btn_teach).setOnClickListener { tapped("讓 Claude 看懂畫面"); onTeachClicked() }
         btnTalk.setOnClickListener { onTalkClicked() }
         btnSkip.setOnClickListener {
             if (TalkState.running) startService(TalkService.intent(this, TalkService.ACTION_SKIP))
@@ -318,6 +318,11 @@ class MainActivity : Activity() {
                 }, 2000)
             }
         }.start()
+    }
+
+    /** 把「你在 GlassTalk 按了哪一顆」記進診斷紀錄，之後查問題才對得上你當時做了什麼。只記按鈕名稱。 */
+    private fun tapped(name: String) {
+        DiagLog.add("操作", "在 GlassTalk 按了「$name」")
     }
 
     /** 把 Claude App 叫到前面，停在它原本的畫面（語音對話不會中斷）。 */

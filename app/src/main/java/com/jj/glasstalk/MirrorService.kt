@@ -285,6 +285,55 @@ class MirrorService : AccessibilityService() {
         GlassesLink.setStatusAndBody("", "")
     }
 
+    // ── 手機上「會影響鏡像」的操作，記進診斷紀錄：切到哪個 App、音量變動。只記 App 名稱，別的 App 裡面的內容完全不讀。 ──
+    private var lastForeground = ""
+    private val foregroundWatch = object : Runnable {
+        override fun run() {
+            try {
+                if (screenOn) {
+                    val pkg = rootInActiveWindow?.packageName?.toString().orEmpty()
+                    if (pkg.isNotEmpty() && pkg != lastForeground) {
+                        lastForeground = pkg
+                        val label = try {
+                            packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+                        } catch (_: Throwable) { "" }
+                        val what = when {
+                            pkg.startsWith(CLAUDE_PKG_PREFIX) -> "Claude App"
+                            pkg == packageName -> "GlassTalk"
+                            label.isNotEmpty() -> "$label（$pkg）"
+                            else -> pkg
+                        }
+                        DiagLog.add("手機", "畫面最前面換成：$what")
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+            main.postDelayed(this, 2000L)
+        }
+    }
+
+    private val lastVolume = HashMap<Int, Int>()
+    private val volumeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val stream = intent?.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1) ?: return
+            val value = intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_VALUE", -1)
+            val prev = intent.getIntExtra("android.media.EXTRA_PREV_VOLUME_STREAM_VALUE", -1)
+            if (value < 0 || lastVolume[stream] == value) return
+            lastVolume[stream] = value
+            if (prev == value) return
+            val name = when (stream) {
+                0 -> "通話"
+                3 -> "媒體"
+                6 -> "藍牙通話"
+                2 -> "鈴聲"
+                4 -> "鬧鐘"
+                5 -> "通知"
+                else -> return
+            }
+            DiagLog.add("手機", "音量變了：$name $prev → $value")
+        }
+    }
+
     /** 定時檢查時讀不到 Claude 畫面：每半分鐘記一次當時手機前景是什麼，用來查「卡住」到底卡在哪。 */
     private fun logQuietMiss(active: AccessibilityNodeInfo?) {
         val now = System.currentTimeMillis()
@@ -405,6 +454,11 @@ class MirrorService : AccessibilityService() {
         } catch (_: Throwable) {
         }
         try {
+            registerReceiver(volumeReceiver, IntentFilter("android.media.VOLUME_CHANGED_ACTION"))
+        } catch (_: Throwable) {
+        }
+        main.postDelayed(foregroundWatch, 2000L)
+        try {
             screenOn = (getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
         } catch (_: Throwable) {
         }
@@ -463,6 +517,11 @@ class MirrorService : AccessibilityService() {
         main.removeCallbacks(pollRunnable)
         try {
             unregisterReceiver(screenReceiver)
+        } catch (_: Throwable) {
+        }
+        main.removeCallbacks(foregroundWatch)
+        try {
+            unregisterReceiver(volumeReceiver)
         } catch (_: Throwable) {
         }
         try {
