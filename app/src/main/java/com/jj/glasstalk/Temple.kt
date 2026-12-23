@@ -69,7 +69,11 @@ object Temple {
     @Synchronized
     private fun deliver(key: String, src: String) {
         val now = System.currentTimeMillis()
-        if (key == lastKey && src != lastKeySrc && now - lastKeyAt < 250L) return
+        // 同一個鍵在 90 毫秒內又來一次，一定是同一下被送了好幾份，不是你又碰了一次（人連點再快也要一百多毫秒）。
+        // 12-23 量到的：眼鏡上的小幫手會把同一下往兩三個位址各送一份，加上無線偵錯那條路的一份，
+        // 一下就變成三份、間隔只有幾毫秒，結果「碰一下」直接被數成「連點三下」，鏡片一直亂切。
+        // 以前只擋「不同來源」的重複，同一條路自己送來的重複沒擋到。
+        if (key == lastKey && now - lastKeyAt < 90L) return
         lastKey = key; lastKeyAt = now; lastKeySrc = src
         try { onKey?.invoke(key) } catch (_: Throwable) {}
     }
