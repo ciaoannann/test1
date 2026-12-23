@@ -1261,7 +1261,7 @@ echo "== 結束 =="
      * 2. 叫小幫手去請它錄 15 秒（等 5 秒才開始，讓你有時間切去別的地方）
      * 3. 把錄好的影片和過程紀錄拿回手機
      */
-    private fun runRokidRecord() {
+    private fun runRokidRecord(stopOnly: Boolean) {
         val ip = etIp.text.toString().trim()
         val port = etConn.text.toString().trim().toIntOrNull()
         if (ip.isEmpty() || port == null) {
@@ -1286,8 +1286,11 @@ echo "== 結束 =="
                 if (!reconnect()) {
                     sb.append("連不上眼鏡。先確認無線偵錯開著、連線埠對。\n")
                 } else {
+                  val out = "/sdcard/Movies/ScreenRecord/gt-lens.mp4"
+                  val rlog = "/sdcard/Android/data/com.jj.glasshelper/files/rec.log"
+                  if (!stopOnly) {
                     stage = "看眼鏡上的小幫手是哪一版"
-                    val want = "0.8.1"
+                    val want = "0.8.2"
                     val have = wadbRun(d, "dumpsys package com.jj.glasshelper | grep versionName", 10_000L)
                     sb.append("眼鏡上的小幫手：${have.trim().ifEmpty { "沒裝" }.take(60)}\n")
                     val svc = wadbRun(d, "dumpsys package com.rokid.os.sprite.record | grep -e versionName -e RecordingService | head -4", 10_000L)
@@ -1325,17 +1328,20 @@ echo "== 結束 =="
                         if (!inst.contains("Success")) throw RuntimeException("小幫手裝不上去")
                     }
                     stage = "交代錄影"
-                    val out = "/sdcard/Movies/ScreenRecord/gt-lens.mp4"
-                    val rlog = "/sdcard/Android/data/com.jj.glasshelper/files/rec.log"
-                    val job = "trap \"\" HUP; sleep 5; am start-foreground-service -n com.jj.glasshelper/.RecService --ei ms 15000 --es out $out"
+                    val job = "trap \"\" HUP; sleep 5; am start-foreground-service -n com.jj.glasshelper/.RecService --ei ms 300000 --es out $out"
                     val started = wadbRun(d, "rm -f $out $rlog; logcat -c; if command -v setsid >/dev/null 2>&1; then (setsid sh -c '$job' >/data/local/tmp/gt-rr.log 2>&1 </dev/null &); echo setsid; else (nohup sh -c '$job' >/data/local/tmp/gt-rr.log 2>&1 </dev/null &); echo nohup; fi; sleep 1", 12_000L)
                     sb.append("交代眼鏡：${started.trim().replace("\n", " ").take(60)}\n")
-                    val startAt = System.currentTimeMillis()
                     try { d.disconnect() } catch (_: Exception) {}
-                    status("已經交代眼鏡了：5 秒後開始錄，錄 15 秒。\n現在就去做你要錄的事（讓鏡片上有畫面）。\n大約 30 秒後回到這裡，它會自己去拿影片。")
-                    while (System.currentTimeMillis() - startAt < 29_000L) Thread.sleep(500)
+                    sb.append("5 秒後開始錄。錄夠了回來按「停止，把影片拿回來」。最長 5 分鐘，時間到它會自己停。\n")
+                  } else {
+                    stage = "叫眼鏡停止錄影"
+                    status("正在叫眼鏡停止錄影…")
+                    val stop = wadbRun(d, "am start-foreground-service -n com.jj.glasshelper/.RecService --ez stop true 2>&1", 12_000L)
+                    sb.append("叫它停：${stop.trim().replace("\n", "／").take(160)}\n")
+                    // 等它把檔案收尾、搬到定位
+                    Thread.sleep(6000)
                     stage = "回眼鏡拿影片"
-                    status("時間到了，回眼鏡拿影片…")
+                    status("回眼鏡拿影片…（影片越長等越久）")
                     if (!reconnect()) throw RuntimeException("回頭連不上眼鏡")
                     sb.append("啟動小幫手：${wadbRun(d, "cat /data/local/tmp/gt-rr.log 2>&1; rm -f /data/local/tmp/gt-rr.log", 8_000L).trim().replace("\n", "／").take(300)}\n")
                     sb.append("小幫手的紀錄：\n${wadbRun(d, "cat $rlog 2>&1", 10_000L).trim().take(2500)}\n")
@@ -1343,7 +1349,7 @@ echo "== 結束 =="
                     sb.append("錄影服務自己的紀錄：\n${wadbRun(d, "logcat -d 2>/dev/null | grep -e RecordService -e ScreenRecordService -e glasshelper | tail -40", 20_000L).trim().take(4000)}\n")
                     reconnect()
                     sb.append("影片檔：${wadbRun(d, "ls -l /sdcard/Movies/ScreenRecord/ 2>&1", 8_000L).trim().replace("\n", "／").take(300)}\n")
-                    val b64 = wadbRun(d, "base64 $out 2>/dev/null", 180_000L)
+                    val b64 = wadbRun(d, "base64 $out 2>/dev/null", 600_000L)
                     val clean = b64.substringBefore("（失敗").filter { it.isLetterOrDigit() || it == '+' || it == '/' || it == '=' }
                     val bytes = try { android.util.Base64.decode(clean, android.util.Base64.DEFAULT) } catch (e: Exception) { ByteArray(0) }
                     if (bytes.size < 2000) {
@@ -1366,9 +1372,10 @@ echo "== 結束 =="
                             val durMs = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 15000L
                             val frames = ArrayList<android.graphics.Bitmap>()
                             var t = 0L
-                            while (t < durMs && frames.size < 18) {
+                            val step = maxOf(1000L, durMs / 30)
+                            while (t < durMs && frames.size < 30) {
                                 mmr.getFrameAtTime(t * 1000, android.media.MediaMetadataRetriever.OPTION_CLOSEST)?.let { frames.add(it) }
-                                t += 1000
+                                t += step
                             }
                             mmr.release(); f.delete()
                             if (frames.isNotEmpty()) {
@@ -1387,7 +1394,7 @@ echo "== 結束 =="
                                 }
                                 val puri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, pv)
                                 if (puri != null) contentResolver.openOutputStream(puri)?.use { sheet.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
-                                sb.append("抽格圖：${frames.size} 格（每秒一格），存到相簿 Pictures/RokidProbe/lens-rokid-$stamp.png\n")
+                                sb.append("抽格圖：${frames.size} 格（每 ${step / 1000} 秒一格），存到相簿 Pictures/RokidProbe/lens-rokid-$stamp.png\n")
                                 runOnUiThread { shot?.setImageBitmap(sheet) }
                             }
                         } catch (e: Exception) {
@@ -1395,12 +1402,13 @@ echo "== 結束 =="
                         }
                     }
                     try { d.disconnect() } catch (_: Exception) {}
+                  }
                 }
             } catch (e: Exception) {
                 sb.append("失敗在「$stage」：${e.javaClass.simpleName} ${(e.message ?: "").take(160)}\n")
             }
             val stamp = SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date())
-            report = "Rokid 探測報告（眼鏡自己的錄影）$stamp\n\n$sb"
+            report = "Rokid 探測報告（眼鏡自己的錄影${if (stopOnly) "：停止並拿回" else "：開始"}）$stamp\n\n$sb"
             status(report)
         }.start()
     }
@@ -1497,8 +1505,12 @@ echo "== 結束 =="
             setOnClickListener { runRecord() }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(Button(this).apply {
-            text = "用眼鏡自己的錄影功能錄（會把小幫手更新到眼鏡上；5 秒後開始錄 15 秒）"
-            setOnClickListener { runRokidRecord() }
+            text = "● 開始錄鏡片（眼鏡自己的錄影；按了 5 秒後開始，最長 5 分鐘）"
+            setOnClickListener { runRokidRecord(false) }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        root.addView(Button(this).apply {
+            text = "■ 停止，把影片拿回來"
+            setOnClickListener { runRokidRecord(true) }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(Button(this).apply {
             text = "照 Claude 開的清單查眼鏡（只看不改）"

@@ -75,7 +75,19 @@ class RecService : Service() {
         } catch (e: Exception) {
             log("startForeground failed: ${e.javaClass.simpleName} ${e.message}")
         }
-        val ms = (intent?.getIntExtra("ms", 15000) ?: 15000).coerceIn(3000, 120000)
+        // 「停」：手機那邊按了停止。請錄影服務現在就停，等它把檔案存好再收工。
+        if (intent?.getBooleanExtra("stop", false) == true) {
+            log("stop requested (recording=${remote != null})")
+            main.removeCallbacksAndMessages(null)
+            if (remote != null) {
+                stopRec()
+                main.postDelayed({ finish() }, 3500L)
+            } else {
+                main.postDelayed({ finish() }, 300L)
+            }
+            return START_NOT_STICKY
+        }
+        val ms = (intent?.getIntExtra("ms", 15000) ?: 15000).coerceIn(3000, 600000)
         val out = intent?.getStringExtra("out") ?: "/sdcard/Movies/ScreenRecord/gt-lens.mp4"
         try { File(getExternalFilesDir(null), "rec.log").delete() } catch (_: Exception) {}
         log("start ms=$ms out=$out")
@@ -145,6 +157,7 @@ class RecService : Service() {
 
     private fun finish() {
         log("finish")
+        remote = null
         try { conn?.let { unbindService(it) } } catch (_: Exception) {}
         conn = null
         stopSelf()
