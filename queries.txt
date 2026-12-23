@@ -1,16 +1,12 @@
-#! 第六份：把核心程式剩下的程式檔和內建的 AIUI 範例抓到手機
-# 要用探測 0.19.0 以上（會自動切小塊）。只讀，不改眼鏡。檔案比上次多，大概會切成 4 到 6 塊，要等久一點。
-pm list packages -f | grep -i -e rokid -e yoda -e cxr
-unzip -l /product/app/RokidSpriteAssistServer/RokidSpriteAssistServer.apk | grep -e aiui_builtin_agents -e "assets/.*\.json"
-PULL /product/app/RokidSpriteAssistServer/RokidSpriteAssistServer.apk classes2.dex
-PULL /product/app/RokidSpriteAssistServer/RokidSpriteAssistServer.apk classes3.dex
-PULL /product/app/RokidSpriteAssistServer/RokidSpriteAssistServer.apk classes4.dex
-PULL /product/app/RokidSpriteAssistServer/RokidSpriteAssistServer.apk classes5.dex
-PULL /product/app/RokidSpriteAssistServer/RokidSpriteAssistServer.apk classes6.dex
-PULL /product/app/RokidSpriteAssistServer/RokidSpriteAssistServer.apk assets/aiui_builtin_agents/builtin_manifest.json
-PULL /product/app/RokidSpriteAssistServer/RokidSpriteAssistServer.apk assets/aiui_builtin_agents/system_agent_allowlist.json
-PULL /product/app/RokidSpriteAssistServer/RokidSpriteAssistServer.apk assets/aiui_builtin_agents/builtin.rokid.joilive.aix
-PULL /product/app/RokidSpriteAssistServer/RokidSpriteAssistServer.apk assets/aiui_builtin_agents/builtin.rokid.ride.aix
-PULL /product/app/RokidSpriteLauncher/RokidSpriteLauncher.apk classes2.dex
-PULL /product/app/RokidSpriteLauncher/RokidSpriteLauncher.apk classes3.dex
-PULL /product/app/RokidSpriteLauncher/RokidSpriteLauncher.apk classes4.dex
+#! 第七份：看眼鏡自己的音量開到幾格，順便列出通知畫面的版面檔名
+# 只讀，不改眼鏡。很快，不會抓大檔案。最好在跟 Claude 語音通話中、出口選「藍牙」的時候按，這樣看到的是通話當下的狀態。
+dumpsys audio | grep -e "^- STREAM_" -e "Current:" -e "Max:" -e "Min:" -e "Muted:" | head -80
+dumpsys audio | grep -i -e "mode" -e "sco" -e "hfp" -e "absolute" | head -40
+settings get global settings_sound; settings get system settings_sound; settings get secure settings_sound
+settings list system | grep -i -e volume -e sound | head -40
+settings list global | grep -i -e volume -e sound -e settings_ | head -60
+dumpsys bluetooth_manager | grep -i -e "volume" -e "vgs" -e "vgm" -e "HeadsetClient" -e "AudioState" | head -40
+getprop | grep -i -e volume -e "audio.*gain" | head -20
+unzip -l /product/app/RokidSpriteAssistServer/RokidSpriteAssistServer.apk | grep -i -e "res/layout" | grep -i -e notify -e msg -e schedule -e picture | head -40
+unzip -l /product/app/RokidSpriteAssistServer/RokidSpriteAssistServer.apk | grep -c "res/"
+unzip -l /product/app/RokidSpriteAssistServer/RokidSpriteAssistServer.apk | grep -e "resources.arsc" -e "res/layout" | head -15
