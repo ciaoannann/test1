@@ -6,6 +6,7 @@ import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -61,6 +62,7 @@ class MainActivity : Activity() {
 
         btnConnect.setOnClickListener { onConnectClicked() }
         findViewById<Button>(R.id.btn_mirror).setOnClickListener { onMirrorClicked() }
+        findViewById<Button>(R.id.btn_mirror_restart).setOnClickListener { onMirrorRestartClicked() }
         findViewById<Button>(R.id.btn_log).setOnClickListener { onLogClicked() }
         findViewById<Button>(R.id.btn_log_mail).setOnClickListener { onLogMailClicked(false) }
         findViewById<Button>(R.id.btn_log_mail).setOnLongClickListener { onLogMailClicked(true); true }
@@ -254,6 +256,60 @@ class MainActivity : Activity() {
             .setPositiveButton("前往設定") { _, _ -> openAccessibilitySettings() }
             .setNegativeButton("取消", null)
             .show()
+    }
+
+    private var restarting = false
+
+    /**
+     * 用 root 把「Claude 鏡像」關掉再開，效果跟到無障礙設定手動關、開一樣，
+     * 只是不用看那個要等 10 秒的警告。只動 GlassTalk 自己這一項，別的無障礙服務原樣留著。
+     */
+    private fun onMirrorRestartClicked() {
+        if (restarting) return
+        val me = ComponentName(this, MirrorService::class.java)
+        val current = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: ""
+        val others = current.split(':').filter { it.isNotBlank() && ComponentName.unflattenFromString(it) != me }
+        val without = others.joinToString(":")
+        val with = (others + me.flattenToString()).joinToString(":")
+        if (!Regex("[A-Za-z0-9._/:$]*").matches(with)) {
+            toast("無障礙清單裡有看不懂的字，為了安全不動它。請照舊到設定裡手動關再開")
+            return
+        }
+        restarting = true
+        toast("正在重開鏡像…")
+        val off = if (without.isEmpty()) "settings delete secure enabled_accessibility_services"
+        else "settings put secure enabled_accessibility_services '$without'"
+        val script = "$off; sleep 1; settings put secure enabled_accessibility_services '$with'; " +
+            "settings put secure accessibility_enabled 1; echo done"
+        Thread {
+            var ok = false
+            var why = ""
+            try {
+                val p = ProcessBuilder("su", "-c", script).redirectErrorStream(true).start()
+                val out = p.inputStream.bufferedReader().readText()
+                p.waitFor()
+                ok = out.contains("done")
+                if (!ok) why = out.trim().take(80)
+            } catch (t: Throwable) {
+                why = t.javaClass.simpleName
+            }
+            DiagLog.add("鏡像", if (ok) "用 root 重開鏡像：指令已送出" else "用 root 重開鏡像失敗：$why")
+            runOnUiThread {
+                // 給系統兩秒把服務叫起來，再看結果
+                window.decorView.postDelayed({
+                    restarting = false
+                    val up = MirrorService.isEnabled(this) && MirrorState.active
+                    toast(
+                        when {
+                            !ok -> "重開失敗（root 沒給權限？）。請照舊到無障礙設定手動關再開"
+                            up -> "鏡像已重開"
+                            else -> "指令送出了，但鏡像還沒起來。等幾秒看看，不行再到無障礙設定手動開"
+                        }
+                    )
+                    render()
+                }, 2000)
+            }
+        }.start()
     }
 
     /** 把 Claude App 叫到前面，停在它原本的畫面（語音對話不會中斷）。 */

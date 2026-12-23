@@ -85,6 +85,12 @@
         android:layout_height="wrap_content"
         android:text="Claude 鏡像（不扣 API）" />
 
+    <Button
+        android:id="@+id/btn_mirror_restart"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="重開鏡像（用 root，免等 10 秒）" />
+
     <TextView
         android:id="@+id/tv_mirror"
         android:layout_width="match_parent"
