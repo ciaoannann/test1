@@ -61,6 +61,8 @@ class MainActivity : Activity() {
         spMode = findViewById(R.id.sp_mode)
 
         btnConnect.setOnClickListener { onConnectClicked() }
+        // 單獨一顆：只做一件事，把 Claude App 叫回前面（語音不會斷），不碰鏡像、不碰眼鏡
+        findViewById<Button>(R.id.btn_open_claude).setOnClickListener { openClaude() }
         findViewById<Button>(R.id.btn_mirror).setOnClickListener { onMirrorClicked() }
         findViewById<Button>(R.id.btn_mirror_restart).setOnClickListener { onMirrorRestartClicked() }
         findViewById<Button>(R.id.btn_log).setOnClickListener { onLogClicked() }
