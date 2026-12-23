@@ -1,26 +1,9 @@
-#! 完整盤點：硬體、功能、每個 Rokid 程式對外開了什麼
-# 第二份清單。把眼鏡有什麼一次列完：硬體、感應器、相機、字型、每個 Rokid 程式的畫面／服務／指令。只看，不改。
-ls -la /product/app/RokidSpriteAssistServer /product/app/RokidSpriteLauncher /system/app/CXRService /product/app/RokidSpriteLive /product/app/RokidSpriteRecordServer /product/app/RokidScreenRecord /system/priv-app/RokidSysConfig /product/app/RokidOtaUpgrade
-pm list features
-dumpsys sensorservice | head -60
-dumpsys media.camera | grep -i -e "Camera ID" -e "Device " -e Facing -e Resolution -e "android.sensor.info.pixelArraySize" -e "Number of camera" | head -30
-dumpsys audio | grep -i -e "Devices:" -e "mic" -e "speaker" -e "STREAM_" -e "Bluetooth" | head -50
-dumpsys battery
-ls /system/fonts /product/fonts
-service list | grep -i -e rokid -e cxr -e sprite -e glass -e assist
-dumpsys package com.rokid.os.sprite.assistserver | grep -e "Activity Resolver" -e "Service Resolver" -e "Receiver Resolver" -e "Provider" -e "com.rokid" -e "Action:" -e "versionName" -e "permission" | head -260
-dumpsys package com.rokid.os.sprite.launcher | grep -e "com.rokid" -e "Action:" -e versionName | head -90
-dumpsys package com.rokid.cxrservice | grep -e "com.rokid" -e "Action:" -e versionName -e permission | head -90
-dumpsys package com.rokid.sysconfig | grep -e "com.rokid" -e "Action:" -e versionName | head -50
-dumpsys package com.rokid.os.sprite.live | grep -e "com.rokid" -e "Action:" -e versionName | head -40
-dumpsys package com.rokid.os.sprite.record | grep -e "com.rokid" -e "Action:" -e versionName | head -40
-dumpsys package com.rokid.os.master.screenstream | grep -e "com.rokid" -e "Action:" -e versionName | head -40
-dumpsys activity broadcasts | grep -e "Action:" | sort | uniq | grep -i -e rokid -e yoda -e sprite -e cxr -e glass | head -120
-find /product/etc /system/etc /vendor/etc -iname *rokid*
-find /product /system/etc -iname *sprite* -o -iname *cxr* -o -iname *yoda*
-settings list global | grep -i -e rokid -e adb -e accessib -e develop -e wifi_on -e bluetooth
-settings list secure | grep -i -e rokid -e accessib -e notification -e input_method
-settings list system | grep -i -e rokid -e screen -e volume -e font
-dumpsys accessibility | grep -i -e "installed" -e "Enabled services" -e "Bound services" -e glasshelper
-logcat -d -t 4000 | grep -i -e accessib -e glasshelper | tail -40
-dumpsys bluetooth_manager | grep -i -e "name:" -e profile -e "state:" -e Connected | head -40
+#! 把跟手機連線的那個小程式和它的設定檔拉出來讀
+# 第三份清單。CXRService 就是 GlassTalk 把字送進眼鏡走的那條路，檔案只有 95 KB。只看，不改。要用新版探測（0.17.0）才跑得動。
+cat /system/etc/cxr-service.json
+cat /vendor/etc/init/hw/init.rokid.rc
+cat /vendor/etc/init/hw/init.rokid_oem_define.rc
+unzip -l /system/app/CXRService/CXRService.apk
+md5sum /system/app/CXRService/CXRService.apk
+dumpsys package com.rokid.cxrservice | head -120
+base64 /system/app/CXRService/CXRService.apk

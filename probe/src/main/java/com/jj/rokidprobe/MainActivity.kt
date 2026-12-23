@@ -611,7 +611,7 @@ echo "== 結束 =="
     // 只准「看」的指令。每一段（用 | 接起來的每一截）開頭都要是這裡面的字，而且整行不能有會改東西或串別的指令的符號。
     private val QUERY_OK = setOf(
         "dumpsys", "getprop", "pm", "cmd", "cat", "ls", "logcat", "settings", "ip", "ps", "grep", "head", "tail", "wc",
-        "getevent", "find", "stat", "df", "id", "uname", "service", "sort", "uniq", "cut", "tr", "sed", "strings", "du", "date", "wm", "top"
+        "getevent", "find", "stat", "df", "id", "uname", "service", "sort", "uniq", "cut", "tr", "sed", "strings", "du", "date", "wm", "top", "base64", "md5sum", "unzip"
     )
 
     private fun queryAllowed(cmd: String): String? {
@@ -622,6 +622,9 @@ echo "== 結束 =="
             if (first !in QUERY_OK) return "不在允許清單裡：$first"
             val second = w.getOrNull(1).orEmpty()
             if (first == "pm" && second !in setOf("list", "path", "dump")) return "pm 只准 list／path／dump"
+            // base64：把一個小檔案變成文字帶回來（給 Claude 拆開來讀）。只准系統分區裡的檔案，而且只能單獨一行、後面只接一個路徑。
+            if (first == "base64" && (w.size != 2 || cmd.contains('|') || !Regex("/(system|product|vendor)/[A-Za-z0-9._/-]+").matches(second))) return "base64 只准接一個 /system、/product、/vendor 底下的檔案"
+            if (first == "unzip" && second != "-l") return "unzip 只准 -l（列出裡面有什麼）"
             if (first == "settings" && second !in setOf("get", "list")) return "settings 只准 get／list"
             if (first == "cmd" && second !in setOf("package", "notification", "overlay", "activity", "window") ) return "cmd 只准幾種查詢"
             if (first == "cmd" && w.drop(2).any { it in setOf("install", "uninstall", "clear", "set", "enable", "disable", "grant", "revoke", "start", "broadcast", "force-stop", "kill", "post", "snooze") }) return "cmd 後面有會改東西的字"
@@ -685,12 +688,18 @@ echo "== 結束 =="
                     if (!model.contains("rokid", true)) {
                         sb.append("對方不像 Rokid 眼鏡，不查。\n")
                     } else {
-                        val each = (170_000 / cmds.size).coerceIn(2_000, 60_000)
+                        val plain = cmds.count { !it.startsWith("base64 ") }.coerceAtLeast(1)
+                        val each = (60_000 / plain).coerceIn(2_000, 30_000)
                         for ((i, c) in cmds.withIndex()) {
                             status("查第 ${i + 1}／${cmds.size} 項…")
-                            val out = try { wadbRun(d, c, 40_000L) } catch (e: Exception) { "失敗：${e.javaClass.simpleName}" }
+                            val isFile = c.startsWith("base64 ")
+                            val out = try { wadbRun(d, c, if (isFile) 120_000L else 40_000L) } catch (e: Exception) { "失敗：${e.javaClass.simpleName}" }
                             sb.append("\n### ").append(c).append("\n")
-                            sb.append(if (out.length > each) out.take(each) + "\n…（太長，後面 ${out.length - each} 個字省略）" else out).append("\n")
+                            // 檔案內容不能截斷（截了就拆不開），最多帶 260,000 個字，大約 190 KB 的檔案
+                            val cap = if (isFile) 260_000 else each
+                            if (isFile && out.length > cap) sb.append("（檔案太大，${out.length} 個字，這條路帶不回來）\n")
+                            else sb.append(if (out.length > cap) out.take(cap) + "\n…（太長，後面 ${out.length - cap} 個字省略）" else out).append("\n")
+                            if (isFile) sb.append("### 檔案結束\n")
                         }
                     }
                     try { d.disconnect() } catch (_: Exception) {}
@@ -1254,7 +1263,7 @@ echo "== 結束 =="
             type = "text/plain"
             putExtra(Intent.EXTRA_EMAIL, arrayOf(to))
             putExtra(Intent.EXTRA_SUBJECT, report.lineSequence().first())
-            putExtra(Intent.EXTRA_TEXT, report.take(180_000))
+            putExtra(Intent.EXTRA_TEXT, report.take(330_000))
             setPackage("com.google.android.gm")
         }
         try {
