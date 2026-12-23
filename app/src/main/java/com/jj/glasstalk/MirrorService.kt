@@ -996,7 +996,10 @@ class MirrorService : AccessibilityService() {
         }
         if (!lowestIsStep) step = ""
         val countBefore = transcript.entries.size
-        val changed = transcript.sync(blocks)
+        val changed = transcript.sync(blocks, pocketView != null)
+        if (transcript.lastSyncFresh) {
+            DiagLog.add("鏡像", "字幕：畫面整個換成新的字（${blocks.size} 段），當成剛講的話接著放，不跳過")
+        }
         val now = System.currentTimeMillis()
         if (transcript.lastSyncReset) {
             transcriptBack = 0

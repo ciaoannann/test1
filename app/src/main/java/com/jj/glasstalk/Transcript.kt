@@ -48,9 +48,17 @@ class Transcript(private val maxEntries: Int = 400) {
      * 把目前畫面上看到的段落併進紀錄。
      * 回傳：有沒有任何改變。
      */
-    fun sync(screen: List<Block>): Boolean {
+    /** 上一次併進來時，畫面整個換成沒看過的字，而且判斷是「剛講出來的新話」不是換了對話。 */
+    var lastSyncFresh = false
+    private var lastSyncAt = 0L
+
+    fun sync(screen: List<Block>, following: Boolean = false): Boolean {
         lastSyncReset = false
         lastSyncNewUser = false
+        lastSyncFresh = false
+        val nowMs = System.currentTimeMillis()
+        val sinceLast = nowMs - lastSyncAt
+        lastSyncAt = nowMs
         // Claude 在背後做事的時候，畫面最下面會釘著一顆「正在處理的那句話」，內容跟使用者前面講的那句一樣。
         // 它不是新講的話。留著的話，之後所有新的話都會被排到它前面，鏡片最下面就一直是它。
         // 同一個畫面上出現兩顆一樣的，後面那顆不要。
@@ -86,6 +94,18 @@ class Transcript(private val maxEntries: Int = 400) {
             if (anchorBlock >= 0) break
         }
         if (anchorBlock < 0) {
+            // 紀錄顯示：Claude 一口氣貼出一大段新的字，把原本認得的全擠出畫面，這裡就整份重來、
+            // 把新的字都當成看過了，鏡片上那段話就直接跳到最後、前面沒放出來。
+            // 所以：一直跟在最底下（口袋模式）、而且幾秒前才對過一次，就當成是新講的話，接在後面慢慢放。
+            if (following && sinceLast < 6000L) {
+                // 還沒放完的 Claude 段落多半就是這批新字的前身，拿掉免得重複
+                while (entries.isNotEmpty() && !entries.last().user && entries.last().shown < entries.last().text.length) {
+                    entries.removeAt(entries.size - 1)
+                }
+                for (b in blocks) entries.add(Entry(b.user, b.text, b.card, if (b.user) b.text.length else 0))
+                lastSyncFresh = true
+                return true
+            }
             // 畫面上沒有一段是認得的：換了對話，或一口氣捲過頭。整份重來，不重播
             entries.clear()
             for (b in blocks) entries.add(Entry(b.user, b.text, b.card, b.text.length))
