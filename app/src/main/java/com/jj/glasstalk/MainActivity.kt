@@ -408,22 +408,74 @@ class MainActivity : Activity() {
                 .show()
             return
         }
-        val text = DiagLog.exportText(this)
-        val stamp = java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.US).format(java.util.Date())
-        val send = Intent(Intent.ACTION_SEND)
-            .setType("text/plain")
-            .putExtra(Intent.EXTRA_EMAIL, arrayOf(Prefs.logEmail))
-            .putExtra(Intent.EXTRA_SUBJECT, "GlassTalk 診斷紀錄 $stamp")
-            .putExtra(Intent.EXTRA_TEXT, text)
-        try {
-            startActivity(Intent(send).setPackage("com.google.android.gm"))
-        } catch (_: Throwable) {
-            try {
-                startActivity(Intent.createChooser(send, "用郵件寄診斷紀錄"))
-            } catch (_: Throwable) {
-                toast("找不到可以寄信的 App")
+        val base = DiagLog.exportText(this)
+        toast("正在準備紀錄…")
+        // 順便跟系統要它自己記的「哪個 App 幾點到最前面、螢幕幾點開關」（要 root），附在最後面一起寄。
+        // 這份是系統記的，比我們自己每兩秒看一次準，而且之前的也查得到。
+        Thread {
+            val usage = try { systemUsage() } catch (e: Throwable) { "（讀系統使用記錄失敗：${e.javaClass.simpleName}）" }
+            val text = base + "\n\n== 系統的使用記錄（最近 3 小時；只有 App 名稱和螢幕開關，系統自己記的） ==\n" + usage
+            runOnUiThread {
+                val stamp = java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.US).format(java.util.Date())
+                val send = Intent(Intent.ACTION_SEND)
+                    .setType("text/plain")
+                    .putExtra(Intent.EXTRA_EMAIL, arrayOf(Prefs.logEmail))
+                    .putExtra(Intent.EXTRA_SUBJECT, "GlassTalk 診斷紀錄 $stamp")
+                    .putExtra(Intent.EXTRA_TEXT, text)
+                try {
+                    startActivity(Intent(send).setPackage("com.google.android.gm"))
+                } catch (_: Throwable) {
+                    try {
+                        startActivity(Intent.createChooser(send, "用郵件寄診斷紀錄"))
+                    } catch (_: Throwable) {
+                        toast("找不到可以寄信的 App")
+                    }
+                }
             }
+        }.start()
+    }
+
+    /** 用 root 讀系統的使用記錄，整理成「時間 做了什麼」一行一筆。只取 App 換到最前面、螢幕開關、上鎖解鎖。 */
+    private fun systemUsage(): String {
+        val cmd = "dumpsys usagestats | grep -e ACTIVITY_RESUMED -e SCREEN_INTERACTIVE -e SCREEN_NON_INTERACTIVE -e KEYGUARD_SHOWN -e KEYGUARD_HIDDEN | tail -1500"
+        val p = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
+        val raw = p.inputStream.bufferedReader().use { it.readLines() }
+        try { p.waitFor() } catch (_: Throwable) {}
+        if (raw.isEmpty()) return "（系統沒有回資料，可能沒拿到 root）"
+        val re = Regex("time=\"([^\"]+)\"\\s+type=(\\w+)(?:\\s+package=(\\S+))?")
+        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
+        val since = System.currentTimeMillis() - 3 * 3600_000L
+        val seen = java.util.TreeMap<String, String>()
+        for (line in raw) {
+            val m = re.find(line) ?: continue
+            val time = m.groupValues[1]
+            val at = try { fmt.parse(time)?.time ?: continue } catch (_: Throwable) { continue }
+            if (at < since) continue
+            val pkg = m.groupValues[3]
+            val what = when (m.groupValues[2]) {
+                "ACTIVITY_RESUMED" -> {
+                    val label = try { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() } catch (_: Throwable) { "" }
+                    "最前面：" + if (label.isNotEmpty()) "$label（$pkg）" else pkg
+                }
+                "SCREEN_INTERACTIVE" -> "螢幕開"
+                "SCREEN_NON_INTERACTIVE" -> "螢幕關"
+                "KEYGUARD_SHOWN" -> "上鎖"
+                "KEYGUARD_HIDDEN" -> "解鎖"
+                else -> continue
+            }
+            seen["$time $what"] = "${time.substringAfter(' ')} $what"
         }
+        if (seen.isEmpty()) return "（系統回了 ${raw.size} 行，但格式跟預期的不一樣，沒整理出來。前三行：\n" + raw.take(3).joinToString("\n") { it.trim().take(200) } + "）"
+        // 連續同一件事只留第一筆
+        val out = ArrayList<String>()
+        var last = ""
+        for (v in seen.values) {
+            val what = v.substringAfter(' ')
+            if (what == last) continue
+            last = what
+            out.add(v)
+        }
+        return out.takeLast(250).joinToString("\n")
     }
 
     // ───────────────────────── 對話 ─────────────────────────
