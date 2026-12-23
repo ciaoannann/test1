@@ -596,6 +596,22 @@ object GlassesLink {
         userText = text
     }
 
+    // 來電：電話響的時候，字幕那一塊換成「來電／誰打來的／怎麼接」三行。null 代表沒有來電。
+    private var callWho: String? = null
+
+    /** 是不是正顯示著來電畫面。 */
+    fun callShowing(): Boolean = callWho != null
+
+    fun setCall(who: String?) {
+        if (callWho == who) return
+        val was = callWho != null
+        callWho = who
+        note(if (who != null) "來電：鏡片換成來電畫面" else "來電結束：鏡片換回字幕")
+        if (parked) return
+        // 版面不一樣（多一行大字），要把畫面關掉重開；只是換名字也一樣重開
+        if (who != null || was) reopenView()
+    }
+
     // 「一問一答」排法裡，回答下面那一行小字：Claude 附的卡片（文件、檔案）的名稱
     private var cardText = ""
     private var sentCard: String? = null
@@ -781,6 +797,8 @@ object GlassesLink {
         }
         // 圖形測試畫面開著的時候，不要用字幕去更新它（它沒有字幕那兩個元件）
         if (layoutOverride != null) return
+        // 來電畫面開著的時候，字幕那幾個元件不在畫面上，不要去更新它們
+        if (callWho != null && chatStyle()) return
         val updates = JSONArray()
         if (statusText != sentStatus) {
             if (stepLineLayout()) {
@@ -1235,6 +1253,29 @@ object GlassesLink {
                         .put("gravity", "start")
                 )
                 sentCard = cardText
+                val who = callWho
+                if (who != null) {
+                    // 來電畫面（照給使用者看過的圖）：上面「來電」跟回答一樣大，中間誰打來的用大字，下面暗色小字寫怎麼接
+                    fun line(text: String, size: String, color: String, bottom: String) = JSONObject().put("type", "TextView").put(
+                        "props", JSONObject()
+                            .put("layout_width", "match_parent")
+                            .put("layout_height", "wrap_content")
+                            .put("text", text)
+                            .put("textColor", color)
+                            .put("textSize", size)
+                            .put("gravity", "start")
+                            .put("marginBottom", bottom)
+                    )
+                    val bodySize = "${Prefs.mirrorTextSize}sp"
+                    root.put(
+                        "children", JSONArray()
+                            .put(line("☎ 來電", bodySize, GREEN, "0dp"))
+                            .put(line(who, "20sp", GREEN, "4dp"))
+                            .put(line("鏡腿點一下接聽，點兩下拒接", "12sp", DIM, "20dp"))
+                            .put(bottomRow)
+                    )
+                    return root.toString()
+                }
                 root.put("children", JSONArray().put(userRow).put(body).put(cardView).put(step).put(bottomRow))
                 return root.toString()
             }

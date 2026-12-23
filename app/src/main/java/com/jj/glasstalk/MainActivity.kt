@@ -143,6 +143,10 @@ class MainActivity : Activity() {
             if (Prefs.weatherAuto && checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
                 want.add(Manifest.permission.ACCESS_COARSE_LOCATION)
             }
+            // 來電時在鏡片上顯示誰打來的：要「電話」（知道電話響了、號碼）和「聯絡人」（把號碼換成名字）
+            for (perm in arrayOf(Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_CALL_LOG, Manifest.permission.READ_CONTACTS)) {
+                if (checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) want.add(perm)
+            }
             if (want.isNotEmpty()) requestPermissions(want.toTypedArray(), 2002)
         }
         // 主畫面開著的時候一定拿得到位置，順便更新一次

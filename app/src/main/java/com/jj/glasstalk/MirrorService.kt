@@ -401,6 +401,10 @@ class MirrorService : AccessibilityService() {
         } catch (_: Throwable) {
         }
         try {
+            registerReceiver(callReceiver, IntentFilter("android.intent.action.PHONE_STATE"))
+        } catch (_: Throwable) {
+        }
+        try {
             screenOn = (getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
         } catch (_: Throwable) {
         }
@@ -459,6 +463,10 @@ class MirrorService : AccessibilityService() {
         main.removeCallbacks(pollRunnable)
         try {
             unregisterReceiver(screenReceiver)
+        } catch (_: Throwable) {
+        }
+        try {
+            unregisterReceiver(callReceiver)
         } catch (_: Throwable) {
         }
         MirrorState.active = false
@@ -1627,6 +1635,55 @@ class MirrorService : AccessibilityService() {
 
     private var lastFreshAt = 0L
     private var holdView: View? = null
+
+    private val callEnd = Runnable { endCall("響了 60 秒沒有後續") }
+
+    private fun endCall(why: String) {
+        main.removeCallbacks(callEnd)
+        if (!GlassesLink.callShowing()) return
+        DiagLog.add("來電", "來電畫面收掉（$why）")
+        GlassesLink.setCall(null)
+        transcriptShown = ""
+        main.postDelayed({ showTranscript() }, 1500L)
+    }
+
+    /** 通訊錄裡找得到就回名字，找不到回 null。沒有聯絡人權限也回 null。名字只拿來顯示，不寫進紀錄。 */
+    private fun contactName(number: String): String? {
+        if (checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return null
+        return try {
+            val uri = android.net.Uri.withAppendedPath(
+                android.provider.ContactsContract.PhoneLookup.CONTENT_FILTER_URI, android.net.Uri.encode(number)
+            )
+            contentResolver.query(uri, arrayOf(android.provider.ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0)?.trim()?.takeIf { it.isNotEmpty() } else null
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /** 一般電話響了／接了／掛了。只認手機本身的電話，LINE 那類的網路電話不走這裡。 */
+    private val callReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != "android.intent.action.PHONE_STATE") return
+            val state = intent.getStringExtra(android.telephony.TelephonyManager.EXTRA_STATE) ?: return
+            if (state == android.telephony.TelephonyManager.EXTRA_STATE_RINGING) {
+                if (!Prefs.mirrorTranscript || TalkState.running) return
+                @Suppress("DEPRECATION")
+                val number = intent.getStringExtra(android.telephony.TelephonyManager.EXTRA_INCOMING_NUMBER)?.trim().orEmpty()
+                // 系統會送兩次：一次沒號碼、一次有號碼。已經有號碼的畫面不要被沒號碼的那次蓋掉。
+                if (number.isEmpty() && GlassesLink.callShowing()) return
+                val name = if (number.isNotEmpty()) contactName(number) else null
+                val who = name ?: number.ifEmpty { "（沒有顯示號碼）" }
+                DiagLog.add("來電", "電話響了，鏡片顯示來電（" + (if (name != null) "有名字" else if (number.isNotEmpty()) "只有號碼" else "沒拿到號碼") + "）")
+                GlassesLink.setCall(who.take(16))
+                main.removeCallbacks(callEnd)
+                main.postDelayed(callEnd, 60_000L)
+            } else {
+                endCall(if (state == android.telephony.TelephonyManager.EXTRA_STATE_OFFHOOK) "接起來了" else "掛斷或沒接")
+            }
+        }
+    }
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
