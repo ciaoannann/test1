@@ -10,3 +10,9 @@ getprop | grep -i -e volume -e "audio.*gain" | head -20
 unzip -l /product/app/RokidSpriteAssistServer/RokidSpriteAssistServer.apk | grep -i -e "res/layout" | grep -i -e notify -e msg -e schedule -e picture | head -40
 unzip -l /product/app/RokidSpriteAssistServer/RokidSpriteAssistServer.apk | grep -c "res/"
 unzip -l /product/app/RokidSpriteAssistServer/RokidSpriteAssistServer.apk | grep -e "resources.arsc" -e "res/layout" | head -15
+# 以下是查回音：看眼鏡在藍牙通話時有沒有開「消回音」，還有通話用哪種音質
+dumpsys bluetooth_manager | grep -i -e "nrec" -e "echo" -e "codec" -e "wbs" -e "msbc" -e "cvsd" -e "swb" -e "HeadsetClientStateMachine" -e "mAudioState" -e "mAudioWbs" | head -40
+dumpsys media.audio_flinger | grep -i -e "Input thread" -e "Output thread" -e "Input device" -e "Output device" -e "Standby: no" -e "effect" -e "aec" -e "echo" -e "ns " | head -60
+dumpsys media.audio_policy | grep -i -e "sco" -e "hfp" -e "voice" -e "echo" | head -40
+getprop | grep -i -e nrec -e "echo" -e "aec" -e "fluence" -e "hfp" -e "sco" | head -30
+logcat -d -t 3000 | grep -i -e nrec -e "echo" -e "aec" -e "hfp" -e "sco" | tail -40
