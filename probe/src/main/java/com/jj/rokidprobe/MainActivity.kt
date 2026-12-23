@@ -686,6 +686,38 @@ echo "== 結束 =="
         }.start()
     }
 
+
+    // ───────────── 回音診斷：回音的時候按，把眼鏡當下「通話模式」的狀態抓回來（只看不改） ─────────────
+    // 來源：JJ 眼鏡自己的程式（TelephoneManager）在藍牙通話聲音連上時會往 hfp_on 寫 1，那顆語音小晶片（NXP RT600）才進通話模式做消回音。
+    private fun runEchoDiag() {
+        val ip = etIp.text.toString().trim()
+        val port = etConn.text.toString().trim().toIntOrNull()
+        if (ip.isEmpty() || port == null) { status("先填眼鏡的位址和連線埠。"); return }
+        val spi = "/sys/bus/spi/devices/spi0.0"
+        val cmds = listOf(
+            "date",
+            "ls -l $spi/ 2>&1",
+            "cat $spi/hfp_on 2>&1",
+            "cat $spi/rt600_aec/value 2>&1",
+            "cat $spi/rt600_codec/value 2>&1",
+            "cat $spi/model 2>&1",
+            "cat $spi/language 2>&1",
+            "cat $spi/suspend 2>&1",
+            "logcat -d -t 30000 | grep -e 'AUDIO_STATE_CHANGED' -e 'TelephoneManager' -e 'PhoneCallManager' -e 'hfp_on' -e 'rt600' -e 'RT600' | tail -80",
+            "logcat -d -t 30000 | grep -i -e 'HeadsetClientStateMachine' -e 'audioStateChanged' -e 'ScoSocket' -e 'mAudioState' -e 'audio_route' | tail -40",
+            "dumpsys bluetooth_manager | grep -i -e 'HeadsetClient' -e 'mAudioState' -e 'mAudioWbs' -e 'nrec' -e 'codec' -e 'msbc' -e 'cvsd' | head -40",
+            "dumpsys audio | grep -i -e 'mode' -e 'sco' -e 'STREAM_BLUETOOTH_SCO' -e 'STREAM_VOICE_CALL' -e 'STREAM_MUSIC' | head -40",
+            "dumpsys media.audio_flinger | grep -i -e 'Input thread' -e 'Output thread' -e 'Input device' -e 'Output device' -e 'Standby: no' -e 'aec' -e 'echo' | head -40",
+            "getprop | grep -i -e 'rt600' -e 'hfp' -e 'aec' -e 'vendor.rkd' | head -40"
+        )
+        android.app.AlertDialog.Builder(this)
+            .setTitle("回音診斷")
+            .setMessage("現在聽得到回音嗎？\n\n兩種都抓一次才能比：有回音的時候按一次，正常的時候也按一次。只看眼鏡的狀態，不改任何東西。")
+            .setPositiveButton("有回音") { _, _ -> doQuery(ip, port, "回音診斷：現在【有】回音", cmds) }
+            .setNegativeButton("現在正常") { _, _ -> doQuery(ip, port, "回音診斷：現在【正常】", cmds) }
+            .show()
+    }
+
     /**
      * 把眼鏡裡的一個檔案（或壓縮檔裡的一個檔）讀出來，寫進 zip。眼鏡那邊用 base64 變成文字送過來，這裡一行一行還原。
      * 回傳這個檔案的位元組數；失敗丟例外。
@@ -1751,6 +1783,10 @@ echo "== 結束 =="
         root.addView(Button(this).apply {
             text = "守著等眼鏡連上，一連上就敲門（3 分鐘）"
             setOnClickListener { runWatch() }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        root.addView(Button(this).apply {
+            text = "回音診斷（回音時按一次、正常時也按一次）"
+            setOnClickListener { runEchoDiag() }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(Button(this).apply {
             text = "用 Gmail 把報告寄給自己"
