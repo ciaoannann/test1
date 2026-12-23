@@ -1,0 +1,8 @@
+#! 第五份：為什麼錄影是黑的、截圖卻看得到字
+# 只讀，不改眼鏡。請在鏡片上有字的時候按（GlassTalk 連著、字幕亮著）。
+dumpsys SurfaceFlinger --list
+dumpsys SurfaceFlinger | grep -i -e secure -e layerStack -e "Display " | head -80
+dumpsys window windows | grep -e "Window #" -e SECURE -e mDisplayId -e "fl=" | head -150
+dumpsys display | grep -i -e mDisplayId -e FLAG_SECURE -e "mState" -e "DisplayDeviceInfo" | head -60
+dumpsys window displays | grep -i -e "Display:" -e mDisplayId -e init= -e layerStack | head -40
+logcat -d | grep -i -e screenrecord -e "virtual display" -e "secure layer" | tail -40
