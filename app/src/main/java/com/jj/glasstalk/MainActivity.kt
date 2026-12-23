@@ -414,7 +414,8 @@ class MainActivity : Activity() {
         // 這份是系統記的，比我們自己每兩秒看一次準，而且之前的也查得到。
         Thread {
             val usage = try { systemUsage() } catch (e: Throwable) { "（讀系統使用記錄失敗：${e.javaClass.simpleName}）" }
-            val text = base + "\n\n== 系統的使用記錄（最近 3 小時；只有 App 名稱和螢幕開關，系統自己記的） ==\n" + usage
+            val audio = try { AudioSnap.text(this) } catch (e: Throwable) { "（讀聲音狀況失敗：${e.javaClass.simpleName}）" }
+            val text = base + "\n\n== 寄出這一刻手機的聲音狀況 ==\n" + audio + "\n\n== 系統的使用記錄（最近 3 小時；只有 App 名稱和螢幕開關，系統自己記的） ==\n" + usage
             runOnUiThread {
                 val stamp = java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.US).format(java.util.Date())
                 val send = Intent(Intent.ACTION_SEND)

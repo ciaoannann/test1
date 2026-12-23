@@ -312,6 +312,13 @@ class MirrorService : AccessibilityService() {
         }
     }
 
+    private val commDeviceListener = AudioManager.OnCommunicationDeviceChangedListener { d ->
+        DiagLog.add("手機", "通話的聲音出口換成：" + AudioSnap.deviceName(d))
+    }
+    private val audioModeListener = AudioManager.OnModeChangedListener { mode ->
+        DiagLog.add("手機", "聲音模式變成：" + AudioSnap.modeName(mode))
+    }
+
     private val lastVolume = HashMap<Int, Int>()
     private val volumeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -458,6 +465,14 @@ class MirrorService : AccessibilityService() {
         } catch (_: Throwable) {
         }
         main.postDelayed(foregroundWatch, 2000L)
+        // 聲音出口或通話模式一變就記一筆（例如從眼鏡跳到手機喇叭、通話開始或結束）
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            am.addOnCommunicationDeviceChangedListener(mainExecutor, commDeviceListener)
+            am.addOnModeChangedListener(mainExecutor, audioModeListener)
+            DiagLog.add("手機", "聲音狀況：" + AudioSnap.text(this).replace("\n", "；"))
+        } catch (_: Throwable) {
+        }
         try {
             screenOn = (getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
         } catch (_: Throwable) {
@@ -520,6 +535,12 @@ class MirrorService : AccessibilityService() {
         } catch (_: Throwable) {
         }
         main.removeCallbacks(foregroundWatch)
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            am.removeOnCommunicationDeviceChangedListener(commDeviceListener)
+            am.removeOnModeChangedListener(audioModeListener)
+        } catch (_: Throwable) {
+        }
         try {
             unregisterReceiver(volumeReceiver)
         } catch (_: Throwable) {
