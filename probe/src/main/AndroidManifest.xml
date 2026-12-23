@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <queries>
+        <!-- 只為了那顆「回到 Claude App」：要看得到它才叫得出來 -->
+        <package android:name="com.anthropic.claude" />
         <package android:name="com.google.android.gm" />
     </queries>
 

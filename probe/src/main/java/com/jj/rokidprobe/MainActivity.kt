@@ -1588,6 +1588,18 @@ echo "== 結束 =="
             text = "錄鏡片畫面（按了就切去 Claude，5 秒後開始錄 15 秒）"
             setOnClickListener { runRecord() }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        // 單獨一顆：只做一件事，把 Claude App 叫回前面（語音不會斷）
+        root.addView(Button(this).apply {
+            text = "回到 Claude App"
+            setOnClickListener {
+                try {
+                    val it2 = packageManager.getLaunchIntentForPackage("com.anthropic.claude")
+                    if (it2 != null) startActivity(it2) else Toast.makeText(this@MainActivity, "找不到 Claude App", Toast.LENGTH_LONG).show()
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "打不開 Claude App", Toast.LENGTH_LONG).show()
+                }
+            }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(Button(this).apply {
             text = REC_IDLE
             setOnClickListener { runRokidRecord(false) }
