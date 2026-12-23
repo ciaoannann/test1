@@ -55,6 +55,37 @@ class Transcript(private val maxEntries: Int = 400) {
     private var lastSyncAt = 0L
 
     fun sync(screen: List<Block>, following: Boolean = false): Boolean {
+        val r = syncInner(screen, following)
+        val c = catchUp()
+        return r || c
+    }
+
+    /**
+     * 追進度。12-23 16:09 的紀錄：Claude 在聊天裡貼出一大篇文字報告（不是用講的），這裡照「講話的速度」一句一句慢慢放，
+     * 一下子積了十幾段沒放；這段期間你又講了新的話、Claude 也回了，可是鏡片還在放前面那篇，
+     * 「你說的那句」也停在好幾輪以前——看起來就是卡住。
+     * 兩條規矩：
+     * 1. 你講了新的一句，它前面還沒放完的就一次放完（那些已經是上一輪的事了）。
+     * 2. 還沒放的字超過 MAX_BACKLOG，就只留最後面那一截慢慢放，更早的直接放完。
+     */
+    private fun catchUp(): Boolean {
+        var changed = false
+        val lastUser = entries.indexOfLast { it.user }
+        for (i in 0 until lastUser) {
+            val e = entries[i]
+            if (e.shown < e.text.length) { e.shown = e.text.length; changed = true }
+        }
+        var pending = 0
+        for (i in entries.indices.reversed()) {
+            val e = entries[i]
+            val left = e.text.length - e.shown
+            if (left <= 0) continue
+            if (pending >= MAX_BACKLOG) { e.shown = e.text.length; changed = true } else pending += left
+        }
+        return changed
+    }
+
+    private fun syncInner(screen: List<Block>, following: Boolean): Boolean {
         lastSyncReset = false
         lastSyncNewUser = false
         lastSyncFresh = false
@@ -414,5 +445,6 @@ class Transcript(private val maxEntries: Int = 400) {
     companion object {
         private const val ENDS = "。！？!?\n"
         private const val PINNED_MIN = 10
+        private const val MAX_BACKLOG = 200
     }
 }
