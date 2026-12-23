@@ -1,9 +1,14 @@
-#! 把跟手機連線的那個小程式和它的設定檔拉出來讀
-# 第三份清單。CXRService 就是 GlassTalk 把字送進眼鏡走的那條路，檔案只有 95 KB。只看，不改。要用新版探測（0.17.0）才跑得動。
-cat /system/etc/cxr-service.json
-cat /vendor/etc/init/hw/init.rokid.rc
-cat /vendor/etc/init/hw/init.rokid_oem_define.rc
-unzip -l /system/app/CXRService/CXRService.apk
-md5sum /system/app/CXRService/CXRService.apk
-dumpsys package com.rokid.cxrservice | head -120
-base64 /system/app/CXRService/CXRService.apk
+#! 第四份：核心程式裡面有哪些檔，並把第一批程式檔抓到手機
+# 要用探測 0.18.0 以上。前幾行是列清單，後面 PULL 開頭的是把檔案抓到手機的下載資料夾，存成一個 zip。只讀，不改眼鏡。
+unzip -l /product/app/RokidSpriteAssistServer/RokidSpriteAssistServer.apk | grep -e "\.dex" -e AndroidManifest -e resources.arsc -e "files"
+unzip -l /product/app/RokidSpriteAssistServer/RokidSpriteAssistServer.apk | sort -n -r | head -60
+unzip -l /product/app/RokidSpriteAssistServer/RokidSpriteAssistServer.apk | grep -i -e aiui -e jsai -e agent -e "\.js" -e "\.json" | head -150
+unzip -l /product/app/RokidSpriteLauncher/RokidSpriteLauncher.apk | grep -e "\.dex" -e AndroidManifest -e resources.arsc -e "files"
+unzip -l /product/app/RokidSpriteLauncher/RokidSpriteLauncher.apk | sort -n -r | head -30
+PULL /system/priv-app/RokidSysConfig/RokidSysConfig.apk
+PULL /product/app/RokidSpriteRecordServer/RokidSpriteRecordServer.apk
+PULL /product/app/RokidOtaUpgrade/RokidOtaUpgrade.apk
+PULL /product/app/RokidSpriteAssistServer/RokidSpriteAssistServer.apk AndroidManifest.xml
+PULL /product/app/RokidSpriteAssistServer/RokidSpriteAssistServer.apk classes.dex
+PULL /product/app/RokidSpriteLauncher/RokidSpriteLauncher.apk AndroidManifest.xml
+PULL /product/app/RokidSpriteLauncher/RokidSpriteLauncher.apk classes.dex

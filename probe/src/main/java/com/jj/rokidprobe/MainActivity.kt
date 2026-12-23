@@ -654,23 +654,71 @@ echo "== 結束 =="
                 status("抓不到清單：${e.javaClass.simpleName} ${(e.message ?: "").take(80)}\n手機要有網路。"); return@Thread
             }
             val title = lines.firstOrNull { it.startsWith("#!") }?.removePrefix("#!")?.trim() ?: "查詢"
-            val cmds = lines.filter { !it.startsWith("#") }
-            if (cmds.isEmpty()) { status("清單是空的，Claude 目前沒有要查的東西。"); return@Thread }
+            val all = lines.filter { !it.startsWith("#") }
+            // 「PULL 檔案路徑 [壓縮檔裡的檔名]」：把眼鏡裡的程式檔原封不動抓到手機，存成一個 zip 放在下載資料夾（太大，寄信帶不動）
+            val pulls = all.filter { it.startsWith("PULL ") }
+            val cmds = all.filter { !it.startsWith("PULL ") }
+            val pathOk = Regex("/(system|product|vendor)/[A-Za-z0-9._/-]+")
+            val memberOk = Regex("[A-Za-z0-9._/-]+")
+            for (pl in pulls) {
+                val w = pl.split(Regex("\\s+"))
+                if (w.size !in 2..3 || !pathOk.matches(w[1]) || (w.size == 3 && !memberOk.matches(w[2]))) {
+                    status("清單裡有一行 PULL 寫得不合規矩，整份都不跑：\n$pl"); return@Thread
+                }
+            }
+            if (pulls.size > 40) { status("要抓的檔案太多（${pulls.size} 個），不跑。"); return@Thread }
+            if (cmds.isEmpty() && pulls.isEmpty()) { status("清單是空的，Claude 目前沒有要查的東西。"); return@Thread }
             if (cmds.size > 60) { status("清單太長（${cmds.size} 行），不跑。"); return@Thread }
             val bad = cmds.mapNotNull { c -> queryAllowed(c)?.let { "$c\n  → $it" } }
             if (bad.isNotEmpty()) { status("清單裡有不准跑的指令，整份都不跑：\n\n" + bad.joinToString("\n")); return@Thread }
             runOnUiThread {
                 android.app.AlertDialog.Builder(this)
                     .setTitle("Claude 想在眼鏡上查這些（$title）")
-                    .setMessage("這些指令只看、不改眼鏡上的任何東西。共 ${cmds.size} 行：\n\n" + cmds.joinToString("\n\n"))
-                    .setPositiveButton("好，去查") { _, _ -> doQuery(ip, port, title, cmds) }
+                    .setMessage(
+                        "這些指令只看、不改眼鏡上的任何東西。查詢 ${cmds.size} 行" +
+                            (if (pulls.isEmpty()) "" else "，另外要把 ${pulls.size} 個檔案抓到手機的下載資料夾（可能要好幾分鐘，手機要有空間）") +
+                            "：\n\n" + (cmds + pulls).joinToString("\n\n")
+                    )
+                    .setPositiveButton("好，去查") { _, _ -> doQuery(ip, port, title, cmds, pulls) }
                     .setNegativeButton("不要", null)
                     .show()
             }
         }.start()
     }
 
-    private fun doQuery(ip: String, port: Int, title: String, cmds: List<String>) {
+    /**
+     * 把眼鏡裡的一個檔案（或壓縮檔裡的一個檔）讀出來，寫進 zip。眼鏡那邊用 base64 變成文字送過來，這裡一行一行還原。
+     * 回傳這個檔案的位元組數；失敗丟例外。
+     */
+    private fun pullInto(d: WirelessAdb, zip: java.util.zip.ZipOutputStream, path: String, member: String?, name: String, onProgress: (Long) -> Unit): Long {
+        val begin = "====B64BEGIN===="
+        val end = "====B64END===="
+        val src = if (member == null) "base64 $path" else "unzip -p $path $member | base64"
+        var total = 0L
+        zip.putNextEntry(java.util.zip.ZipEntry(name))
+        d.openStream("shell:echo $begin; $src; echo $end").use { st ->
+            val r = java.io.BufferedReader(java.io.InputStreamReader(st.openInputStream(), Charsets.ISO_8859_1), 1 shl 16)
+            var on = false
+            var done = false
+            var lastShown = 0L
+            while (true) {
+                val line = r.readLine() ?: break
+                val t = line.trim()
+                if (!on) { if (t == begin) on = true; continue }
+                if (t == end) { done = true; break }
+                if (t.isEmpty()) continue
+                val bytes = android.util.Base64.decode(t, android.util.Base64.DEFAULT)
+                zip.write(bytes)
+                total += bytes.size
+                if (total - lastShown > 2_000_000L) { lastShown = total; onProgress(total) }
+            }
+            if (!done) throw java.io.IOException("中途斷線，只拿到 $total 位元組")
+        }
+        zip.closeEntry()
+        return total
+    }
+
+    private fun doQuery(ip: String, port: Int, title: String, cmds: List<String>, pulls: List<String> = emptyList()) {
         status("正在連眼鏡…")
         Thread {
             val sb = StringBuilder("== 照清單查眼鏡 $ip:$port ==\n")
@@ -700,6 +748,47 @@ echo "== 結束 =="
                             if (isFile && out.length > cap) sb.append("（檔案太大，${out.length} 個字，這條路帶不回來）\n")
                             else sb.append(if (out.length > cap) out.take(cap) + "\n…（太長，後面 ${out.length - cap} 個字省略）" else out).append("\n")
                             if (isFile) sb.append("### 檔案結束\n")
+                        }
+                        if (pulls.isNotEmpty()) {
+                            val stampZ = SimpleDateFormat("MMdd-HHmmss", Locale.US).format(Date())
+                            val zname = "rokid-pull-$stampZ.zip"
+                            sb.append("\n### 抓檔案到手機：下載/RokidProbe/$zname\n")
+                            try {
+                                val v = android.content.ContentValues().apply {
+                                    put(MediaStore.Downloads.DISPLAY_NAME, zname)
+                                    put(MediaStore.Downloads.MIME_TYPE, "application/zip")
+                                    put(MediaStore.Downloads.RELATIVE_PATH, "Download/RokidProbe")
+                                }
+                                val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v)!!
+                                var grand = 0L
+                                contentResolver.openOutputStream(uri)!!.use { os ->
+                                    java.util.zip.ZipOutputStream(java.io.BufferedOutputStream(os, 1 shl 16)).use { zip ->
+                                        for ((i, pl) in pulls.withIndex()) {
+                                            val w = pl.split(Regex("\\s+"))
+                                            val path = w[1]
+                                            val member = w.getOrNull(2)
+                                            val base = path.substringAfterLast('/')
+                                            val name = if (member == null) base else base.removeSuffix(".apk") + "/" + member
+                                            try {
+                                                val n = pullInto(d, zip, path, member, name) { got ->
+                                                    status("抓第 ${i + 1}／${pulls.size} 個：$name\n已經 ${got / 1_000_000} MB…（全部共 ${(grand + got) / 1_000_000} MB）")
+                                                }
+                                                grand += n
+                                                sb.append("  好了 $name：$n 位元組\n")
+                                            } catch (e: Exception) {
+                                                sb.append("  失敗 $name：${e.javaClass.simpleName} ${(e.message ?: "").take(100)}\n")
+                                                try { zip.closeEntry() } catch (_: Exception) {}
+                                                // 斷線的話重連一次再繼續下一個
+                                                try { d.disconnect() } catch (_: Exception) {}
+                                                try { d.connect(ip, port) } catch (_: Exception) {}
+                                            }
+                                        }
+                                    }
+                                }
+                                sb.append("  全部共 $grand 位元組，存在手機的 下載/RokidProbe/$zname\n")
+                            } catch (e: Exception) {
+                                sb.append("  存檔失敗：${e.javaClass.simpleName} ${(e.message ?: "").take(120)}\n")
+                            }
                         }
                     }
                     try { d.disconnect() } catch (_: Exception) {}
