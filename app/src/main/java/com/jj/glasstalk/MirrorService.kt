@@ -465,6 +465,7 @@ class MirrorService : AccessibilityService() {
 
     private fun ensureGlasses() {
         if (GlassesLink.linkReady || GlassesLink.connecting) return
+        if (Prefs.glassesOff) return
         val token = Prefs.token
         if (token.isBlank()) return
         val now = System.currentTimeMillis()

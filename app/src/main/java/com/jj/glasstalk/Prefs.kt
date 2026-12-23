@@ -198,6 +198,11 @@ object Prefs {
         get() = sp.getString("temple_host", "") ?: ""
         set(v) = sp.edit().putString("temple_host", v.trim()).apply()
 
+    /** 使用者自己按了「中斷眼鏡」。在他自己再按「連接眼鏡」之前，誰都不准自動連回去。 */
+    var glassesOff: Boolean
+        get() = sp.getBoolean("glasses_off", false)
+        set(v) = sp.edit().putBoolean("glasses_off", v).apply()
+
     /** 上一次連得上的位址，下次先試它。 */
     var templeLast: String
         get() = sp.getString("temple_last", "") ?: ""

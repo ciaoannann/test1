@@ -118,7 +118,7 @@ class MainActivity : Activity() {
         }
 
         // 以前授權過就自動連上眼鏡
-        if (Prefs.token.isNotBlank() && !GlassesLink.linkReady && !GlassesLink.connecting) {
+        if (!Prefs.glassesOff && Prefs.token.isNotBlank() && !GlassesLink.linkReady && !GlassesLink.connecting) {
             GlassesLink.connect(this, Prefs.token)
         }
     }
@@ -161,7 +161,8 @@ class MainActivity : Activity() {
             GlassesLink.linkReady && GlassesLink.viewReady -> "眼鏡：已連線，鏡片畫面已開啟"
             GlassesLink.linkReady -> "眼鏡：已連線，正在開啟鏡片畫面…"
             GlassesLink.connecting -> "眼鏡：連線中…"
-            GlassesLink.lastError != null -> "眼鏡：${GlassesLink.lastError}"
+            GlassesLink.lastError != null && !Prefs.glassesOff -> "眼鏡：${GlassesLink.lastError}"
+            Prefs.glassesOff -> "眼鏡：你按了中斷，鏡片交還給 Rokid。要用時再按「連接眼鏡」"
             else -> "眼鏡：尚未連線（不連也能先用手機試對話）"
         }
         tvGlasses.text = glasses
@@ -193,9 +194,12 @@ class MainActivity : Activity() {
 
     private fun onConnectClicked() {
         if (GlassesLink.linkReady) {
+            Prefs.glassesOff = true
             GlassesLink.disconnect()
+            DiagLog.add("眼鏡", "使用者自己按了中斷，不會自動連回去")
             return
         }
+        Prefs.glassesOff = false
         if (!GlassesLink.isOfficialAppInstalled(this)) {
             toast("手機上找不到 Hi Rokid，請先安裝並在裡面把眼鏡配對好")
             return
