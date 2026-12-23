@@ -50,12 +50,15 @@ class Transcript(private val maxEntries: Int = 400) {
      */
     /** 上一次併進來時，畫面整個換成沒看過的字，而且判斷是「剛講出來的新話」不是換了對話。 */
     var lastSyncFresh = false
+    /** 上一次併進來時，有幾段字是長在卡片上面、被當成新講的話。 */
+    var lastSyncAboveFresh = 0
     private var lastSyncAt = 0L
 
     fun sync(screen: List<Block>, following: Boolean = false): Boolean {
         lastSyncReset = false
         lastSyncNewUser = false
         lastSyncFresh = false
+        lastSyncAboveFresh = 0
         val nowMs = System.currentTimeMillis()
         val sinceLast = nowMs - lastSyncAt
         lastSyncAt = nowMs
@@ -143,7 +146,12 @@ class Transcript(private val maxEntries: Int = 400) {
                 adopt(entries[found], b)
                 upper = found
             } else if (entries.none { it.user == b.user && it.text == b.text }) {
-                entries.add(upper, Entry(b.user, b.text, b.card, b.text.length))
+                // 紀錄顯示：Claude 的回答下面常掛著一張卡片（文件、工具），卡片先出現，回答的字後來才長在它「上面」。
+                // 以前一律把定位點上面認不得的字當成「捲回去才看到的舊話」，直接算看過，鏡片上就整段跳掉。
+                // 現在：一直跟在最底下，而且這段字是插在「你最後一句話」之後（也就是這一輪的回答裡），就是新講的，慢慢放。
+                val fresh = following && !b.user && upper > entries.indexOfLast { it.user }
+                entries.add(upper, Entry(b.user, b.text, b.card, if (fresh) 0 else b.text.length))
+                if (fresh) lastSyncAboveFresh++
                 insertedAbove++
                 changed = true
                 // upper 維持指向剛插入的這一筆
