@@ -191,6 +191,7 @@ class MirrorService : AccessibilityService() {
                 try {
                     scan()
                     fixMuteIfCrossed()
+                    noteMicState()
                 } catch (_: Throwable) {
                 } finally {
                     quietScan = false
@@ -1207,6 +1208,30 @@ class MirrorService : AccessibilityService() {
         set(v) { if (Prefs.mutedByUs != v) Prefs.mutedByUs = v }
     private var lastMuteFixAt = 0L
     private var muteWatchUntil = 0L
+    private var lastMicSeen = ""
+
+    /**
+     * 只看不按：把 Claude 通話畫面那顆麥克風鈕目前的狀態記下來，有變才記一行。
+     * 用來對照「它顯示開／關」跟「Claude 實際聽不聽得到」是不是一致（例如 Claude 自己在講話時會不會顯示成關）。
+     */
+    private fun noteMicState() {
+        val root = findClaudeRoot() ?: return
+        var hit: AccessibilityNodeInfo? = null
+        fun walk(n: AccessibilityNodeInfo?, depth: Int) {
+            if (n == null || depth > 40 || hit != null) return
+            val label = (n.contentDescription ?: n.text)?.toString()?.trim().orEmpty()
+            if (label.length in 1..24 && n.isCheckable && muteKind(label) == 3) { hit = n; return }
+            for (i in 0 until n.childCount) walk(try { n.getChild(i) } catch (_: Throwable) { null }, depth + 1)
+        }
+        walk(root, 0)
+        val n = hit ?: return
+        val seen = (if (n.isChecked) "開著" else "關著") + "（狀態=" +
+            (try { n.stateDescription?.toString() } catch (_: Throwable) { null } ?: "無") + " 可按=" + n.isEnabled + "）"
+        if (seen != lastMicSeen) {
+            lastMicSeen = seen
+            DiagLog.add("麥克風", "Claude 的麥克風鈕現在顯示：$seen" + (if (GlassesLink.parked) "，鏡片已退出" else ""))
+        }
+    }
 
     /** 退出鏡片那一下沒靜到音（Claude 正在講話、或畫面一時讀不到）：接下來 40 秒每秒再看一次，麥克風一開就按掉。 */
     private val muteWatch = object : Runnable {
