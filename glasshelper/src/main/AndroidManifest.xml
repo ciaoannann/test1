@@ -6,6 +6,11 @@
     <!-- 只用來問「這個網路的閘道是誰」：眼鏡連手機熱點的時候，閘道就是手機，鏡腿的訊號直接送給它 -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- 只為了看得到眼鏡自己的錄影服務，才能請它錄鏡片畫面 -->
+    <queries>
+        <package android:name="com.rokid.os.sprite.record" />
+    </queries>
+
     <application
         android:allowBackup="false"
         android:label="設定小幫手"
@@ -30,5 +35,9 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/helper_service" />
         </service>
+        <!-- 手機上的 Rokid 探測用無線偵錯啟動它：請眼鏡自己的錄影服務錄一段鏡片畫面 -->
+        <service
+            android:name=".RecService"
+            android:exported="true" />
     </application>
 </manifest>
