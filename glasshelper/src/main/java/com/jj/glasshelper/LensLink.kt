@@ -29,14 +29,16 @@ import java.util.concurrent.Executors
  *
  * - 連線：眼鏡連手機熱點時，「閘道」就是手機本人，所以每幾秒試著連閘道的 47820。連上就一直連著，斷了再連。
  *   連不上（手機那邊沒人在聽）什麼事都不會發生。只在眼鏡連著的那個網路裡傳，不連外面的網站。
- * - 畫：用無障礙服務才有的「疊層」蓋在鏡片最上面。不能點、不搶焦點，眼鏡原本的操作照舊。
+ * - 畫：用無障礙服務才有的「疊層」蓋在鏡片最上面。不能點、不搶焦點。
+ *   畫面開著的時候鏡腿的鍵由 HelperService 攔下來（不然會漏給底下的 Rokid 桌面）；連點三下鏡腿＝關掉這個畫面。
+ *   畫面最長 2 分鐘一定自己收起來，所以不會卡住出不去。
  * - 收到的只有「要顯示的字／圖」跟「收起來」，沒有別的指令；不會改眼鏡任何設定。
  */
 class LensLink(private val svc: HelperService) {
 
     companion object {
         const val PORT = 47820
-        const val VERSION = "0.11.0"
+        const val VERSION = "0.12.0"
         const val GREEN = 0xFF40FF5E.toInt()
         const val DIM = 0xFF1E8A32.toInt()
     }
@@ -72,6 +74,21 @@ class LensLink(private val svc: HelperService) {
     }
 
     fun connected() = out != null
+
+    /** 主執行緒叫：我們的畫面現在是不是蓋在鏡片上 */
+    fun isShown() = view != null
+
+    // 連點三下鏡腿＝關掉我們的畫面（每兩下之間不超過 0.7 秒）。主執行緒叫。
+    private val taps = ArrayList<Long>()
+    fun templeKey(name: String, at: Long) {
+        if (name != "KEY_ENTER") return
+        if (taps.isNotEmpty() && at - taps.last() > 700L) taps.clear()
+        taps.add(at)
+        if (taps.size >= 3) {
+            taps.clear()
+            hide("triple-tap")
+        }
+    }
 
     private fun gateways(): List<String> {
         val res = LinkedHashSet<String>()
@@ -226,6 +243,7 @@ class LensLink(private val svc: HelperService) {
         ui.removeCallbacks(hider)
         val v = view ?: return
         view = null
+        taps.clear()
         try { (svc.getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(v) } catch (_: Throwable) {}
         send("HIDDEN $why")
     }

@@ -59,7 +59,7 @@ class HelperService : AccessibilityService() {
     }
 
     // ── 把鏡腿的動作告訴手機 ──
-    // 鏡腿觸控板點一下、滑一下，眼鏡系統會當成按鍵。這裡只「聽」是哪個鍵（不攔、不改，眼鏡自己照常反應），
+    // 鏡腿觸控板點一下、滑一下，眼鏡系統會當成按鍵。這裡平常只「聽」是哪個鍵（不攔、不改，眼鏡自己照常反應；只有小幫手自己的畫面蓋在鏡片上時才攔，見 onKeyEvent），
     // 把鍵的名字用區域網路的廣播丟出去，手機上的 GlassTalk 收到就知道你點了還是滑了。
     // 這樣就不用開無線偵錯。丟出去的只有鍵名（例如 KEY_ENTER），沒有別的內容；只在眼鏡連著的那個網路裡傳。
     private val PORT = 47812
@@ -145,18 +145,41 @@ class HelperService : AccessibilityService() {
         }
     }
 
+    // 我們的畫面開著時被攔下來的鍵（按下去被攔的，放開也要攔，不然眼鏡系統只收到半個鍵）
+    private val eaten = HashSet<Int>()
+
     override fun onKeyEvent(event: android.view.KeyEvent?): Boolean {
         try {
-            if (event != null && event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                keyName(event)?.let {
-                    if (sendQ.size < 50) sendQ.offer(it)
-                    // 小實驗：鏡片連線連著的時候，同一個鍵也走那條線送一份（原本那條廣播照舊，不受影響）
-                    lens?.send("KEY $it ${event.eventTime}")
+            if (event != null) {
+                val name = keyName(event)
+                val l = lens
+                // 小幫手自己的畫面蓋在鏡片上的時候：鏡腿的鍵攔下來，不讓底下的 Rokid 桌面收到
+                //（不然點一下鏡腿，Rokid 會把翻譯打開）。畫面一收起來就照舊放行。
+                // 這段時間鍵只走鏡片連線那條線，不走廣播；連點三下＝把我們的畫面關掉。
+                if (name != null && l != null) {
+                    val id = event.scanCode * 1000 + event.keyCode
+                    if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+                        if (l.isShown()) {
+                            eaten.add(id)
+                            if (event.repeatCount == 0) {
+                                l.send("KEY $name ${event.eventTime} eaten")
+                                l.templeKey(name, event.eventTime)
+                            }
+                            return true
+                        }
+                    } else if (event.action == android.view.KeyEvent.ACTION_UP) {
+                        if (eaten.remove(id)) return true
+                    }
+                }
+                if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0 && name != null) {
+                    if (sendQ.size < 50) sendQ.offer(name)
+                    // 鏡片連線連著的時候，同一個鍵也走那條線送一份（原本那條廣播照舊，不受影響）
+                    l?.send("KEY $name ${event.eventTime} pass")
                 }
             }
         } catch (_: Exception) {
         }
-        return false   // 不攔：眼鏡自己該怎麼反應照舊
+        return false   // 其他時候不攔：眼鏡自己該怎麼反應照舊
     }
 
     private val h = Handler(Looper.getMainLooper())

@@ -1568,14 +1568,14 @@ echo "== 結束 =="
 
 
     // 探測裡帶的小幫手是哪一版（跟 glasshelper/build.gradle.kts 的 versionName 一樣）
-    private val HELPER_WANT = "0.11.0"
+    private val HELPER_WANT = "0.12.0"
 
     /**
      * 小實驗（眼鏡 App 第一步）：眼鏡上的小幫手主動連到手機，手機送一行字、一張圖過去，小幫手直接畫在鏡片最上層。
      * 要回答的五個問題：疊層蓋不蓋得住桌面、睡著叫不叫得醒、熱點上連不連得到、鏡腿的鍵收不收得到、連著穩不穩。
      * 不改眼鏡的設定；中間會讓鏡片睡一下再叫醒（看叫不叫得醒）。完全不碰 GlassTalk。
      */
-    private fun runLinkTest() {
+    private fun runLinkTest(keysOnly: Boolean = false) {
         val ip = etIp.text.toString().trim()
         val port = etConn.text.toString().trim().toIntOrNull()
         if (ip.isEmpty() || port == null) {
@@ -1584,7 +1584,8 @@ echo "== 結束 =="
         }
         status("正在連 $ip:$port …")
         Thread {
-            val sb = StringBuilder("== 鏡片連線小實驗 $ip:$port ==\n")
+            val title = if (keysOnly) "攔鍵小實驗" else "鏡片連線小實驗"
+            val sb = StringBuilder("== $title $ip:$port ==\n")
             var stage = "開始"
             var server: java.net.ServerSocket? = null
             var sock: java.net.Socket? = null
@@ -1696,13 +1697,14 @@ echo "== 結束 =="
                         sb.append("【問題二：連得到】眼鏡在 ${(System.currentTimeMillis() - tWait) / 100 / 10.0} 秒後連過來了，來自 ${s.inetAddress.hostAddress}\n")
                         val q = java.util.concurrent.LinkedBlockingQueue<String>()
                         val keys = java.util.concurrent.CopyOnWriteArrayList<String>()
+                        val lines = java.util.concurrent.CopyOnWriteArrayList<String>()   // 鍵名＋是攔下還是放行
                         val os = s.getOutputStream()
                         Thread {
                             try {
                                 val br = s.getInputStream().bufferedReader(Charsets.UTF_8)
                                 while (true) {
                                     val l = br.readLine() ?: break
-                                    if (l.startsWith("KEY ")) keys.add(l.substring(4).substringBefore(' ')) else q.offer(l)
+                                    if (l.startsWith("KEY ")) { keys.add(l.substring(4).substringBefore(' ')); val w = l.split(' '); lines.add(w.getOrElse(1) { "?" } + " " + w.getOrElse(3) { "" }) } else q.offer(l)
                                 }
                             } catch (_: Exception) {
                             }
@@ -1737,6 +1739,77 @@ echo "== 結束 =="
                         sb.append("眼鏡說：${waitFor("HELLO", 5000) ?: "（沒打招呼）"}\n")
                         sb.append("一來一回要多久：${pings(10, 100)}\n")
 
+                        if (keysOnly) {
+                            // ── 攔鍵小實驗：我們的畫面開著時，鏡腿的鍵不該漏給 Rokid；點三下要能關掉 ──
+                            // 無線偵錯那條線等久了會斷，問之前先接回來，問不到就再接一次
+                            fun ask(cmd: String): String {
+                                var r = one(cmd)
+                                if (r.contains("失敗") || r.isEmpty()) { reconnect(); r = one(cmd) }
+                                return r
+                            }
+                            fun top() = ask("dumpsys activity activities | grep topResumedActivity | head -1").substringAfter("u0 ").substringBefore(" t").take(90)
+                            fun stat(): String { tx("STAT"); return waitFor("STAT", 3000) ?: "?" }
+                            reconnect()
+                            one("input keyevent KEYCODE_WAKEUP")
+                            Thread.sleep(800)
+                            val top0 = top()
+                            sb.append("\n【第一段：點一下、滑一下，Rokid 不該有反應】\n  開始前最前面的畫面：$top0\n")
+                            keys.clear(); lines.clear()
+                            status("請看鏡片照著做：點一下鏡腿，再往前滑一下（12 秒）…")
+                            tx("SHOW 30000 1 " + b64("第一段（12 秒）\n\n請點一下鏡腿，\n放開，\n再往前滑一下。\n\n翻譯不應該跳出來。"))
+                            sb.append("  眼鏡回報：${waitFor("SHOWN", 4000) ?: "（沒回報畫出來）"}\n")
+                            Thread.sleep(12_000)
+                            val k1 = lines.toList()
+                            val st1 = stat()
+                            val top1 = top()
+                            sb.append("  收到的鍵：${if (k1.isEmpty()) "（一個都沒有）" else k1.joinToString("、")}\n")
+                            sb.append("  12 秒後我們的畫面：$st1\n  12 秒後最前面的畫面：$top1\n")
+                            saveShot("keys1")
+                            val leak = top1 != top0
+                            val still = st1.contains("shown=true")
+                            val eaten1 = k1.count { it.endsWith("eaten") }
+                            sb.append("  【判斷】" + when {
+                                k1.isEmpty() -> "這 12 秒一個鍵都沒收到，判斷不了（可能沒點到，或鍵根本沒經過小幫手）。"
+                                leak -> "沒攔住：最前面的畫面變了（$top0 → $top1），Rokid 還是收到了。"
+                                !still -> "我們的畫面不見了，要看上面的紀錄是誰關的。"
+                                else -> "攔住了：收到 ${k1.size} 個鍵（攔下 $eaten1 個），最前面的畫面沒變，我們的畫面還在。"
+                            } + "\n")
+
+                            sb.append("\n【第二段：點三下，我們的畫面要關掉】\n")
+                            keys.clear(); lines.clear()
+                            status("請看鏡片照著做：連點三下鏡腿（15 秒內）…")
+                            tx("SHOW 30000 1 " + b64("第二段（15 秒內）\n\n請連點三下鏡腿。\n\n這個畫面應該會關掉，\n回到 Rokid。"))
+                            waitFor("SHOWN", 4000)
+                            val hid = waitFor("HIDDEN", 15_000)
+                            Thread.sleep(1500)
+                            val k2 = lines.toList()
+                            sb.append("  收到的鍵：${if (k2.isEmpty()) "（一個都沒有）" else k2.joinToString("、")}\n")
+                            sb.append("  眼鏡回報：${hid ?: "（15 秒內沒有關掉）"}\n")
+                            val st2 = stat()
+                            val top2 = top()
+                            sb.append("  之後我們的畫面：$st2\n  之後最前面的畫面：$top2\n")
+                            saveShot("keys2")
+                            sb.append("  【判斷】" + when {
+                                hid != null && hid.contains("triple-tap") && top2 == top0 -> "過了：點三下把我們的畫面關掉，回到原本的 Rokid 畫面。"
+                                hid != null && hid.contains("triple-tap") -> "點三下有關掉我們的畫面，但最前面的畫面變了（$top0 → $top2），有鍵漏過去。"
+                                hid != null -> "畫面關了，但不是點三下關的（$hid）。"
+                                else -> "沒過：15 秒內沒有偵測到連點三下（收到 ${k2.count { it.startsWith("KEY_ENTER") }} 次點擊）。"
+                            } + "\n")
+
+                            sb.append("\n【第三段：畫面關掉之後，鍵要照舊放行】\n")
+                            keys.clear(); lines.clear()
+                            tx("HIDE"); waitFor("HIDDEN", 1500)
+                            status("最後一段：請再點一下鏡腿（8 秒，這次 Rokid 有反應是正常的）…")
+                            Thread.sleep(8000)
+                            val k3 = lines.toList()
+                            sb.append("  收到的鍵：${if (k3.isEmpty()) "（一個都沒有）" else k3.joinToString("、")}\n")
+                            sb.append("  之後最前面的畫面：${top()}\n")
+                            sb.append("  【判斷】" + when {
+                                k3.isEmpty() -> "這 8 秒沒收到鍵，判斷不了（手機畫面上有提示，鏡片上沒有，可能沒看到）。"
+                                k3.any { it.endsWith("eaten") } -> "有問題：畫面已經關了還在攔鍵。"
+                                else -> "正常：畫面關掉後鍵是放行的（${k3.size} 個）。"
+                            } + "\n")
+                        } else {
                         stage = "送一行字"
                         status("請看鏡片：應該出現一段綠色的字（8 秒）…")
                         sb.append("\n【問題一之一：送一行字】\n")
@@ -1836,6 +1909,7 @@ echo "== 結束 =="
                         sb.append("  （電量只看 30 秒看不出掉多快，要另外做長時間的測試）\n")
                         tx("HIDE"); waitFor("HIDDEN", 2000)
                         sb.append("\n還沒測：問題四（眼鏡重開機後會不會自己起來連回來）。\n")
+                        }
                     }
                     try { d.disconnect() } catch (_: Exception) {}
                 }
@@ -1846,7 +1920,7 @@ echo "== 結束 =="
                 try { server?.close() } catch (_: Exception) {}
             }
             val stamp = SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date())
-            report = "Rokid 探測報告（鏡片連線小實驗）$stamp\n\n$sb"
+            report = "Rokid 探測報告（$title）$stamp\n\n$sb"
             status(report)
         }.start()
     }
@@ -2075,6 +2149,10 @@ echo "== 結束 =="
         root.addView(Button(this).apply {
             text = "鏡片連線小實驗（眼鏡連手機，送一行字跟一張圖到鏡片，約 1 分半）"
             setOnClickListener { runLinkTest() }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        root.addView(Button(this).apply {
+            text = "攔鍵小實驗（照鏡片上的字做：點一下、滑一下、再點三下，約 1 分鐘）"
+            setOnClickListener { runLinkTest(true) }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(Button(this).apply {
             text = "回音診斷（回音時按一次、正常時也按一次）"
