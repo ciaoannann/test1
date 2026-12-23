@@ -1270,6 +1270,21 @@ class MirrorService : AccessibilityService() {
         walk(root, 0)
         val canMute = found.firstOrNull { it.second == 1 }?.first
         val canUnmute = found.firstOrNull { it.second == 2 }?.first
+        // 紀錄確認：Claude 通話畫面那顆就叫「麥克風」，而且帶勾選狀態：勾選=開著，沒勾選=靜音中。
+        // 有勾選狀態就照狀態做，不會把使用者自己先關的麥克風反過來打開。
+        val toggle = (found.firstOrNull { it.second == 3 && it.first.isCheckable }?.first)
+            ?: byPlace?.takeIf { it.isCheckable }
+        if (toggle != null) {
+            val on = toggle.isChecked
+            if (mute) {
+                if (!on) { mutedByUs = false; return "麥克風本來就關著，不動" }
+                mutedByUs = clickUp(toggle)
+                return if (mutedByUs) "已靜音（麥克風鈕，原本開著）" else "找到麥克風鈕但按不下去"
+            }
+            mutedByUs = false
+            if (on) return "麥克風已經是開的，不動"
+            return if (clickUp(toggle)) "已取消靜音（麥克風鈕）" else "找到麥克風鈕但按不下去"
+        }
         val plain = if (callActive()) found.firstOrNull { it.second == 3 }?.first else null
         if (mute) {
             if (canMute != null) { mutedByUs = clickUp(canMute); return if (mutedByUs) "已按靜音" else "找到靜音鈕但按不下去" }
