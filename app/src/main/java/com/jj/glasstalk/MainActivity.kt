@@ -415,7 +415,19 @@ class MainActivity : Activity() {
         Thread {
             val usage = try { systemUsage() } catch (e: Throwable) { "（讀系統使用記錄失敗：${e.javaClass.simpleName}）" }
             val audio = try { AudioSnap.text(this) } catch (e: Throwable) { "（讀聲音狀況失敗：${e.javaClass.simpleName}）" }
-            val text = base + "\n\n== 寄出這一刻手機的聲音狀況 ==\n" + audio + "\n\n== 系統的使用記錄（最近 3 小時；只有 App 名稱和螢幕開關，系統自己記的） ==\n" + usage
+            val extra = StringBuilder()
+            // 下面五段都是用 root 跟系統問的，只挑跟我們有關的幾行。問不到就寫問不到，不影響寄信。
+            extra.append(rootSection("藍牙：眼鏡連了哪幾條、最近的連線變化",
+                "dumpsys bluetooth_manager | grep -i -e glasses -e rokid -e 'active device' -e activedevice -e 'connection state' -e connectionstate -e 'state=' | tail -60", 5000))
+            extra.append(rootSection("網路：現在用哪一條",
+                "dumpsys connectivity | grep -i -e 'Active default network' -e 'NetworkAgentInfo{' | head -8", 3000))
+            extra.append(rootSection("誰在用麥克風（系統記的錄音活動，最近幾筆）",
+                "dumpsys audio | grep -i -e 'pack:' -e silenced -e 'rec update' -e 'rec start' -e 'rec stop' | tail -25", 4000))
+            extra.append(rootSection("Claude、GlassTalk、Hi Rokid 有沒有被系統凍住或關掉（最近的事件）",
+                "logcat -d -b events -t 3000 | grep -e am_kill -e am_proc_died -e am_proc_start -e am_freeze -e am_unfreeze -e am_low_memory | grep -i -e anthropic -e glasstalk -e rokid | tail -30", 5000))
+            extra.append(rootSection("系統日誌：最近跟我們有關的（聲音、藍牙、Claude、Hi Rokid）",
+                "logcat -d -t 4000 | grep -i -e anthropic -e glasstalk -e 'rokid' -e 'AudioService' -e 'BluetoothHeadset' -e 'BtScoManager' -e 'AS.BtHelper' -e 'AudioDeviceBroker' | grep -v -e 'jj.glasstalk.*DiagLog' | tail -120", 14000))
+            val text = base + "\n\n== 寄出這一刻手機的聲音狀況 ==\n" + audio + extra + "\n\n== 系統的使用記錄（最近 3 小時；只有 App 名稱和螢幕開關，系統自己記的） ==\n" + usage
             runOnUiThread {
                 val stamp = java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.US).format(java.util.Date())
                 val send = Intent(Intent.ACTION_SEND)
@@ -434,6 +446,23 @@ class MainActivity : Activity() {
                 }
             }
         }.start()
+    }
+
+    /** 用 root 跑一個「只讀」的查詢，整理成紀錄裡的一段。太長就只留最後面（最新的）。 */
+    private fun rootSection(title: String, cmd: String, maxChars: Int): String {
+        val body = try {
+            val p = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
+            val out = p.inputStream.bufferedReader().use { it.readText() }.trim()
+            try { p.waitFor() } catch (_: Throwable) {}
+            when {
+                out.isEmpty() -> "（系統沒有回資料）"
+                out.length > maxChars -> "…（前面略）\n" + out.takeLast(maxChars)
+                else -> out
+            }
+        } catch (e: Throwable) {
+            "（問不到：${e.javaClass.simpleName}）"
+        }
+        return "\n\n== $title ==\n$body"
     }
 
     /** 用 root 讀系統的使用記錄，整理成「時間 做了什麼」一行一筆。只取 App 換到最前面、螢幕開關、上鎖解鎖。 */

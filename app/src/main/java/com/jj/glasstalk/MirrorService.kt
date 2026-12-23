@@ -312,6 +312,46 @@ class MirrorService : AccessibilityService() {
         }
     }
 
+    private var lastNet = ""
+    private fun noteNet(what: String) {
+        if (what == lastNet) return
+        lastNet = what
+        DiagLog.add("手機", "網路：$what")
+    }
+    private val netCallback = object : android.net.ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: android.net.Network, caps: android.net.NetworkCapabilities) {
+            val kind = when {
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "行動網路"
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) -> "VPN"
+                else -> "其他"
+            }
+            val ok = caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            noteNet("現在用 $kind" + if (ok) "（連得上網）" else "（連著，但系統還沒確認上得了網）")
+        }
+        override fun onLost(network: android.net.Network) {
+            noteNet("斷線了（目前沒有網路）")
+        }
+    }
+    private var lastRec = ""
+    private val recCallback = object : AudioManager.AudioRecordingCallback() {
+        override fun onRecordingConfigChanged(configs: MutableList<android.media.AudioRecordingConfiguration>?) {
+            val list = configs ?: emptyList()
+            val what = if (list.isEmpty()) "沒有 App 在收音" else list.joinToString("；") { c ->
+                val src = when (c.clientAudioSource) {
+                    android.media.MediaRecorder.AudioSource.VOICE_COMMUNICATION -> "通話收音"
+                    android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION -> "語音辨識收音"
+                    android.media.MediaRecorder.AudioSource.MIC -> "一般收音"
+                    else -> "收音（來源 ${c.clientAudioSource}）"
+                }
+                src + (if (c.isClientSilenced) "，被系統消音了" else "，正常") + "，從" + AudioSnap.deviceName(c.audioDevice)
+            }
+            if (what == lastRec) return
+            lastRec = what
+            DiagLog.add("麥克風", "系統說：${list.size} 個在收音。$what")
+        }
+    }
+
     private val commDeviceListener = AudioManager.OnCommunicationDeviceChangedListener { d ->
         DiagLog.add("手機", "通話的聲音出口換成：" + AudioSnap.deviceName(d))
     }
@@ -465,6 +505,16 @@ class MirrorService : AccessibilityService() {
         } catch (_: Throwable) {
         }
         main.postDelayed(foregroundWatch, 2000L)
+        // 網路一變就記一筆（斷線、Wi-Fi 換成行動網路…），之後對得上「那一刻是不是剛好斷網」
+        try {
+            (getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).registerDefaultNetworkCallback(netCallback)
+        } catch (_: Throwable) {
+        }
+        // 麥克風的使用狀況一變就記一筆（幾個在收音、有沒有被系統消音）
+        try {
+            (getSystemService(Context.AUDIO_SERVICE) as AudioManager).registerAudioRecordingCallback(recCallback, main)
+        } catch (_: Throwable) {
+        }
         // 聲音出口或通話模式一變就記一筆（例如從眼鏡跳到手機喇叭、通話開始或結束）
         try {
             val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -535,6 +585,14 @@ class MirrorService : AccessibilityService() {
         } catch (_: Throwable) {
         }
         main.removeCallbacks(foregroundWatch)
+        try {
+            (getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).unregisterNetworkCallback(netCallback)
+        } catch (_: Throwable) {
+        }
+        try {
+            (getSystemService(Context.AUDIO_SERVICE) as AudioManager).unregisterAudioRecordingCallback(recCallback)
+        } catch (_: Throwable) {
+        }
         try {
             val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
             am.removeOnCommunicationDeviceChangedListener(commDeviceListener)
