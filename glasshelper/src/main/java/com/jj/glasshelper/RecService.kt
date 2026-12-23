@@ -22,7 +22,7 @@ import java.util.Locale
  * 眼鏡系統裡本來就有一個錄影服務（com.rokid.os.sprite.record 的 RecordingService），對外開放。
  * 這裡只是連上它、請它錄幾秒、錄完就走；錄影本身是眼鏡自己做的，檔案也是它自己存的。
  * 由手機上的 Rokid 探測用無線偵錯啟動：
- *   am startservice -n com.jj.glasshelper/.RecService --ei ms 15000 --es out /sdcard/Movies/ScreenRecord/gt-lens.mp4
+ *   am start-foreground-service -n com.jj.glasshelper/.RecService --ei ms 15000 --es out /sdcard/Movies/ScreenRecord/gt-lens.mp4
  * 過程寫在 /sdcard/Android/data/com.jj.glasshelper/files/rec.log，探測回來會讀。
  */
 class RecService : Service() {
@@ -64,6 +64,17 @@ class RecService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // 一啟動就先掛上前景通知：從無線偵錯啟動的服務如果不是前景服務，眼鏡會以「App 在背景」為由直接擋掉
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+            nm.createNotificationChannel(android.app.NotificationChannel("rec", "錄鏡片畫面", android.app.NotificationManager.IMPORTANCE_LOW))
+            startForeground(7, android.app.Notification.Builder(this, "rec")
+                .setContentTitle("正在請眼鏡錄鏡片畫面")
+                .setSmallIcon(android.R.drawable.presence_video_online)
+                .build())
+        } catch (e: Exception) {
+            log("startForeground failed: ${e.javaClass.simpleName} ${e.message}")
+        }
         val ms = (intent?.getIntExtra("ms", 15000) ?: 15000).coerceIn(3000, 120000)
         val out = intent?.getStringExtra("out") ?: "/sdcard/Movies/ScreenRecord/gt-lens.mp4"
         try { File(getExternalFilesDir(null), "rec.log").delete() } catch (_: Exception) {}

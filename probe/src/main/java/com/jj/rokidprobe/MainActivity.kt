@@ -1287,7 +1287,7 @@ echo "== 結束 =="
                     sb.append("連不上眼鏡。先確認無線偵錯開著、連線埠對。\n")
                 } else {
                     stage = "看眼鏡上的小幫手是哪一版"
-                    val want = "0.8.0"
+                    val want = "0.8.1"
                     val have = wadbRun(d, "dumpsys package com.jj.glasshelper | grep versionName", 10_000L)
                     sb.append("眼鏡上的小幫手：${have.trim().ifEmpty { "沒裝" }.take(60)}\n")
                     val svc = wadbRun(d, "dumpsys package com.rokid.os.sprite.record | grep -e versionName -e RecordingService | head -4", 10_000L)
@@ -1327,7 +1327,7 @@ echo "== 結束 =="
                     stage = "交代錄影"
                     val out = "/sdcard/Movies/ScreenRecord/gt-lens.mp4"
                     val rlog = "/sdcard/Android/data/com.jj.glasshelper/files/rec.log"
-                    val job = "trap \"\" HUP; sleep 5; am startservice -n com.jj.glasshelper/.RecService --ei ms 15000 --es out $out"
+                    val job = "trap \"\" HUP; sleep 5; am start-foreground-service -n com.jj.glasshelper/.RecService --ei ms 15000 --es out $out"
                     val started = wadbRun(d, "rm -f $out $rlog; logcat -c; if command -v setsid >/dev/null 2>&1; then (setsid sh -c '$job' >/data/local/tmp/gt-rr.log 2>&1 </dev/null &); echo setsid; else (nohup sh -c '$job' >/data/local/tmp/gt-rr.log 2>&1 </dev/null &); echo nohup; fi; sleep 1", 12_000L)
                     sb.append("交代眼鏡：${started.trim().replace("\n", " ").take(60)}\n")
                     val startAt = System.currentTimeMillis()
@@ -1339,7 +1339,9 @@ echo "== 結束 =="
                     if (!reconnect()) throw RuntimeException("回頭連不上眼鏡")
                     sb.append("啟動小幫手：${wadbRun(d, "cat /data/local/tmp/gt-rr.log 2>&1; rm -f /data/local/tmp/gt-rr.log", 8_000L).trim().replace("\n", "／").take(300)}\n")
                     sb.append("小幫手的紀錄：\n${wadbRun(d, "cat $rlog 2>&1", 10_000L).trim().take(2500)}\n")
-                    sb.append("錄影服務自己的紀錄：\n${wadbRun(d, "logcat -d -s RecordService:V ScreenRecordService:V 2>/dev/null | tail -40", 15_000L).trim().take(4000)}\n")
+                    reconnect()
+                    sb.append("錄影服務自己的紀錄：\n${wadbRun(d, "logcat -d 2>/dev/null | grep -e RecordService -e ScreenRecordService -e glasshelper | tail -40", 20_000L).trim().take(4000)}\n")
+                    reconnect()
                     sb.append("影片檔：${wadbRun(d, "ls -l /sdcard/Movies/ScreenRecord/ 2>&1", 8_000L).trim().replace("\n", "／").take(300)}\n")
                     val b64 = wadbRun(d, "base64 $out 2>/dev/null", 180_000L)
                     val clean = b64.substringBefore("（失敗").filter { it.isLetterOrDigit() || it == '+' || it == '/' || it == '=' }

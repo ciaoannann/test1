@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- 只為了看得到眼鏡自己的錄影服務，才能請它錄鏡片畫面 -->
+    <!-- 錄影那幾十秒要以「前景服務」的身分跑，眼鏡才不會把它當成背景程式擋掉 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <queries>
         <package android:name="com.rokid.os.sprite.record" />
     </queries>
