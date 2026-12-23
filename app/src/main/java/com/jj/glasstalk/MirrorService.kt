@@ -1421,6 +1421,12 @@ class MirrorService : AccessibilityService() {
             return false
         }
         if (key != "KEY_DASHBOARD") return false
+        // 你在手機上按了「中斷眼鏡」的時候，鏡腿怎麼點都不算。
+        // 不然你在眼鏡自己的選單裡點來點去（每碰一下都會送這個鍵），湊滿三下就會被當成「回到鏡片」，又連回去。
+        if (Prefs.glassesOff) {
+            tapTimes.clear()
+            return false
+        }
         // 剛切換完的兩秒內不再算，免得一直點就來回切
         if (now - lastToggleAt < 2000L) {
             tapTimes.clear()
