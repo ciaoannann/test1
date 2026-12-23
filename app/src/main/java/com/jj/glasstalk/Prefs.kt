@@ -203,6 +203,11 @@ object Prefs {
         get() = sp.getBoolean("glasses_off", false)
         set(v) = sp.edit().putBoolean("glasses_off", v).apply()
 
+    /** Claude 通話的麥克風是 GlassTalk 幫忙關的（連點三下退出時）。存起來，GlassTalk 重開也記得要幫忙開回去。 */
+    var mutedByUs: Boolean
+        get() = sp.getBoolean("muted_by_us", false)
+        set(v) = sp.edit().putBoolean("muted_by_us", v).apply()
+
     /** 上一次連得上的位址，下次先試它。 */
     var templeLast: String
         get() = sp.getString("temple_last", "") ?: ""

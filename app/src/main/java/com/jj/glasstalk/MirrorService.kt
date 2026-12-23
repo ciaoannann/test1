@@ -190,6 +190,7 @@ class MirrorService : AccessibilityService() {
                 quietScan = true
                 try {
                     scan()
+                    fixMuteIfCrossed()
                 } catch (_: Throwable) {
                 } finally {
                     quietScan = false
@@ -1201,7 +1202,23 @@ class MirrorService : AccessibilityService() {
     private var lastTempleLogAt = 0L
 
     /** 這次的靜音是不是我們按的。使用者自己先靜音的，回來時不要替他打開。 */
-    private var mutedByUs = false
+    private var mutedByUs: Boolean
+        get() = Prefs.mutedByUs
+        set(v) { if (Prefs.mutedByUs != v) Prefs.mutedByUs = v }
+    private var lastMuteFixAt = 0L
+
+    /**
+     * 兩邊對不上的時候補救：鏡片已經回來（沒退出），可是麥克風還停在我們上次幫忙關的狀態。
+     * 會發生在 GlassTalk 中途被關掉重開、或回來那一下剛好讀不到 Claude 畫面。看得到 Claude 畫面時就把它開回去。
+     */
+    private fun fixMuteIfCrossed() {
+        if (!mutedByUs || GlassesLink.parked) return
+        val now = System.currentTimeMillis()
+        if (now - lastMuteFixAt < 3000L) return
+        lastMuteFixAt = now
+        val r = setCallMute(false)
+        if (!mutedByUs) DiagLog.add("鏡腿", "鏡片在、麥克風卻還關著，補開：$r")
+    }
 
     private fun muteKind(label: String): Int {
         val l = label.lowercase()
@@ -1281,9 +1298,10 @@ class MirrorService : AccessibilityService() {
                 mutedByUs = clickUp(toggle)
                 return if (mutedByUs) "已靜音（麥克風鈕，原本開著）" else "找到麥克風鈕但按不下去"
             }
-            mutedByUs = false
-            if (on) return "麥克風已經是開的，不動"
-            return if (clickUp(toggle)) "已取消靜音（麥克風鈕）" else "找到麥克風鈕但按不下去"
+            if (on) { mutedByUs = false; return "麥克風已經是開的，不動" }
+            val ok = clickUp(toggle)
+            if (ok) mutedByUs = false
+            return if (ok) "已取消靜音（麥克風鈕）" else "找到麥克風鈕但按不下去"
         }
         val plain = if (callActive()) found.firstOrNull { it.second == 3 }?.first else null
         if (mute) {
