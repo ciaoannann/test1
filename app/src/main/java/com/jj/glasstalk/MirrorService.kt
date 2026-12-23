@@ -1233,8 +1233,29 @@ class MirrorService : AccessibilityService() {
         val root = findClaudeRoot() ?: return "讀不到 Claude 畫面（要停在通話畫面、螢幕亮著），沒按到"
         val found = ArrayList<Pair<AccessibilityNodeInfo, Int>>()
         val names = ArrayList<String>()
+        // 紀錄顯示 Claude 通話畫面的麥克風鈕沒有帶「靜音／麥克風」這類名稱，所以多留一條路：用位置認。
+        // 截圖上它是畫面正中間偏下的一顆圓鈕（橫向置中、高度約在 88%），下面那排（加號、叉叉）在 96%。
+        val screen = android.graphics.Rect()
+        root.getBoundsInScreen(screen)
+        var byPlace: AccessibilityNodeInfo? = null
+        var byPlaceNote = ""
+        val r = android.graphics.Rect()
         fun walk(n: AccessibilityNodeInfo?, depth: Int) {
             if (n == null || depth > 40) return
+            if (n.isClickable && screen.width() > 0 && screen.height() > 0) {
+                n.getBoundsInScreen(r)
+                val cx = (r.centerX() - screen.left).toFloat() / screen.width()
+                val cy = (r.centerY() - screen.top).toFloat() / screen.height()
+                val ratio = if (r.height() > 0) r.width().toFloat() / r.height() else 0f
+                if (cx in 0.40f..0.60f && cy in 0.80f..0.93f && ratio in 0.7f..1.4f &&
+                    r.width() < screen.width() * 0.3f && r.width() > screen.width() * 0.06f && n.text.isNullOrEmpty()
+                ) {
+                    byPlace = n
+                    val d = n.contentDescription?.toString()?.trim().orEmpty()
+                    byPlaceNote = "名稱「" + d.take(30) + "」 選取=" + n.isSelected + " 勾選=" + n.isChecked +
+                        " 位置=" + (cx * 100).toInt() + "%," + (cy * 100).toInt() + "%"
+                }
+            }
             val label = (n.contentDescription ?: n.text)?.toString()?.trim().orEmpty()
             if (label.isNotEmpty() && label.length <= 24) {
                 val k = muteKind(label)
@@ -1251,12 +1272,16 @@ class MirrorService : AccessibilityService() {
             if (canMute != null) { mutedByUs = clickUp(canMute); return if (mutedByUs) "已按靜音" else "找到靜音鈕但按不下去" }
             if (canUnmute != null) { mutedByUs = false; return "本來就靜音了，不動" }
             if (plain != null) { mutedByUs = clickUp(plain); return if (mutedByUs) "按了麥克風鈕（看不出狀態，當成已靜音）" else "找到麥克風鈕但按不下去" }
+            val bp = byPlace
+            if (bp != null) { mutedByUs = clickUp(bp); return (if (mutedByUs) "用位置找到中間那顆並按下（當成已靜音）" else "用位置找到中間那顆但按不下去") + "：" + byPlaceNote }
             return "找不到靜音鈕。畫面上的按鈕：" + names.joinToString("、").ifEmpty { "（沒有短名稱的按鈕）" }
         }
         mutedByUs = false
         if (canUnmute != null) return if (clickUp(canUnmute)) "已取消靜音" else "找到取消靜音鈕但按不下去"
         if (canMute != null) return "麥克風已經是開的，不動"
         if (plain != null) return if (clickUp(plain)) "按了麥克風鈕（當成已打開）" else "找到麥克風鈕但按不下去"
+        val bp = byPlace
+        if (bp != null) return (if (clickUp(bp)) "用位置找到中間那顆並按下（當成已打開）" else "用位置找到中間那顆但按不下去") + "：" + byPlaceNote
         return "找不到取消靜音鈕。畫面上的按鈕：" + names.joinToString("、").ifEmpty { "（沒有短名稱的按鈕）" }
     }
 
