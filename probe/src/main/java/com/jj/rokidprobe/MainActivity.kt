@@ -1012,7 +1012,7 @@ echo "== 結束 =="
                     val dir = "/data/local/tmp/gtf"
                     val job = "trap \"\" HUP; echo \$\$ > $pidf; rm -rf $dir; mkdir -p $dir; sleep 5; " +
                         "(screenrecord --time-limit 15 --bit-rate 1500000 $tmp; echo exit=\$?) & " +
-                        "i=0; while [ \$i -lt 30 ]; do screencap -p $dir/\$i.png; date +%s%N > $dir/\$i.t; i=\$((i+1)); sleep 0.2; done; wait"
+                        "e=\$((\$(date +%s)+15)); i=0; while [ \$(date +%s) -lt \$e ] && [ \$i -lt 90 ]; do screencap -p $dir/\$i.png; date +%s%N > $dir/\$i.t; i=\$((i+1)); done; wait"
                     val alive = "sleep 1; if kill -0 \$(cat $pidf 2>/dev/null) 2>/dev/null; then echo alive; else echo dead; fi"
                     val started = wadbRun(d, "rm -f $tmp $log $pidf; if command -v setsid >/dev/null 2>&1; then (setsid sh -c '$job' >$log 2>&1 </dev/null &); echo setsid; else (nohup sh -c '$job' >$log 2>&1 </dev/null &); echo nohup; fi; $alive", 10_000L)
                     sb.append("交代眼鏡：${started.replace("\n", " ").take(80)}\n")
@@ -1105,7 +1105,7 @@ echo "== 結束 =="
                     stage = "拿連拍截圖"
                     status("正在拿連拍的截圖…")
                     try {
-                        val all = wadbRun(d, "cd $dir && for i in \$(seq 0 29); do [ -f \$i.png ] && echo \"@@\$i \$(cat \$i.t)\" && base64 \$i.png; done; cd /; rm -rf $dir", 150_000L)
+                        val all = wadbRun(d, "cd $dir && for i in \$(seq 0 89); do [ -f \$i.png ] && echo \"@@\$i \$(cat \$i.t)\" && base64 \$i.png; done; cd /; rm -rf $dir", 300_000L)
                         val shots = ArrayList<Pair<Long, android.graphics.Bitmap>>()
                         for (part in all.split("@@").drop(1)) {
                             val head = part.substringBefore('\n').trim()
@@ -1145,6 +1145,23 @@ echo "== 結束 =="
                             if (puri != null) contentResolver.openOutputStream(puri)?.use { sheet.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
                             sb.append("連拍大圖：${shots.size} 張，前後 ${String.format(Locale.US, "%.1f", (shots.last().first - t0) / 1e9)} 秒，存到相簿 Pictures/RokidProbe/lens-shots-$stamp2.png（請傳這張）\n")
                             runOnUiThread { shot?.setImageBitmap(sheet) }
+                            // 錄影程式錄到的是黑的，截圖卻看得到字。所以真正的影片改用這些截圖接起來：
+                            // 每一張照它實際拍下的時間播，放出來的快慢就跟當時鏡片上一樣。
+                            status("正在把連拍接成影片…（大約 ${((shots.last().first - t0) / 1e9).toInt() + 2} 秒）")
+                            try {
+                                val mp4 = shotsToMp4(shots)
+                                val mv = ContentValues().apply {
+                                    put(MediaStore.Video.Media.DISPLAY_NAME, "lens-video-$stamp2.mp4")
+                                    put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                                    put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/RokidProbe")
+                                }
+                                val muri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, mv)
+                                if (muri != null) contentResolver.openOutputStream(muri)?.use { it.write(mp4.readBytes()) }
+                                sb.append("連拍接成的影片：${mp4.length() / 1024} KB，${shots.size} 格，存到相簿 Movies/RokidProbe/lens-video-$stamp2.mp4\n")
+                                mp4.delete()
+                            } catch (e: Exception) {
+                                sb.append("接成影片失敗：${e.javaClass.simpleName} ${(e.message ?: "").take(120)}\n")
+                            }
                         }
                     } catch (e: Exception) {
                         sb.append("連拍失敗：${e.javaClass.simpleName} ${(e.message ?: "").take(80)}\n")
@@ -1158,6 +1175,83 @@ echo "== 結束 =="
             report = "Rokid 探測報告（錄影）$stamp\n\n$sb"
             status(report)
         }.start()
+    }
+
+    /**
+     * 把連拍的截圖接成一段 mp4。每一格照它實際拍下的時間送進去（中間真的等那麼久），
+     * 所以影片的快慢跟當時鏡片上一樣；15 秒的連拍就要花 15 秒左右來接。
+     */
+    private fun shotsToMp4(shots: List<Pair<Long, android.graphics.Bitmap>>): File {
+        val w = shots[0].second.width / 2 * 2
+        val h = shots[0].second.height / 2 * 2
+        val out = File(cacheDir, "lens-video.mp4").apply { delete() }
+        val fmt = android.media.MediaFormat.createVideoFormat("video/avc", w, h).apply {
+            setInteger(android.media.MediaFormat.KEY_COLOR_FORMAT, android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+            setInteger(android.media.MediaFormat.KEY_BIT_RATE, 2_000_000)
+            setInteger(android.media.MediaFormat.KEY_FRAME_RATE, 15)
+            setInteger(android.media.MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+        }
+        val codec = android.media.MediaCodec.createEncoderByType("video/avc")
+        codec.configure(fmt, null, null, android.media.MediaCodec.CONFIGURE_FLAG_ENCODE)
+        val surface = codec.createInputSurface()
+        codec.start()
+        val muxer = android.media.MediaMuxer(out.absolutePath, android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        val info = android.media.MediaCodec.BufferInfo()
+        var track = -1
+        var started = false
+        var firstPts = -1L
+        fun drain(end: Boolean) {
+            if (end) codec.signalEndOfInputStream()
+            var idle = 0
+            while (true) {
+                val i = codec.dequeueOutputBuffer(info, if (end) 100_000L else 5_000L)
+                if (i == android.media.MediaCodec.INFO_TRY_AGAIN_LATER) {
+                    if (!end) return
+                    if (++idle > 30) return
+                } else if (i == android.media.MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    track = muxer.addTrack(codec.outputFormat)
+                    muxer.start()
+                    started = true
+                } else if (i >= 0) {
+                    val buf = codec.getOutputBuffer(i)
+                    val config = info.flags and android.media.MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
+                    if (buf != null && started && !config && info.size > 0) {
+                        if (firstPts < 0) firstPts = info.presentationTimeUs
+                        info.presentationTimeUs = (info.presentationTimeUs - firstPts).coerceAtLeast(0)
+                        muxer.writeSampleData(track, buf, info)
+                    }
+                    codec.releaseOutputBuffer(i, false)
+                    if (info.flags and android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return
+                }
+            }
+        }
+        try {
+            val t0 = shots[0].first
+            val begin = System.nanoTime()
+            val dst = android.graphics.Rect(0, 0, w, h)
+            // 最後一格多放半秒，不然影片一到最後一格就結束，看不到它
+            val plan = shots.map { it.first - t0 to it.second } + listOf((shots.last().first - t0 + 500_000_000L) to shots.last().second)
+            for ((at, bmp) in plan) {
+                val wait = (at - (System.nanoTime() - begin)) / 1_000_000L
+                if (wait > 0) Thread.sleep(wait)
+                val c = surface.lockHardwareCanvas()
+                try {
+                    c.drawColor(android.graphics.Color.BLACK)
+                    c.drawBitmap(bmp, null, dst, null)
+                } finally {
+                    surface.unlockCanvasAndPost(c)
+                }
+                drain(false)
+            }
+            drain(true)
+        } finally {
+            try { codec.stop() } catch (_: Exception) {}
+            codec.release()
+            surface.release()
+            try { if (started) muxer.stop() } catch (_: Exception) {}
+            muxer.release()
+        }
+        return out
     }
 
     private fun field(hint: String, value: String, number: Boolean): EditText = EditText(this).apply {

@@ -1,14 +1,8 @@
-#! 第四份：核心程式裡面有哪些檔，並把第一批程式檔抓到手機
-# 要用探測 0.18.0 以上。前幾行是列清單，後面 PULL 開頭的是把檔案抓到手機的下載資料夾，存成一個 zip。只讀，不改眼鏡。
-unzip -l /product/app/RokidSpriteAssistServer/RokidSpriteAssistServer.apk | grep -e "\.dex" -e AndroidManifest -e resources.arsc -e "files"
-unzip -l /product/app/RokidSpriteAssistServer/RokidSpriteAssistServer.apk | sort -n -r | head -60
-unzip -l /product/app/RokidSpriteAssistServer/RokidSpriteAssistServer.apk | grep -i -e aiui -e jsai -e agent -e "\.js" -e "\.json" | head -150
-unzip -l /product/app/RokidSpriteLauncher/RokidSpriteLauncher.apk | grep -e "\.dex" -e AndroidManifest -e resources.arsc -e "files"
-unzip -l /product/app/RokidSpriteLauncher/RokidSpriteLauncher.apk | sort -n -r | head -30
-PULL /system/priv-app/RokidSysConfig/RokidSysConfig.apk
-PULL /product/app/RokidSpriteRecordServer/RokidSpriteRecordServer.apk
-PULL /product/app/RokidOtaUpgrade/RokidOtaUpgrade.apk
-PULL /product/app/RokidSpriteAssistServer/RokidSpriteAssistServer.apk AndroidManifest.xml
-PULL /product/app/RokidSpriteAssistServer/RokidSpriteAssistServer.apk classes.dex
-PULL /product/app/RokidSpriteLauncher/RokidSpriteLauncher.apk AndroidManifest.xml
-PULL /product/app/RokidSpriteLauncher/RokidSpriteLauncher.apk classes.dex
+#! 第五份：為什麼錄影是黑的、截圖卻看得到字
+# 只讀，不改眼鏡。請在鏡片上有字的時候按（GlassTalk 連著、字幕亮著）。
+dumpsys SurfaceFlinger --list
+dumpsys SurfaceFlinger | grep -i -e secure -e layerStack -e "Display " | head -80
+dumpsys window windows | grep -e "Window #" -e SECURE -e mDisplayId -e "fl=" | head -150
+dumpsys display | grep -i -e mDisplayId -e FLAG_SECURE -e "mState" -e "DisplayDeviceInfo" | head -60
+dumpsys window displays | grep -i -e "Display:" -e mDisplayId -e init= -e layerStack | head -40
+logcat -d | grep -i -e screenrecord -e "virtual display" -e "secure layer" | tail -40
