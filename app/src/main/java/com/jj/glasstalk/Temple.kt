@@ -104,6 +104,20 @@ object Temple {
                     if (!isLocal(from)) continue
                     val msg = String(pkt.data, 0, pkt.length, Charsets.US_ASCII).trim()
                     if (!msg.startsWith("GT1 ")) continue
+                    // 「GT1 P 連線埠」：眼鏡上的小幫手報來的無線偵錯連線埠（眼鏡每次重開機都會換）。
+                    // 跟設定裡存的不一樣就自動改掉，你就不用再去眼鏡上看、再手動填。這一則不算「鏡腿那條路有聲音」。
+                    if (msg.startsWith("GT1 P ")) {
+                        val port = msg.substring(6).trim().toIntOrNull()
+                        if (port != null && port in 1024..65535) {
+                            val want = "$from:$port"
+                            if (Prefs.templeHost != want) {
+                                val old = Prefs.templeHost
+                                Prefs.templeHost = want
+                                DiagLog.add("鏡腿", "眼鏡的小幫手報來新的無線偵錯位址 $want（原本是 ${old.ifBlank { "空的" }}），已自動改好")
+                            }
+                        }
+                        continue
+                    }
                     udpBeatAt = System.currentTimeMillis()
                     if (!noted) { noted = true; note("收到眼鏡上小幫手的訊號：鏡腿可以用了（不靠無線偵錯）") }
                     refresh()
