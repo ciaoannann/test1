@@ -171,7 +171,8 @@ class MainActivity : Activity() {
         tvGlasses.text = glasses
         btnConnect.text = if (GlassesLink.linkReady) "中斷眼鏡" else "連接眼鏡"
         tvTalk.text = "對話：${TalkState.status}"
-        val diag = GlassesLink.diagnostics()
+        // 只放最近 4 筆，免得越長越多把按鈕擠下去；完整的在診斷紀錄裡
+        val diag = GlassesLink.diagnostics().lines().takeLast(4).joinToString("\n")
         tvDiag.text = diag
         tvDiag.visibility = if (diag.isEmpty()) View.GONE else View.VISIBLE
         val mirrorLine = when {
