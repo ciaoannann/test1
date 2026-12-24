@@ -38,7 +38,7 @@ class LensLink(private val svc: HelperService) {
 
     companion object {
         const val PORT = 47820
-        const val VERSION = "0.20.0"
+        const val VERSION = "0.21.0"
         const val GREEN = 0xFF40FF5E.toInt()
         const val DIM = 0xFF1E8A32.toInt()
     }
@@ -348,6 +348,7 @@ class LensLink(private val svc: HelperService) {
         )
         private val BOLT = arrayOf("001", "011", "111", "110", "100")
         private val fill = Paint()
+        private var idleTickAt = 0L
 
         /**
          * 0.19.0：左下角「時間 天氣圖示 溫度」照 Rokid 自己桌面最下面那一行排（12-24 晚上量它的截圖：
@@ -638,7 +639,7 @@ class LensLink(private val svc: HelperService) {
             // 口袋：pk=1 在口袋模式；pk=0 不在→加一條斜線；沒有 pk 這一欄（舊版 GlassTalk）就不畫。
             val pk = c.optInt("pk", -1)
             if (pk >= 0) {
-                x -= dp(4f)
+                x -= 4          // 0.21.0：口袋到電池收緊（畫面上 4 格→3 格）
                 x -= 13
                 fill.color = SC
                 fun q(l: Int, t: Int, rw: Int, rh: Int) = cv.drawRect((x + l).toFloat(), (iy + t).toFloat(), (x + l + rw).toFloat(), (iy + t + rh).toFloat(), fill)
@@ -662,11 +663,25 @@ class LensLink(private val svc: HelperService) {
                 m(5, 12, 1, 3); m(2, 15, 7, 1)                           // 腳
             }
             if (temple) {
-                x -= dp(4f)
+                x -= if (c.optBoolean("mic")) 3 else 4   // 0.21.0：扇形到麥克風收緊（畫面上 5 格→3 格）；麥克風到口袋維持 5 格
                 x -= 19
                 fill.color = SC
                 for (ry in WIFI.indices) for (rx in 0 until 19) if (WIFI[ry][rx] == '#')
                     cv.drawRect((x + rx).toFloat(), (iy + ry).toFloat(), (x + rx + 1).toFloat(), (iy + ry + 1).toFloat(), fill)
+            }
+            // 0.21.0：字幕清掉之後那排暗暗的圖示，最左邊（扇形左邊）加上時鐘，一樣是暗的。
+            // 這時候手機不送時間過來（整片是清空的），所以小幫手自己看眼鏡的時鐘，每分鐘自己重畫一次。
+            if (idle) {
+                val lT = lay(java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date()), 14f, SC, cw)
+                x -= 6
+                x -= widest(lT)
+                cv.save(); cv.translate(x.toFloat(), y.toFloat()); lT.draw(cv); cv.restore()
+                val now = System.currentTimeMillis()
+                if (now >= idleTickAt) {
+                    val wait = 60_000L - now % 60_000L + 300L
+                    idleTickAt = now + wait
+                    postInvalidateDelayed(wait)
+                }
             }
             fill.isAntiAlias = false
             cv.restore()   // 最底一排的縮放
