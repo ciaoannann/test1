@@ -38,7 +38,7 @@ class LensLink(private val svc: HelperService) {
 
     companion object {
         const val PORT = 47820
-        const val VERSION = "0.14.0"
+        const val VERSION = "0.15.0"
         const val GREEN = 0xFF40FF5E.toInt()
         const val DIM = 0xFF1E8A32.toInt()
     }
@@ -409,8 +409,8 @@ class LensLink(private val svc: HelperService) {
             val k = width / 480f
             val x0 = 18f * k; val x1 = 462f * k
             val hgt = 290f * k
-            var y0 = capTop - 28f * k - hgt
-            if (y0 < 8f * k) y0 = 8f * k
+            // 0.15.0：卡片釘在鏡片最上面不動（原本跟著字幕高度上下移，使用者說「跳來跳去的好難看」）
+            val y0 = 8f * k
             val y1 = y0 + hgt
             line.color = CD; line.strokeWidth = 2f * k
             rf.set(x0, y0, x1, y1); cv.drawRoundRect(rf, 16f * k, 16f * k, line)
@@ -490,7 +490,13 @@ class LensLink(private val svc: HelperService) {
             val batt = c.optString("batt"); val charging = c.optBoolean("charging"); val temple = c.optBoolean("temple")
             val size = c.optDouble("size", 15.0).toFloat()
 
-            val lUser = lay(user, 12f, CD, cw - dp(60f))
+            // 使用者那句最多留 3 行，超過只留最後 3 行（原本講多少排多少，一直往上擠）
+            var lUser = lay(user, 12f, CD, cw - dp(60f))
+            if (lUser.lineCount > 3) {
+                val from = lUser.getLineStart(lUser.lineCount - 3)
+                lUser = lay("…" + user.substring(from.coerceIn(0, user.length)), 12f, CD, cw - dp(60f))
+                if (lUser.lineCount > 3) lUser = lay(user.substring(from.coerceIn(0, user.length)), 12f, CD, cw - dp(60f))
+            }
             val lBody = lay(body, size, CG, cw)
             val lCard = lay(card, 10f, CD, cw)
             val lStep = lay(step, 12f, CD, cw)
@@ -503,9 +509,15 @@ class LensLink(private val svc: HelperService) {
             val tag = c.optString("tag")
             if (tag.isNotEmpty()) txt(cv, tag, padL.toFloat(), dp(8f).toFloat(), tp(16f * w / 480f, CD))
             val wx = c.optJSONObject("wx")
-            if (wx != null) capInfo += " card=weather cardTop=" + drawWeather(cv, wx, y)
+            var clipTop = padT
+            if (wx != null) {
+                val ct = drawWeather(cv, wx, y)
+                // 字只在卡片下面那一塊畫；放不下就從最上面（最舊的）切掉，不會畫進卡片裡
+                clipTop = (ct + (290f + 8f) * w / 480f).toInt()
+                capInfo += " card=weather cardTop=$ct textTop=$clipTop cut=${if (y < clipTop) clipTop - y else 0}"
+            }
             cv.save()
-            cv.clipRect(0, padT, w, h)
+            cv.clipRect(0, clipTop, w, h)
             // 右上：使用者那句。這一塊整個靠右，裡面的字從左排
             val uw = widest(lUser)
             cv.save(); cv.translate((padL + cw - uw).toFloat(), y.toFloat()); lUser.draw(cv); cv.restore()
