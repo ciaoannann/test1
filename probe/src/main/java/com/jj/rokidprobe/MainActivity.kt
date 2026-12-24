@@ -2039,6 +2039,99 @@ echo "== 結束 =="
         }.start()
     }
 
+    /**
+     * 眼鏡重開機之後：小幫手會不會自己起來、自己連回手機？
+     * 這個測試「不用無線偵錯」（重開機後無線偵錯的埠號會換，不能靠它）。
+     * 只在手機上把門打開等：眼鏡上的小幫手如果有自己起來，幾秒內就會連過來。連上後送一行字到鏡片，看它畫不畫得出來、叫不叫得醒。
+     */
+    private fun runBootTest() {
+        status("在手機上開門，等眼鏡上的小幫手自己連過來（最多 90 秒）…")
+        report = ""; testRunning = true
+        Thread {
+            val sb = StringBuilder("== 重開機後連線測試（不用無線偵錯）==\n")
+            var server: java.net.ServerSocket? = null
+            var sock: java.net.Socket? = null
+            var stage = "開門"
+            try {
+                server = java.net.ServerSocket()
+                server.reuseAddress = true
+                server.bind(java.net.InetSocketAddress(47820))
+                server.soTimeout = 90_000
+                val mine = ArrayList<String>()
+                try {
+                    for (ni in java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
+                        if (!ni.isUp || ni.isLoopback) continue
+                        for (a in java.util.Collections.list(ni.inetAddresses)) if (a is java.net.Inet4Address) mine.add("${ni.name}=${a.hostAddress}")
+                    }
+                } catch (_: Exception) {
+                }
+                sb.append("手機的位址：${mine.joinToString(" ")}\n")
+                stage = "等眼鏡連過來"
+                val t0 = System.currentTimeMillis()
+                sock = try { server.accept() } catch (e: java.net.SocketTimeoutException) { null }
+                if (sock == null) {
+                    sb.append("【判斷】沒過：等了 90 秒，眼鏡上的小幫手沒有連過來。\n")
+                    sb.append("  可能的原因（這個測試分不出是哪一個）：小幫手的無障礙服務重開機後沒有自己起來；眼鏡還沒連上手機的熱點；眼鏡還沒開完機。\n")
+                } else {
+                    val s = sock
+                    s.tcpNoDelay = true
+                    s.soTimeout = 8000
+                    sb.append("眼鏡在 ${(System.currentTimeMillis() - t0) / 100 / 10.0} 秒後連過來了，來自 ${s.inetAddress.hostAddress}\n")
+                    val br = s.getInputStream().bufferedReader(Charsets.UTF_8)
+                    val os = s.getOutputStream()
+                    fun tx(line: String) { os.write((line + "\n").toByteArray(Charsets.UTF_8)); os.flush() }
+                    fun waitFor(prefix: String, ms: Long): String? {
+                        val end = System.currentTimeMillis() + ms
+                        while (System.currentTimeMillis() < end) {
+                            val l = try { br.readLine() } catch (_: java.net.SocketTimeoutException) { continue } ?: return null
+                            if (l.startsWith(prefix)) return l
+                        }
+                        return null
+                    }
+                    stage = "打招呼"
+                    val hello = waitFor("HELLO", 6000)
+                    sb.append("眼鏡說：${hello ?: "（沒打招呼）"}\n")
+                    stage = "一來一回"
+                    val rt = ArrayList<Long>()
+                    for (i in 1..5) {
+                        val n0 = System.nanoTime()
+                        tx("PING $i")
+                        if (waitFor("PONG $i", 2500) != null) rt.add((System.nanoTime() - n0) / 1_000_000)
+                        Thread.sleep(150)
+                    }
+                    sb.append("一來一回：${if (rt.isEmpty()) "都沒回" else "回了 ${rt.size}／5 次，平均 ${rt.sum() / rt.size} 毫秒"}\n")
+                    stage = "送一行字"
+                    status("連上了。請看鏡片：應該出現一段字（10 秒）…")
+                    tx("SHOW 10000 1 " + android.util.Base64.encodeToString("重開機後連線測試\n\n小幫手自己起來，\n自己連回手機了。\n\n（10 秒後自己收掉，\n不用做任何事）".toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP))
+                    val shown = waitFor("SHOWN", 6000)
+                    sb.append("送一行字，眼鏡回報：${shown ?: "（沒回報畫出來）"}\n")
+                    Thread.sleep(3000)
+                    tx("STAT")
+                    val st = waitFor("STAT", 3000)
+                    sb.append("3 秒後：${st ?: "?"}\n")
+                    Thread.sleep(7500)
+                    tx("HIDE")
+                    sb.append("【判斷】" + when {
+                        hello == null -> "連上了但沒打招呼，不算過。"
+                        shown == null -> "連得回來，但字沒有畫出來。"
+                        st?.contains("shown=true") == true && st.contains("screen=on") -> "過了：小幫手自己連回手機，字畫得出來，鏡片是亮的。"
+                        else -> "連得回來、也回報畫了，但 3 秒後的狀態不對（看上面那行）。"
+                    } + "\n")
+                    sb.append("注意：這個測試只能證明「現在」小幫手是活的、會自己連。要確定是重開機後自己起來的，前提是重開機之後沒有人去動過小幫手（沒開過它、沒重裝、沒按過探測其他會重裝它的按鈕）。\n")
+                }
+            } catch (e: Exception) {
+                sb.append("失敗在「$stage」：${e.javaClass.simpleName} ${(e.message ?: "").take(160)}\n")
+            } finally {
+                try { sock?.close() } catch (_: Exception) {}
+                try { server?.close() } catch (_: Exception) {}
+            }
+            val stamp = SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date())
+            report = "Rokid 探測報告（重開機後連線測試）$stamp\n\n$sb"
+            testRunning = false
+            status(report)
+        }.start()
+    }
+
     private fun field(hint: String, value: String, number: Boolean): EditText = EditText(this).apply {
         this.hint = hint
         setText(value)
@@ -2271,6 +2364,10 @@ echo "== 結束 =="
         root.addView(Button(this).apply {
             text = "攔鍵小實驗＋錄影（同一個測試，多錄影，要多等一下。有狀況要看過程時才按）"
             setOnClickListener { runLinkTest(true, true) }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        root.addView(Button(this).apply {
+            text = "重開機後連線測試（眼鏡重開機、開好之後按。不用無線偵錯，最多等 90 秒）"
+            setOnClickListener { runBootTest() }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(Button(this).apply {
             text = "回音診斷（回音時按一次、正常時也按一次）"
