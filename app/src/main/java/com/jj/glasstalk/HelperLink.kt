@@ -58,6 +58,7 @@ object HelperLink {
     // 怎麼觸發：那個資料夾裡出現 snap.req 這個檔（G14 的守門程式放的），每秒看一次，看到就刪掉、去要一張。
     // 只有小幫手自己畫的東西，不是整個眼鏡的螢幕。
     @Volatile var filesDir: java.io.File? = null
+    @Volatile var appCtx: android.content.Context? = null
 
     fun requestSnap(): Boolean {
         if (out == null) { DiagLog.add("鏡片截圖", "要截圖，但小幫手沒連上"); return false }
@@ -84,7 +85,28 @@ object HelperLink {
     private fun gotSnap(l: String) {
         val w = l.split(' ')
         val d = filesDir
-        if (w.size < 3 || d == null) { DiagLog.add("鏡片截圖", "小幫手回：${l.take(60)}（沒有圖：鏡片上現在沒有小幫手的畫面，或小幫手太舊）"); return }
+        if (w.size < 3 || d == null) {
+            // 0.62.0：小幫手沒有畫面（多半是點三下退到 Rokid 那邊）→ 改用無線偵錯叫眼鏡截整個螢幕，Rokid 的畫面也拍得到。
+            val c = appCtx
+            if (d == null || c == null) { DiagLog.add("鏡片截圖", "小幫手回：${l.take(60)}（沒有圖）"); return }
+            DiagLog.add("鏡片截圖", "小幫手現在沒有畫面（${l.take(30)}），改用無線偵錯截整個眼鏡螢幕")
+            Thread({
+                val t0 = System.currentTimeMillis()
+                val (png, why) = Temple.screencap(c)
+                val took = System.currentTimeMillis() - t0
+                if (png == null) DiagLog.add("鏡片截圖", "無線偵錯那條也沒截到（${took} 毫秒）：$why")
+                else try {
+                    val tmp = java.io.File(d, "lens-shot.tmp")
+                    tmp.writeBytes(png)
+                    val dst = java.io.File(d, "lens-shot.png")
+                    if (!tmp.renameTo(dst)) { dst.delete(); tmp.renameTo(dst) }
+                    DiagLog.add("鏡片截圖", "用無線偵錯截到整個眼鏡螢幕，存好了：${png.size} 位元組，花 ${took} 毫秒")
+                } catch (e: Throwable) {
+                    DiagLog.add("鏡片截圖", "圖存不起來：${e.javaClass.simpleName}")
+                }
+            }, "lens-screencap").apply { isDaemon = true }.start()
+            return
+        }
         try {
             val png = android.util.Base64.decode(w[2], android.util.Base64.NO_WRAP)
             val tmp = java.io.File(d, "lens-shot.tmp")

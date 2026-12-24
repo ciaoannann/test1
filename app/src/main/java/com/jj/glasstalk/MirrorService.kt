@@ -500,6 +500,7 @@ class MirrorService : AccessibilityService() {
         HelperLink.onState = { main.post { GlassesLink.helperChanged() } }
         HelperLink.onTriple = { main.postDelayed({ onHelperTriple() }, 250L) }
         HelperLink.filesDir = filesDir
+        HelperLink.appCtx = applicationContext
         HelperLink.start()
         try {
             val filter = IntentFilter()

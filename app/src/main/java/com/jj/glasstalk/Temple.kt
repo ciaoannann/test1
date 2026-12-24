@@ -285,6 +285,56 @@ object Temple {
         return sb.toString().substringBeforeLast(mark).substringAfter(mark).trim()
     }
 
+    // 0.62.0：用無線偵錯叫眼鏡自己截一張「整個螢幕」的圖。
+    // 小幫手那條截圖只拍得到我們自己畫的；退到 Rokid 那邊（點三下）時我們沒有畫面，要看 Rokid 的畫面只能靠這條。
+    // 要眼鏡的無線偵錯開著，而且探測跟眼鏡配對過（用的是同一把金鑰，不另外配）。不要在主執行緒叫。
+    private val capLock = Any()
+
+    fun screencap(ctx: Context): Pair<ByteArray?, String> = synchronized(capLock) {
+        try {
+            if (!importKey(ctx)) return@synchronized Pair(null, "沒有無線偵錯的金鑰（探測還沒跟眼鏡配對過）")
+            val d = adb ?: TempleAdb.get(ctx).also { adb = it }
+            var mine = false
+            if (!adbUp) {
+                val t = Prefs.templeHost.takeIf { it.contains(':') } ?: Prefs.templeLast.takeIf { it.contains(':') }
+                    ?: return@synchronized Pair(null, "不知道眼鏡無線偵錯的位址")
+                val host = t.substringBeforeLast(':').trim()
+                val port = t.substringAfterLast(':').trim().toIntOrNull() ?: return@synchronized Pair(null, "位址看不懂：$t")
+                if (!isLocal(host)) return@synchronized Pair(null, "位址不在區域網路裡，不連：$host")
+                try { d.disconnect() } catch (_: Throwable) {}
+                val ok = try { d.connect(host, port) } catch (_: Throwable) { false }
+                if (!ok) return@synchronized Pair(null, "連不上眼鏡的無線偵錯（$t）。可能沒開，或位址換了")
+                mine = true
+            }
+            val out = java.io.ByteArrayOutputStream()
+            var err = ""
+            val th = Thread {
+                try {
+                    d.openStream("exec:screencap -p").use { st ->
+                        val ins = st.openInputStream()
+                        val buf = ByteArray(16384)
+                        while (true) {
+                            val n = ins.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            if (out.size() > 4_000_000) break
+                        }
+                    }
+                } catch (e: Throwable) {
+                    err = e.javaClass.simpleName
+                }
+            }
+            th.start()
+            th.join(12_000L)
+            if (mine) try { d.disconnect() } catch (_: Throwable) {}
+            val b = out.toByteArray()
+            if (b.size > 8 && b[0] == 0x89.toByte() && b[1] == 'P'.code.toByte() && b[2] == 'N'.code.toByte() && b[3] == 'G'.code.toByte()) Pair(b, "")
+            else Pair(null, "眼鏡沒回圖（收到 ${b.size} 位元組${if (err.isNotEmpty()) "，$err" else ""}）")
+        } catch (e: Throwable) {
+            Pair(null, e.javaClass.simpleName)
+        }
+    }
+
     private val reKey = Regex("EV_KEY\\s+(KEY_[A-Z0-9_]+)\\s+DOWN")
 
     private fun loop(ctx: Context, my: Int) {
