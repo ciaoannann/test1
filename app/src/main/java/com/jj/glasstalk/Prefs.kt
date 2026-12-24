@@ -179,6 +179,11 @@ object Prefs {
         set(v) = sp.edit().putBoolean("mirror_chat_style", v).apply()
 
     /** 口袋模式「還開著」的最後時間（毫秒）。開著時每隔幾秒更新；自己離開時歸零。App 被重啟（例如裝新版）後用它判斷要不要自己回口袋模式。 */
+    /** 鏡片退下（點三下）的時間；0＝沒有退下。存著是為了 GlassTalk 被重啟後還記得。 */
+    var parkedAt: Long
+        get() = sp.getLong("parked_at", 0L)
+        set(v) = sp.edit().putLong("parked_at", v).apply()
+
     var hushStream: Int
         get() = sp.getInt("hush_stream", -1)
         set(v) = sp.edit().putInt("hush_stream", v).apply()

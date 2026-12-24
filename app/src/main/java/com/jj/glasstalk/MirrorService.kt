@@ -486,9 +486,12 @@ class MirrorService : AccessibilityService() {
         MirrorState.active = true
         DiagLog.add("鏡像", "無障礙服務已啟動")
         keepAlive()
-        // 0.60.4：上次被重啟前如果把 Claude 的聲音壓小了還沒還原，現在補還原（重啟後鏡片是開著的狀態）。
-        if (hushStream >= 0) main.postDelayed({
-            if (hushStream >= 0) DiagLog.add("鏡腿", "被重啟前壓小的聲音還沒還原，現在補：" + hushClaude(false))
+        // 0.62.2：重啟前是退下的（12 小時內），就繼續退下：鏡片不搶回來，聲音、麥克風也維持退下時的樣子。
+        val pAt = Prefs.parkedAt
+        if (pAt > 0L && System.currentTimeMillis() - pAt < 12 * 3600_000L) GlassesLink.restoreParked()
+        // 0.60.4：上次被重啟前如果把 Claude 的聲音壓小了還沒還原，現在補還原——只在「不是退下」的時候。
+        if (hushStream >= 0 && !GlassesLink.parked) main.postDelayed({
+            if (hushStream >= 0 && !GlassesLink.parked) DiagLog.add("鏡腿", "被重啟前壓小的聲音還沒還原，現在補：" + hushClaude(false))
         }, 3000L)
         maybeResumePocket()
         Temple.onKey = { key -> main.post { onTempleKey(key) } }

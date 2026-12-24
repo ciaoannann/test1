@@ -698,9 +698,21 @@ object GlassesLink {
     var parked = false
         private set
 
+    /**
+     * 0.62.2：GlassTalk 被重啟（自動裝新版）前如果是「退下」的，重啟後繼續退下。
+     * 12-24 22:21 JJ 剛點三下退到 Rokid，27 秒後我裝新版，GlassTalk 重啟就忘了他退下，
+     * 自己把鏡片搶回來、麥克風打開、音量調回去——他問「怎麼自己回來？」。
+     */
+    fun restoreParked() {
+        if (parked) return
+        parked = true
+        note("被重啟前鏡片是退下的（點三下），繼續退下，不搶回來")
+    }
+
     fun setParked(on: Boolean) {
         if (parked == on) return
         parked = on
+        Prefs.parkedAt = if (on) System.currentTimeMillis() else 0L
         main.removeCallbacks(retryOpenRunnable)
         openRefusals = 0
         if (on) {
