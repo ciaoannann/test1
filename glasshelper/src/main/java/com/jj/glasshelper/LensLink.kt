@@ -167,6 +167,21 @@ class LensLink(private val svc: HelperService) {
                 "PING" -> send("PONG " + w.getOrElse(1) { "" })
                 "STAT" -> send("STAT " + stat())
                 "HIDE" -> ui.post { hide("asked") }
+                "SNAP" -> ui.post {
+                    // 0.17.0：把小幫手自己現在畫在鏡片上的那張畫面，原樣畫一份成圖傳回手機。
+                    // 不是截整個眼鏡的螢幕（那要多一項權限），只有小幫手自己畫的東西；
+                    // 用的是同一段畫圖程式、同一套字型，所以一格一格跟鏡片上的一樣。
+                    val v = view
+                    if (v == null || v.width <= 0 || v.height <= 0) send("SNAP none")
+                    else try {
+                        val bm = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+                        v.draw(Canvas(bm))
+                        val bo = java.io.ByteArrayOutputStream()
+                        bm.compress(Bitmap.CompressFormat.PNG, 100, bo)
+                        bm.recycle()
+                        send("SNAP ${v.width}x${v.height} " + android.util.Base64.encodeToString(bo.toByteArray(), android.util.Base64.NO_WRAP))
+                    } catch (e: Throwable) { send("SNAP error " + e.javaClass.simpleName) }
+                }
                 "SHOW" -> {
                     // SHOW <毫秒> <要不要叫醒 0/1> <base64 的字>
                     val ms = w.getOrNull(1)?.toLongOrNull() ?: 8000L
