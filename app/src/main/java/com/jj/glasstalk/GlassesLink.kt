@@ -866,6 +866,13 @@ object GlassesLink {
         }
     }
 
+    /** 手機自己的電量（0.59.0：畫在鏡片最右邊）。讀不到就回空字串，小幫手就不畫。 */
+    private fun phoneBatt(): String = try {
+        val bm = appContext?.getSystemService(Context.BATTERY_SERVICE) as? android.os.BatteryManager
+        val n = bm?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+        if (n in 0..100) n.toString() else ""
+    } catch (_: Throwable) { "" }
+
     private fun pushHelper2() { if (helperActive()) pushHelper() else pushIfChanged() }
 
     private fun pushHelper() {
@@ -888,6 +895,7 @@ object GlassesLink {
                 .put("step", stepPart().trim())
                 .put("clock", clockPart())
                 .put("batt", if (bs.isEmpty()) "" else battNum)
+                .put("pbatt", phoneBatt())
                 .put("charging", battCharging)
                 .put("temple", templeShown())
                 .put("size", Prefs.mirrorTextSize)
