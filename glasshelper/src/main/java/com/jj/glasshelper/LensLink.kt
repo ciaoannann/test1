@@ -38,7 +38,7 @@ class LensLink(private val svc: HelperService) {
 
     companion object {
         const val PORT = 47820
-        const val VERSION = "0.13.1"
+        const val VERSION = "0.13.2"
         const val GREEN = 0xFF40FF5E.toInt()
         const val DIM = 0xFF1E8A32.toInt()
     }
@@ -53,11 +53,13 @@ class LensLink(private val svc: HelperService) {
     fun start() {
         if (running) return
         running = true
+        try { svc.registerReceiver(screenRx, android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF)); rxOn = true } catch (_: Throwable) {}
         Thread { loop() }.apply { isDaemon = true; name = "lens-link" }.start()
     }
 
     fun stop() {
         running = false
+        if (rxOn) { rxOn = false; try { svc.unregisterReceiver(screenRx) } catch (_: Throwable) {} }
         try { out?.close() } catch (_: Exception) {}
         ui.post { hide("stop") }
     }
@@ -211,7 +213,14 @@ class LensLink(private val svc: HelperService) {
         val on = try { (svc.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive } catch (_: Exception) { false }
         val rt = Runtime.getRuntime()
         val usedMb = (rt.totalMemory() - rt.freeMemory()) / 1_048_576
-        return "batt=$batt screen=${if (on) "on" else "off"} shown=${view != null} mem=${usedMb}MB"
+        val disp = try {
+            when ((svc.getSystemService(Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager).getDisplay(android.view.Display.DEFAULT_DISPLAY).state) {
+                android.view.Display.STATE_ON -> "on"; android.view.Display.STATE_OFF -> "off"
+                android.view.Display.STATE_DOZE -> "doze"; android.view.Display.STATE_DOZE_SUSPEND -> "doze-suspend"
+                else -> "other"
+            }
+        } catch (_: Exception) { "?" }
+        return "batt=$batt screen=${if (on) "on" else "off"} disp=$disp shown=${view != null} keep=$keepOn mem=${usedMb}MB"
     }
 
     // ── 下面都在主執行緒 ──
@@ -219,15 +228,26 @@ class LensLink(private val svc: HelperService) {
     private fun show(text: String, bm: Bitmap?, ms: Long, wake: Boolean, cap: org.json.JSONObject? = null) {
         try {
             val wm = svc.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            // 畫面上有東西要看的時候才不讓鏡片睡著；內容是空的（全黑）就照眼鏡平常的規矩讓它睡
+            val wantKeep = cap?.optBoolean("keepOn", true) ?: true
             var v = view
             var added = false
+            if (v != null && wantKeep != keepOn) {
+                try {
+                    val cur = v.layoutParams as WindowManager.LayoutParams
+                    cur.flags = if (wantKeep) cur.flags or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON else cur.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON.inv()
+                    wm.updateViewLayout(v, cur)
+                } catch (_: Throwable) {
+                }
+            }
+            keepOn = wantKeep
             if (v == null) {
                 v = LensView(svc)
                 val lp = WindowManager.LayoutParams(
                     WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
                     WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or (if (wantKeep) WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON else 0),
                     PixelFormat.OPAQUE
                 )
                 wm.addView(v, lp)
@@ -239,15 +259,7 @@ class LensLink(private val svc: HelperService) {
             v.cap = cap
             v.onDrawn = { w, h -> send("SHOWN ${if (cap != null) "caption" else if (bm != null) "image" else "text"} view=${w}x$h new=$added ${v.capInfo} ${stat()}") }
             v.invalidate()
-            if (wake) {
-                try {
-                    val pm = svc.getSystemService(Context.POWER_SERVICE) as PowerManager
-                    @Suppress("DEPRECATION")
-                    pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "glasshelper:lens").acquire(3000L)
-                } catch (e: Exception) {
-                    send("ERR wake " + e.javaClass.simpleName)
-                }
-            }
+            if (wake) wakeLens()
             ui.removeCallbacks(hider)
             ui.postDelayed(hider, ms.coerceIn(500L, 120_000L))
         } catch (e: Throwable) {
@@ -255,10 +267,42 @@ class LensLink(private val svc: HelperService) {
         }
     }
 
+    @Volatile private var keepOn = false
+
+    private fun wakeLens() {
+        try {
+            val pm = svc.getSystemService(Context.POWER_SERVICE) as PowerManager
+            @Suppress("DEPRECATION")
+            pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "glasshelper:lens").acquire(3000L)
+        } catch (e: Exception) {
+            send("ERR wake " + e.javaClass.simpleName)
+        }
+    }
+
+    // 12-24：字幕明明畫著、鏡片卻暗掉，要碰一下鏡腿才看得到。這裡盯著「鏡片熄了」這件事：
+    // 我們的畫面開著、而且上面有東西要看的時候鏡片熄掉，就馬上再叫醒，並回報給手機寫進紀錄。
+    // 20 秒內最多叫 4 次，免得眼鏡真的該睡（例如拿下來了）還一直跟它搶。
+    private val wakes = ArrayList<Long>()
+    private val screenRx = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: android.content.Intent?) {
+            if (i?.action != android.content.Intent.ACTION_SCREEN_OFF) return
+            if (view == null) return
+            if (!keepOn) { send("NOTE lens went off while our blank screen was up (left alone)"); return }
+            val now = android.os.SystemClock.uptimeMillis()
+            wakes.removeAll { now - it > 20_000L }
+            if (wakes.size >= 4) { send("NOTE lens went off while captions were up; already woke it ${wakes.size} times in 20s, leaving it"); return }
+            wakes.add(now)
+            wakeLens()
+            send("NOTE lens went off while captions were up; woke it again (${wakes.size})")
+        }
+    }
+    private var rxOn = false
+
     private fun hide(why: String) {
         ui.removeCallbacks(hider)
         val v = view ?: return
         view = null
+        keepOn = false
         taps.clear()
         try { (svc.getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(v) } catch (_: Throwable) {}
         send("HIDDEN $why")
