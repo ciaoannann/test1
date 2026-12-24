@@ -845,6 +845,27 @@ object GlassesLink {
         pushHelper2()
     }
 
+    // 0.58.0 整張圖上鏡片。圖在的時候字幕不畫；時間到（跟卡片同一個秒數設定）自己收掉、字幕回來。
+    private val lensImageEnd = Runnable {
+        if (HelperLink.imageLive()) return@Runnable
+        DiagLog.add("鏡片圖", "圖滿 ${Prefs.lensCardSecs} 秒，收掉，字幕回來")
+        HelperLink.endImage()
+        pushHelper2()
+    }
+
+    fun showLensImage(name: String, bytes: ByteArray) {
+        if (!helperActive()) { DiagLog.add("鏡片圖", "「$name」抓到了，但現在不是小幫手在畫鏡片，畫不了整張圖"); return }
+        if (parked || callWho != null) { DiagLog.add("鏡片圖", "「$name」抓到了，但現在鏡片交還給 Rokid（退下或來電中），不畫"); return }
+        val ms = LENS_CARD_MS
+        main.removeCallbacks(lensImageEnd)
+        if (HelperLink.showImage(bytes, ms)) {
+            DiagLog.add("鏡片圖", "「$name」送給小幫手（${bytes.size / 1000} KB），留 ${Prefs.lensCardSecs} 秒")
+            main.postDelayed(lensImageEnd, ms + 300L)
+        } else {
+            DiagLog.add("鏡片圖", "「$name」抓到了，但小幫手沒連上，送不過去")
+        }
+    }
+
     private fun pushHelper2() { if (helperActive()) pushHelper() else pushIfChanged() }
 
     private fun pushHelper() {

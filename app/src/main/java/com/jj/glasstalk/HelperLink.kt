@@ -96,8 +96,35 @@ object HelperLink {
         }
     }
 
+    // 0.58.0 整張圖：圖還在鏡片上的時候，字幕先不送（送了就把圖蓋掉）。
+    @Volatile private var imgUntil = 0L
+    fun imageLive() = System.currentTimeMillis() < imgUntil
+
+    /** 把一張圖（PNG 的位元組）整張畫上鏡片，留 ms 毫秒。小幫手沒連上就回 false。 */
+    fun showImage(bytes: ByteArray, ms: Long): Boolean {
+        val o = out ?: return false
+        imgUntil = System.currentTimeMillis() + ms
+        shown = true
+        lastCap = null   // 圖收掉之後，字幕一定要重送一次
+        showSeq++
+        sender.execute {
+            try {
+                synchronized(o) {
+                    o.write(("IMG " + (ms + 1500L) + " 1 " + bytes.size + "\n").toByteArray(Charsets.UTF_8))
+                    o.write(bytes)
+                    o.flush()
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        return true
+    }
+
+    fun endImage() { imgUntil = 0L }
+
     /** 顯示字幕畫面。json 是小幫手看得懂的那幾個欄位。內容沒變就不重送。 */
     fun show(json: String, blank: Boolean = false) {
+        if (imageLive()) return
         val b64 = android.util.Base64.encodeToString(json.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
         if (shown && b64 == lastCap) return
         // 從「沒畫面或全黑」變成「有字」的那一下，把鏡片叫醒；全黑的畫面不叫醒
@@ -127,6 +154,7 @@ object HelperLink {
 
     /** 把小幫手的畫面收起來（鏡片還給 Rokid，鏡腿的鍵也不再攔）。 */
     fun hide() {
+        imgUntil = 0L
         if (!shown) return
         shown = false
         showSeq++
@@ -187,7 +215,9 @@ object HelperLink {
                     }
                     l.startsWith("NOTE ") -> DiagLog.add("小幫手畫面", "小幫手回報：${l.substring(5).take(140)}")
                     l.startsWith("HELLO ") -> { helperInfo = l.substring(6).take(60); DiagLog.add("小幫手畫面", "小幫手：$helperInfo") }
-                    l.startsWith("HIDDEN triple-tap") -> { shown = false; DiagLog.add("小幫手畫面", "小幫手那邊也認到連點三下，自己把畫面收了（${l.substring(7).take(40)}）"); try { onTriple?.invoke() } catch (_: Throwable) {} }
+                    l.startsWith("GOTIMG ") -> DiagLog.add("小幫手畫面", "小幫手收到圖了：${l.substring(7).take(80)}")
+                    l.startsWith("SHOWN image") -> DiagLog.add("小幫手畫面", "小幫手把圖畫上鏡片了：${l.substring(6).take(110)}")
+                    l.startsWith("HIDDEN triple-tap") -> { imgUntil = 0L; shown = false; DiagLog.add("小幫手畫面", "小幫手那邊也認到連點三下，自己把畫面收了（${l.substring(7).take(40)}）"); try { onTriple?.invoke() } catch (_: Throwable) {} }
                     l.startsWith("HIDDEN timeout") -> shown = false
                     l.startsWith("ERR") -> DiagLog.add("小幫手畫面", "小幫手回報：${l.take(120)}")
                 }

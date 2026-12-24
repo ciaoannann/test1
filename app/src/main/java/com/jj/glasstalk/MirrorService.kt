@@ -670,8 +670,10 @@ class MirrorService : AccessibilityService() {
         rights.clear()
         cards.clear()
         scanCard = null
+        scanImage = null
         collect(root, texts, tops, lefts, bottoms, shape, intArrayOf(0))
         handleLensCard()
+        handleLensImage()
         MirrorState.lastCount = texts.size
         MirrorState.lastIssue = if (texts.isEmpty()) "畫面上沒有可讀的文字" else ""
         ensureGlasses()
@@ -2529,7 +2531,11 @@ class MirrorService : AccessibilityService() {
         } else null
         if (!skipOwnText || cardText != null) {
             val text = cardText ?: node.text?.toString()?.trim()
-            if (text != null && LensCard.isMarker(text)) {
+            if (text != null && cardText == null && LensImage.name(text) != null) {
+                // 「鏡片圖：名字」那一行：不當字幕，記下名字，掃完去抓圖。
+                scanImage = LensImage.name(text)
+                if (shape.length < 1500) shape.append(" 鏡片圖")
+            } else if (text != null && LensCard.isMarker(text)) {
                 // Claude 寫給眼鏡的那一行：不當字幕，記下來，掃完交給小幫手畫卡片。
                 // 收成按鈕的舊回覆也可能以這一行開頭（只剩開頭幾十個字、不完整），那種不算。
                 if (cardText == null) scanCard = text
@@ -2573,6 +2579,38 @@ class MirrorService : AccessibilityService() {
     private var lensCardRaw = ""
     private var lensCardSeenAt = 0L
     private var lensCardBad = ""
+
+    // ───────── 鏡片圖：Claude 寫「鏡片圖：名字」，把那張圖整張畫上鏡片 ─────────
+    private var scanImage: String? = null
+    private var lensImageName = ""
+    private var lensImageSeenAt = 0L
+
+    private fun handleLensImage() {
+        val nm = scanImage
+        val now = System.currentTimeMillis()
+        if (nm != null) {
+            lensImageSeenAt = now
+            if (nm != lensImageName) {
+                lensImageName = nm
+                DiagLog.add("鏡片圖", "讀到「鏡片圖：$nm」，去抓圖")
+                Thread({
+                    val t0 = System.currentTimeMillis()
+                    val (bytes, why) = LensImage.fetch(nm)
+                    val took = System.currentTimeMillis() - t0
+                    main.post {
+                        if (bytes == null) DiagLog.add("鏡片圖", "「$nm」抓不到（${took} 毫秒）：$why")
+                        else {
+                            DiagLog.add("鏡片圖", "「$nm」抓到了，${bytes.size} 位元組，花 ${took} 毫秒")
+                            GlassesLink.showLensImage(nm, bytes)
+                        }
+                    }
+                }, "lens-image").apply { isDaemon = true }.start()
+            }
+        } else if (lensImageName.isNotEmpty() && now - lensImageSeenAt > 20_000L) {
+            // 那一行離開畫面 20 秒：忘掉名字，之後同一個名字再出現會再畫一次
+            lensImageName = ""
+        }
+    }
 
     private fun handleLensCard() {
         val sc = scanCard
