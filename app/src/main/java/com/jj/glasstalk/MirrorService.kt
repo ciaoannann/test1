@@ -695,6 +695,41 @@ class MirrorService : AccessibilityService() {
             DiagLog.add("鏡像", "Claude 選單的選項不在畫面上了")
         }
 
+        // 0.54.1：排隊中的那一則。Claude 在背景忙的時候，使用者剛講的那句會多一份「等著送出」的副本釘在畫面最下面，
+        // 底下帶一個小標籤「等待中」（12-24 11:13 紀錄：TextView@1597,964-1314:5 下面跟著 @1767「等待中」）。
+        // 它一直排在最後，GlassTalk 就一直把它當成「你最近那句」，之後講的新話蓋不上去（鏡片上你的話停在同一句）。
+        // 同一句話在上面的對話裡本來就有一份正常的，所以把這份副本跟它的標籤都拿掉，不會少字。
+        run {
+            var dropped = 0
+            var i = texts.size - 1
+            while (i >= 0) {
+                if (i < texts.size && texts[i] == "等待中") {
+                    val labelTop = tops[i]
+                    var best = -1
+                    for (j in texts.indices) {
+                        if (j == i || texts[j] == "等待中") continue
+                        if (lefts[j] < 200) continue                       // 使用者的泡泡靠右，左緣不會貼邊
+                        val gap = labelTop - bottoms[j]
+                        if (gap < -20 || gap > 160) continue
+                        if (best < 0 || bottoms[j] > bottoms[best]) best = j
+                    }
+                    val kill = if (best >= 0) listOf(i, best).sortedDescending() else listOf(i)
+                    for (k in kill) {
+                        texts.removeAt(k); tops.removeAt(k); lefts.removeAt(k); bottoms.removeAt(k)
+                        if (k < rights.size) rights.removeAt(k)
+                        if (k < cards.size) cards.removeAt(k)
+                    }
+                    if (best >= 0) dropped++
+                    if (best in 0 until i) i--
+                }
+                i--
+            }
+            if (dropped != queuedNoted) {
+                queuedNoted = dropped
+                DiagLog.add("鏡像", if (dropped > 0) "畫面最下面有 $dropped 則「等待中」的排隊訊息，不當成你最近講的話" else "「等待中」的排隊訊息不在畫面上了")
+            }
+        }
+
         if (Prefs.mirrorTranscript) {
             // 字幕模式：鏡像只負責收字，鏡片上怎麼排由 GlassTalk 自己決定
             primed = true
@@ -817,6 +852,7 @@ class MirrorService : AccessibilityService() {
     private var lastRegionBody = ""
     private var regionChangedAt = 0L
     private var regionHidden = false
+    private var queuedNoted = 0
     private val rights = ArrayList<Int>()
     private val cards = ArrayList<Boolean>()
     private var lastRegionLogAt = 0L
