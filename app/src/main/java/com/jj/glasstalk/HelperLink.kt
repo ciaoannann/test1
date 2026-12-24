@@ -20,6 +20,7 @@ object HelperLink {
     @Volatile var connected = false
         private set
     @Volatile var onKey: ((String) -> Unit)? = null
+    @Volatile var onTriple: (() -> Unit)? = null
     @Volatile var onState: (() -> Unit)? = null
     @Volatile var helperInfo = ""
         private set
@@ -186,7 +187,7 @@ object HelperLink {
                     }
                     l.startsWith("NOTE ") -> DiagLog.add("小幫手畫面", "小幫手回報：${l.substring(5).take(140)}")
                     l.startsWith("HELLO ") -> { helperInfo = l.substring(6).take(60); DiagLog.add("小幫手畫面", "小幫手：$helperInfo") }
-                    l.startsWith("HIDDEN triple-tap") -> { shown = false; DiagLog.add("小幫手畫面", "小幫手那邊也認到連點三下，自己把畫面收了") }
+                    l.startsWith("HIDDEN triple-tap") -> { shown = false; DiagLog.add("小幫手畫面", "小幫手那邊也認到連點三下，自己把畫面收了（${l.substring(7).take(40)}）"); try { onTriple?.invoke() } catch (_: Throwable) {} }
                     l.startsWith("HIDDEN timeout") -> shown = false
                     l.startsWith("ERR") -> DiagLog.add("小幫手畫面", "小幫手回報：${l.take(120)}")
                 }

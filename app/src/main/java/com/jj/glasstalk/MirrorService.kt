@@ -491,6 +491,7 @@ class MirrorService : AccessibilityService() {
         // 試驗：字幕改由小幫手畫（設定裡沒打開就完全不啟動）
         HelperLink.onKey = { key -> Temple.fromHelperLink(key) }
         HelperLink.onState = { main.post { GlassesLink.helperChanged() } }
+        HelperLink.onTriple = { main.postDelayed({ onHelperTriple() }, 250L) }
         HelperLink.start()
         try {
             val filter = IntentFilter()
@@ -582,6 +583,7 @@ class MirrorService : AccessibilityService() {
         HelperLink.stop()
         HelperLink.onKey = null
         HelperLink.onState = null
+        HelperLink.onTriple = null
         releaseScreen("服務停止")
         exitPocket("服務停止")
         hideBubble()
@@ -1624,6 +1626,38 @@ class MirrorService : AccessibilityService() {
         return true
     }
 
+    private fun doTripleToggle(park: Boolean, now: Long) {
+        GlassesLink.setParked(park)
+        DiagLog.add("鏡腿", "Claude 通話麥克風：" + setCallMute(park))
+        main.removeCallbacks(muteWatch)
+        if (park && !mutedByUs) {
+            muteWatchUntil = now + 40_000L
+            main.postDelayed(muteWatch, 1000L)
+        }
+        if (!park) {
+            transcriptBack = 0
+            transcriptHidden = false
+            transcriptShown = ""
+            if (Prefs.mirrorTranscript) showTranscript() else GlassesLink.resend()
+        }
+    }
+
+    /**
+     * 0.55.2：小幫手自己認到連點三下（它用眼鏡上的時間算，最準），把畫面收了。
+     * 12-24 12:02 量到：三下的訊號經過無線傳到手機時擠在一起，手機這邊只數到兩下，
+     * 結果鏡片收了、手機卻沒靜音也沒「退下」。所以小幫手說是三下、手機這邊又沒在剛剛切過，就照小幫手的算。
+     */
+    private fun onHelperTriple() {
+        val now = System.currentTimeMillis()
+        if (TalkState.running || Prefs.glassesOff) return
+        if (now - lastToggleAt < 1500L) return        // 手機這邊自己也數到了，已經切過
+        if (GlassesLink.parked) return
+        lastToggleAt = now
+        tapTimes.clear()
+        DiagLog.add("鏡腿", "連點三下（小幫手認到的，手機這邊沒湊滿三下）：退出鏡片，交還給 Rokid")
+        doTripleToggle(true, now)
+    }
+
     // 量你實際怎麼點鏡腿：每碰一下都記「距上一下隔多久」。先量再訂規則，不用猜。
     // （時間是手機收到訊號的時間，經過無線傳過來會有幾十毫秒的誤差。）
     private var lastTouchAt = 0L
@@ -1639,19 +1673,7 @@ class MirrorService : AccessibilityService() {
         if (!TalkState.running && tripleTap(key, now)) {
             val park = !GlassesLink.parked
             DiagLog.add("鏡腿", (if (park) "連點三下：退出鏡片，交還給 Rokid" else "連點三下：回到鏡片") + "（三下的間隔：$lastTripleGaps）")
-            GlassesLink.setParked(park)
-            DiagLog.add("鏡腿", "Claude 通話麥克風：" + setCallMute(park))
-            main.removeCallbacks(muteWatch)
-            if (park && !mutedByUs) {
-                muteWatchUntil = now + 40_000L
-                main.postDelayed(muteWatch, 1000L)
-            }
-            if (!park) {
-                transcriptBack = 0
-                transcriptHidden = false
-                transcriptShown = ""
-                if (Prefs.mirrorTranscript) showTranscript() else GlassesLink.resend()
-            }
+            doTripleToggle(park, now)
             return
         }
         // 退下的時候，鏡腿的其他動作是給 Rokid 用的，不要跟著翻頁
