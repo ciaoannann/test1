@@ -484,6 +484,7 @@ class MirrorService : AccessibilityService() {
         MirrorState.active = true
         DiagLog.add("鏡像", "無障礙服務已啟動")
         keepAlive()
+        maybeResumePocket()
         Temple.onKey = { key -> main.post { onTempleKey(key) } }
         Temple.onState = { main.post { GlassesLink.setTemple(Temple.connected) } }
         GlassesBattery.onPlugChanged = { main.post { batteryPeek() } }
@@ -586,6 +587,7 @@ class MirrorService : AccessibilityService() {
         HelperLink.onState = null
         HelperLink.onTriple = null
         releaseScreen("服務停止")
+        main.removeCallbacks(pocketResumeRunnable)
         exitPocket("服務停止")
         hideBubble()
         main.removeCallbacks(watchRunnable)
@@ -2086,6 +2088,7 @@ class MirrorService : AccessibilityService() {
             if (pocketView != null && System.currentTimeMillis() - lastFreshAt >= POCKET_IDLE_MS) {
                 exitPocket("十分鐘沒有新的字")
             }
+            if (pocketView != null) Prefs.pocketAliveAt = System.currentTimeMillis()
             main.postDelayed(this, WATCH_INTERVAL_MS)
         }
     }
@@ -2175,6 +2178,44 @@ class MirrorService : AccessibilityService() {
 
     private val pocketExitRunnable = Runnable { exitPocket("長按解除") }
 
+    /**
+     * 0.57.0：GlassTalk 被重啟之前如果在口袋模式（兩分鐘內還有心跳），起來後自己回口袋模式。
+     * 12-24 15:43 量到：覆蓋安裝會把 App 整個重啟，口袋模式的黑幕跟著消失，手機在口袋裡螢幕就亮著露出 Claude 畫面，
+     * 字幕（只在口袋模式顯示）也回不來，使用者得把手機拿出來再按一次。
+     * 只在 Claude App 真的在畫面上時才回去；30 秒內等不到就放棄，記號清掉。
+     */
+    private var pocketResumeTries = 0
+    private val pocketResumeRunnable = object : Runnable {
+        override fun run() {
+            if (pocketView != null) return
+            if (claudeOnScreen()) {
+                DiagLog.add("口袋", "被重啟前在口袋模式，自己回到口袋模式")
+                enterPocket()
+                return
+            }
+            if (++pocketResumeTries >= 30) {
+                DiagLog.add("口袋", "被重啟前在口袋模式，但 30 秒內 Claude App 沒在畫面上，不自動回去")
+                Prefs.pocketAliveAt = 0L
+                return
+            }
+            main.postDelayed(this, 1000L)
+        }
+    }
+
+    private fun maybeResumePocket() {
+        val at = Prefs.pocketAliveAt
+        if (at <= 0L) return
+        val ago = System.currentTimeMillis() - at
+        if (ago < 0L || ago > 120_000L) {
+            Prefs.pocketAliveAt = 0L
+            return
+        }
+        DiagLog.add("口袋", "被重啟前在口袋模式（${ago / 1000} 秒前還開著），等 Claude App 出現就回去")
+        pocketResumeTries = 0
+        main.removeCallbacks(pocketResumeRunnable)
+        main.postDelayed(pocketResumeRunnable, 1500L)
+    }
+
     private fun enterPocket() {
         if (pocketView != null) return
         // 進口袋時把目前的字幕重新畫出來（就算剛才因為沒有新的字而清空了）
@@ -2224,6 +2265,7 @@ class MirrorService : AccessibilityService() {
             windowManager().addView(view, params)
             pocketView = view
             lastFreshAt = System.currentTimeMillis()
+            Prefs.pocketAliveAt = lastFreshAt
             DiagLog.add("口袋", "進入口袋模式")
             startWatching()
         } catch (t: Throwable) {
@@ -2241,6 +2283,9 @@ class MirrorService : AccessibilityService() {
         }
         regionShift = 0
         transcriptBack = 0
+        // 「服務停止」是 GlassTalk 被重啟（裝新版、重開鏡像）造成的，不是使用者要離開：記號留著，起來後自己回口袋模式。
+        // 其他原因（長按解除、離開 Claude、螢幕關掉、太久沒字）都是真的離開，記號清掉。
+        if (reason != "服務停止") Prefs.pocketAliveAt = 0L
         DiagLog.add("口袋", "離開口袋模式：$reason")
     }
 

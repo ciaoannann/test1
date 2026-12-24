@@ -178,6 +178,11 @@ object Prefs {
         get() = sp.getBoolean("mirror_chat_style", true)
         set(v) = sp.edit().putBoolean("mirror_chat_style", v).apply()
 
+    /** 口袋模式「還開著」的最後時間（毫秒）。開著時每隔幾秒更新；自己離開時歸零。App 被重啟（例如裝新版）後用它判斷要不要自己回口袋模式。 */
+    var pocketAliveAt: Long
+        get() = sp.getLong("pocket_alive_at", 0L)
+        set(v) = sp.edit().putLong("pocket_alive_at", v).apply()
+
     /** 試驗：字幕改由眼鏡上的「設定小幫手」自己畫（不走 Hi Rokid 的官方畫面）。預設關；關著就跟以前一模一樣。 */
     var helperDraw: Boolean
         get() = sp.getBoolean("helper_draw", false)
