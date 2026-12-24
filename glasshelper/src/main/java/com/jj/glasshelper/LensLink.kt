@@ -532,6 +532,23 @@ class LensLink(private val svc: HelperService) {
             cv.save(); cv.translate(padL.toFloat(), y.toFloat()); lClock.draw(cv); cv.restore()
             var x = padL + cw
             val iy = y + dp(5f)
+            // 0.16.0 手機電量：排在最右邊（眼鏡電量的右邊）。一個小手機＋數字，一直顯示。
+            // 小手機跟電池同樣寬 9、高 16、同一條上下緣；跟眼鏡電量數字的距離＝扇形到電池的距離（4dp）。
+            val pbatt = c.optString("pbatt")
+            if (pbatt.isNotEmpty()) {
+                val lP = lay(pbatt, 14f, CG, cw)
+                x -= widest(lP)
+                cv.save(); cv.translate(x.toFloat(), y.toFloat()); lP.draw(cv); cv.restore()
+                x -= dp(2f)
+                x -= 9
+                fill.color = CG
+                fun p(l: Int, t: Int, rw: Int, rh: Int) = cv.drawRect((x + l).toFloat(), (iy + t).toFloat(), (x + l + rw).toFloat(), (iy + t + rh).toFloat(), fill)
+                p(0, 0, 9, 1); p(0, 15, 9, 1)       // 上下邊
+                p(0, 0, 1, 16); p(8, 0, 1, 16)      // 左右邊
+                p(3, 2, 3, 1)                       // 聽筒
+                p(3, 12, 3, 2)                      // 下面那顆鍵
+                if (batt.isNotEmpty()) x -= dp(4f)
+            }
             if (batt.isNotEmpty()) {
                 val nw = widest(lNum)
                 x -= nw
