@@ -594,7 +594,21 @@ object GlassesLink {
 
     fun setUserText(text: String) {
         userText = text
+        // 0.55.0：使用者開口把卡片叫回來。那句話裡有「卡片」再加一個「回來／再出來／再看／再畫／還沒看完」之類的詞才算
+        //（語音轉出來的字多半是簡體，兩種都認）。只在「剛變成符合」的那一下觸發一次，字一個一個長出來不會連發。
+        val hit = text.contains("卡片") && RECALL_WORDS.any { text.contains(it) }
+        if (hit && !recallHit) {
+            val last = lensCardLast
+            if (last != null && helperActive()) {
+                DiagLog.add("卡片", "聽到叫卡片回來的話，把上一張卡片再放一次")
+                setLensCard(last)
+            } else DiagLog.add("卡片", "聽到叫卡片回來的話，但${if (last == null) "還沒有卡片可以放" else "現在不是小幫手畫法"}")
+        }
+        recallHit = hit
     }
+    private var recallHit = false
+    private var lensCardLast: String? = null
+    private val RECALL_WORDS = listOf("回來", "回来", "再出來", "再出来", "再看", "再畫", "再画", "還沒看完", "还没看完", "再一次", "再給我", "再给我")
 
     // 來電：電話響的時候，字幕那一塊換成「來電／誰打來的／怎麼接」三行。null 代表沒有來電。
     private var callWho: String? = null
@@ -809,10 +823,10 @@ object GlassesLink {
     private var lensCard: String? = null
 
     private var lensCardUntil = 0L
-    private const val LENS_CARD_MS = 120_000L
+    private const val LENS_CARD_MS = 60_000L
     private val lensCardEnd = Runnable {
         if (lensCard != null && System.currentTimeMillis() >= lensCardUntil) {
-            DiagLog.add("卡片", "卡片滿兩分鐘，收掉")
+            DiagLog.add("卡片", "卡片滿一分鐘，收掉")
             lensCard = null
             pushHelper2()
         }
@@ -823,6 +837,7 @@ object GlassesLink {
         lensCard = wxJson
         main.removeCallbacks(lensCardEnd)
         if (wxJson != null) {
+            lensCardLast = wxJson
             lensCardUntil = System.currentTimeMillis() + LENS_CARD_MS
             main.postDelayed(lensCardEnd, LENS_CARD_MS + 200L)
         }
