@@ -1396,6 +1396,8 @@ class MirrorService : AccessibilityService() {
         GlassesLink.setUserText(if (stayHidden) "" else userLine)
         GlassesLink.setCardText(if (stayHidden) "" else cardLine)
         GlassesLink.setBattery(if (batt != null && clock.isNotEmpty() && !stayHidden) batt.num else "", batt?.charging == true)
+        // 0.62.1：淡淡那一排要用「現在」的眼鏡電量，不是最後一次有字幕時的（JJ：放久了會一直以為它很有電）。
+        if (batt != null) GlassesLink.setLiveBattery(batt.num, batt.charging)
         if (key == transcriptShown) {
             if (!transcriptHidden && status != transcriptStatusShown && (body.isNotEmpty() || userLine.isNotEmpty())) {
                 transcriptStatusShown = status

@@ -1124,6 +1124,14 @@ object GlassesLink {
         pushIfChanged()
     }
 
+    /** 現在的眼鏡電量（不管鏡片上有沒有字幕都會更新）。給字幕清掉後那一排用。 */
+    fun setLiveBattery(num: String, charging: Boolean) {
+        if (num.isEmpty() || (num == lastBattNum && charging == lastBattCharging)) return
+        lastBattNum = num
+        lastBattCharging = charging
+        main.post { if (helperActive()) pushHelper() }
+    }
+
     private fun updateItem(id: String, text: String): JSONObject {
         return JSONObject()
             .put("action", "update")
