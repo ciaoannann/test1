@@ -94,10 +94,15 @@ object Weather {
     fun current(): String {
         val place = place()
         val now = System.currentTimeMillis()
-        val stale = now - fetchedAt > 20 * 60_000L || place != lastPlace
+        // 0.60.3：12-24 傍晚 JJ 在外面，鏡片左下只剩時間、天氣不見了。
+        // 原本的寫法：位置一換（人在移動）就先把天氣清空等新的；新的又剛好抓失敗，就空著 20 分鐘。
+        // 現在：舊的天氣先留著，新的抓到才換；抓失敗 2 分鐘後再試（不是 20 分鐘），而且不清掉舊的。
+        val stale = now - fetchedAt > 20 * 60_000L || (place != lastPlace && now - lastTryAt > 2 * 60_000L)
         if (stale && !fetching) fetch(place)
-        return if (place == lastPlace) text else ""
+        return text
     }
+
+    @Volatile private var lastTryAt = 0L
 
     private fun fetch(place: String) {
         val parts = place.split(",").map { it.trim() }
@@ -111,7 +116,9 @@ object Weather {
             return
         }
         fetching = true
+        lastTryAt = System.currentTimeMillis()
         thread(name = "weather") {
+            var failed = false
             try {
                 val url = URL(
                     "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
@@ -129,14 +136,11 @@ object Weather {
                 lastPlace = place
                 DiagLog.add("天氣", "抓到天氣：代碼 $code，$temp 度")
             } catch (t: Throwable) {
-                DiagLog.add("天氣", "抓天氣失敗：${t.javaClass.simpleName}")
-                if (place != lastPlace) {
-                    text = ""
-                    lastPlace = place
-                }
+                DiagLog.add("天氣", "抓天氣失敗：${t.javaClass.simpleName}（舊的先留著，2 分鐘後再試）")
+                failed = true
             } finally {
-                // 失敗也記時間，20 分鐘後才再試，不要一直重試耗電
-                fetchedAt = System.currentTimeMillis()
+                // 成功：20 分鐘後才再抓。失敗：2 分鐘後再試（把時間往回撥 18 分鐘）。
+                fetchedAt = System.currentTimeMillis() - (if (failed) 18 * 60_000L else 0L)
                 fetching = false
             }
         }
