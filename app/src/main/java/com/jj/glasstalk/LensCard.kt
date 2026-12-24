@@ -21,12 +21,16 @@ object LensCard {
     /** 回傳小幫手看得懂的 {"wx":…} 裡面那個 wx；格式不對回 null。 */
     fun parse(text: String): JSONObject? {
         try {
-            val f = text.trim().split('/')
-            if (f.size < 9 || f[0] != "鏡片卡" || f[1] != "天氣") return null
+            // 從最後面的「/D:」或「/H:」往回切，前面的欄位裡就算多了斜線（例如高低溫寫成 24° / 20°）也看得懂
+            val t = text.trim()
+            val cut = maxOf(t.lastIndexOf("/D:"), t.lastIndexOf("/H:"))
+            if (cut < 0) return null
+            val f = t.substring(0, cut).split('/').map { it.trim() }
+            if (f.size < 8 || f[0] != "鏡片卡" || f[1] != "天氣") return null
             val wx = JSONObject()
-                .put("place", f[2].trim()).put("icon", f[3].trim()).put("temp", f[4].trim())
-                .put("cond", f[5].trim()).put("range", f[6].trim()).put("rain", f[7].trim())
-            val rest = f.subList(8, f.size).joinToString("/").trim()
+                .put("place", f[2]).put("icon", f[3]).put("temp", f[4]).put("cond", f[5])
+                .put("range", f.subList(6, f.size - 1).joinToString(" / ")).put("rain", f[f.size - 1])
+            val rest = t.substring(cut + 1)
             val items = rest.substring(2).split(';').map { it.trim() }.filter { it.isNotEmpty() }
             if (rest.startsWith("D:")) {
                 val arr = JSONArray()

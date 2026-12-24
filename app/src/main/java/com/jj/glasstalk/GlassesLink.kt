@@ -808,11 +808,28 @@ object GlassesLink {
     // Claude 要鏡片畫的卡片（目前只有天氣）。只有小幫手畫法才畫得出來；官方畫面那條路不理它。
     private var lensCard: String? = null
 
-    fun setLensCard(wxJson: String?) {
-        if (wxJson == lensCard) return
-        lensCard = wxJson
-        pushIfChanged()
+    private var lensCardUntil = 0L
+    private const val LENS_CARD_MS = 120_000L
+    private val lensCardEnd = Runnable {
+        if (lensCard != null && System.currentTimeMillis() >= lensCardUntil) {
+            DiagLog.add("卡片", "卡片滿兩分鐘，收掉")
+            lensCard = null
+            pushHelper2()
+        }
     }
+
+    /** 新卡片來：換成新的，重新算兩分鐘。字幕清掉了它也自己留著，滿兩分鐘才收。 */
+    fun setLensCard(wxJson: String?) {
+        lensCard = wxJson
+        main.removeCallbacks(lensCardEnd)
+        if (wxJson != null) {
+            lensCardUntil = System.currentTimeMillis() + LENS_CARD_MS
+            main.postDelayed(lensCardEnd, LENS_CARD_MS + 200L)
+        }
+        pushHelper2()
+    }
+
+    private fun pushHelper2() { if (helperActive()) pushHelper() else pushIfChanged() }
 
     private fun pushHelper() {
         val empty = bodyText.isEmpty() && userText.isEmpty() && cardText.isEmpty() && clockPart().isEmpty() && stepPart().isBlank()
@@ -824,6 +841,7 @@ object GlassesLink {
         // 鏡片該是空的時候（字幕自動清掉、不在口袋模式…）：跟原本的畫法一樣，留一張全黑的畫面，不露出 Rokid 的桌面。
         // 0.52.0／0.52.1 是把畫面整個收起來，結果使用者一直以為「跳回 Rokid、回不來了」。
         // 全黑的時候不硬撐著不讓鏡片睡（keepOn=false），有字要看才撐著。
+        val cardLive = lensCard != null && System.currentTimeMillis() < lensCardUntil
         val bs = battState()
         HelperLink.show(
             JSONObject()
@@ -836,10 +854,10 @@ object GlassesLink {
                 .put("charging", battCharging)
                 .put("temple", templeShown())
                 .put("size", Prefs.mirrorTextSize)
-                .put("keepOn", !empty)
-                .apply { val lc = lensCard; if (lc != null && !empty) try { put("wx", JSONObject(lc)) } catch (_: Throwable) {} }
+                .put("keepOn", !empty || cardLive)
+                .apply { if (cardLive) try { put("wx", JSONObject(lensCard!!)) } catch (_: Throwable) {} }
                 .toString(),
-            empty
+            empty && !cardLive
         )
     }
 

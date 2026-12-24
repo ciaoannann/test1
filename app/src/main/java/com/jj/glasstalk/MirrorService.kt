@@ -2447,10 +2447,9 @@ class MirrorService : AccessibilityService() {
                 }
             }
         } else if (lensCardRaw.isNotEmpty() && now - lensCardSeenAt > 20_000L) {
-            // 那一行已經不在畫面上（對話往下走了、或那則回覆被收起來）：卡片跟著收
-            DiagLog.add("卡片", "鏡片卡那一行離開畫面 20 秒了，把卡片收掉")
+            // 0.54.0：那一行離開畫面不再收卡片（卡片自己留滿兩分鐘，GlassesLink 管）。
+            // 這裡只把「看過哪一行」忘掉，之後同樣內容的一行再出現才會當成新卡片。
             lensCardRaw = ""
-            GlassesLink.setLensCard(null)
         }
     }
 
