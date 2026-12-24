@@ -43,6 +43,8 @@ class MainActivity : Activity() {
     private lateinit var btnRun: Button
     private var report = ""
     @Volatile private var testRunning = false
+    // 這次測試截到的鏡片圖：寄報告時一起附上去，Claude 才能自己看，不用再請使用者另外傳
+    private val shotUris = java.util.concurrent.CopyOnWriteArrayList<android.net.Uri>()
 
     private val script = """
 P=com.rokid.sprite.global.aiapp
@@ -1569,14 +1571,14 @@ echo "== 結束 =="
 
 
     // 探測裡帶的小幫手是哪一版（跟 glasshelper/build.gradle.kts 的 versionName 一樣）
-    private val HELPER_WANT = "0.12.2"
+    private val HELPER_WANT = "0.13.0"
 
     /**
      * 小實驗（眼鏡 App 第一步）：眼鏡上的小幫手主動連到手機，手機送一行字、一張圖過去，小幫手直接畫在鏡片最上層。
      * 要回答的五個問題：疊層蓋不蓋得住桌面、睡著叫不叫得醒、熱點上連不連得到、鏡腿的鍵收不收得到、連著穩不穩。
      * 不改眼鏡的設定；中間會讓鏡片睡一下再叫醒（看叫不叫得醒）。完全不碰 GlassTalk。
      */
-    private fun runLinkTest(keysOnly: Boolean = false, withRec: Boolean = false) {
+    private fun runLinkTest(keysOnly: Boolean = false, withRec: Boolean = false, capOnly: Boolean = false) {
         val ip = etIp.text.toString().trim()
         val port = etConn.text.toString().trim().toIntOrNull()
         if (ip.isEmpty() || port == null) {
@@ -1584,9 +1586,9 @@ echo "== 結束 =="
             return
         }
         status("正在連 $ip:$port …")
-        report = ""; testRunning = true
+        report = ""; testRunning = true; shotUris.clear()
         Thread {
-            val title = if (keysOnly) (if (withRec) "攔鍵小實驗＋錄影" else "攔鍵小實驗") else "鏡片連線小實驗"
+            val title = if (capOnly) "字幕小實驗" else if (keysOnly) (if (withRec) "攔鍵小實驗＋錄影" else "攔鍵小實驗") else "鏡片連線小實驗"
             val sb = StringBuilder("== $title $ip:$port ==\n")
             var stage = "開始"
             var server: java.net.ServerSocket? = null
@@ -1615,7 +1617,7 @@ echo "== 結束 =="
                         put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/RokidProbe")
                     }
                     val puri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, pv)
-                    if (puri != null) contentResolver.openOutputStream(puri)?.use { it.write(bytes) }
+                    if (puri != null) { contentResolver.openOutputStream(puri)?.use { it.write(bytes) }; shotUris.add(puri) }
                     // 截圖是不是全黑，手機自己先看一下（Claude 看不到相簿，至少報告裡有數字）
                     var lit = -1
                     try {
@@ -1742,6 +1744,45 @@ echo "== 結束 =="
                         sb.append("眼鏡說：${waitFor("HELLO", 5000) ?: "（沒打招呼）"}\n")
                         sb.append("一來一回要多久：${pings(10, 100)}\n")
 
+                        if (capOnly) {
+                            // ── 字幕小實驗：送幾組假的字幕給小幫手，看它畫出來跟 GlassTalk 現在的排法像不像 ──
+                            // 使用者不用做任何動作。每一張都截圖，寄報告時自動附上。
+                            reconnect()
+                            one("input keyevent KEYCODE_WAKEUP")
+                            Thread.sleep(600)
+                            fun cap(tag: String, what: String, js: org.json.JSONObject) {
+                                sb.append("\n【$what】\n")
+                                tx("CAP 20000 1 " + b64(js.toString()))
+                                sb.append("  眼鏡回報：${waitFor("SHOWN", 4000) ?: "（沒回報畫出來）"}\n")
+                                Thread.sleep(1200)
+                                reconnect()
+                                saveShot(tag)
+                            }
+                            status("請看鏡片：會換四個字幕畫面，不用做任何事（約 20 秒）…")
+                            cap("cap1", "一：跟設計圖同一組字（回答三行、有卡片、思考中、電量 100、鏡腿記號）", org.json.JSONObject()
+                                .put("user", "那清單更新了嗎")
+                                .put("body", "靜音這一塊定下來了，127 版不用再換。\n螢幕亮著、停在口袋模式就會靜到。\n清單我也補上去了。")
+                                .put("card", "📄 GlassTalk 踩過的坑跟決定 文件")
+                                .put("step", "思考中…").put("clock", "15:22  ☀ 20°")
+                                .put("batt", "100").put("charging", false).put("temple", true).put("size", 15))
+                            cap("cap2", "二：回答很長（看往上長、自動換行），充電中，電量 45", org.json.JSONObject()
+                                .put("user", "幫我把今天做的事情整理一下，然後告訴我下一步要做什麼")
+                                .put("body", "今天做了四件事。第一，眼鏡上的小幫手可以主動連回手機。第二，鏡片可以由小幫手自己畫字跟畫圖。第三，鏡腿的鍵攔得住，點三下可以關掉畫面。第四，眼鏡重開機之後它會自己起來。下一步是把字幕搬過來，先做成開關，預設關著。")
+                                .put("card", "").put("step", "").put("clock", "09:20  ☁ 17°")
+                                .put("batt", "45").put("charging", true).put("temple", true).put("size", 15))
+                            cap("cap3", "三：只有使用者那句（Claude 還沒回），沒有鏡腿記號，電量 ?77", org.json.JSONObject()
+                                .put("user", "我：今天天氣怎麼樣")
+                                .put("body", "").put("card", "").put("step", "聆聽中…").put("clock", "09:20  ☂ 15°")
+                                .put("batt", "?77").put("charging", false).put("temple", false).put("size", 15))
+                            cap("cap4", "四：電量 8、兩張卡片、回答一行", org.json.JSONObject()
+                                .put("user", "好")
+                                .put("body", "報告做好了，放在聊天裡。")
+                                .put("card", "📄 Nexus 玩家現況報告 文件\n📄 GlassTalk 踩過的坑跟決定 文件")
+                                .put("step", "").put("clock", "23:59  ☀ 9°")
+                                .put("batt", "8").put("charging", false).put("temple", true).put("size", 15))
+                            tx("HIDE"); waitFor("HIDDEN", 2000)
+                            sb.append("\n四張截圖已附在這封信裡（也存在相簿 Pictures/RokidProbe/lens-link-cap1 到 cap4）。像不像由 Claude 看圖判斷。\n")
+                        } else
                         if (keysOnly) {
                             // ── 攔鍵小實驗：我們的畫面開著時，鏡腿的鍵不該漏給 Rokid；點三下要能關掉 ──
                             // 無線偵錯那條線等久了會斷，問之前先接回來，問不到就再接一次
@@ -2370,6 +2411,10 @@ echo "== 結束 =="
             setOnClickListener { runBootTest() }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(Button(this).apply {
+            text = "字幕小實驗（小幫手畫字幕，換四個畫面自動截圖，不用做動作，約 30 秒）"
+            setOnClickListener { runLinkTest(capOnly = true) }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        root.addView(Button(this).apply {
             text = "回音診斷（回音時按一次、正常時也按一次）"
             setOnClickListener { runEchoDiag() }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
@@ -2462,11 +2507,16 @@ echo "== 結束 =="
     }
 
     private fun mail(to: String) {
-        val i = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
+        val shots = ArrayList<android.net.Uri>(shotUris)
+        val i = Intent(if (shots.isEmpty()) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE).apply {
+            type = if (shots.isEmpty()) "text/plain" else "image/png"
             putExtra(Intent.EXTRA_EMAIL, arrayOf(to))
             putExtra(Intent.EXTRA_SUBJECT, report.lineSequence().first())
             putExtra(Intent.EXTRA_TEXT, report.take(330_000))
+            if (shots.isNotEmpty()) {
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, shots)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
             setPackage("com.google.android.gm")
         }
         try {

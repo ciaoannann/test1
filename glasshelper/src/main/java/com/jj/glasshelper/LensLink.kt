@@ -38,7 +38,7 @@ class LensLink(private val svc: HelperService) {
 
     companion object {
         const val PORT = 47820
-        const val VERSION = "0.12.2"
+        const val VERSION = "0.13.0"
         const val GREEN = 0xFF40FF5E.toInt()
         const val DIM = 0xFF1E8A32.toInt()
     }
@@ -172,6 +172,13 @@ class LensLink(private val svc: HelperService) {
                     val text = try { String(android.util.Base64.decode(w.getOrElse(3) { "" }, android.util.Base64.NO_WRAP), Charsets.UTF_8) } catch (_: Exception) { "" }
                     ui.post { show(text, null, ms, wake) }
                 }
+                "CAP" -> {
+                    // CAP <毫秒> <要不要叫醒 0/1> <base64 的 JSON>：字幕畫面（跟 GlassTalk 現在「一問一答」的排法一樣）
+                    val ms = w.getOrNull(1)?.toLongOrNull() ?: 15000L
+                    val wake = w.getOrNull(2) == "1"
+                    val js = try { org.json.JSONObject(String(android.util.Base64.decode(w.getOrElse(3) { "" }, android.util.Base64.NO_WRAP), Charsets.UTF_8)) } catch (_: Exception) { null }
+                    if (js == null) send("ERR bad caption") else ui.post { show("", null, ms, wake, js) }
+                }
                 "IMG" -> {
                     // IMG <毫秒> <要不要叫醒 0/1> <位元組數>，後面緊接著那麼多位元組的圖檔
                     val ms = w.getOrNull(1)?.toLongOrNull() ?: 8000L
@@ -209,7 +216,7 @@ class LensLink(private val svc: HelperService) {
 
     // ── 下面都在主執行緒 ──
 
-    private fun show(text: String, bm: Bitmap?, ms: Long, wake: Boolean) {
+    private fun show(text: String, bm: Bitmap?, ms: Long, wake: Boolean, cap: org.json.JSONObject? = null) {
         try {
             val wm = svc.getSystemService(Context.WINDOW_SERVICE) as WindowManager
             var v = view
@@ -229,7 +236,8 @@ class LensLink(private val svc: HelperService) {
             }
             v.text = text
             v.bitmap = bm
-            v.onDrawn = { w, h -> send("SHOWN ${if (bm != null) "image" else "text"} view=${w}x$h new=$added ${stat()}") }
+            v.cap = cap
+            v.onDrawn = { w, h -> send("SHOWN ${if (cap != null) "caption" else if (bm != null) "image" else "text"} view=${w}x$h new=$added ${v.capInfo} ${stat()}") }
             v.invalidate()
             if (wake) {
                 try {
@@ -265,12 +273,118 @@ class LensLink(private val svc: HelperService) {
         private val small = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = DIM; textSize = 18f }
         private val bp = Paint(Paint.FILTER_BITMAP_FLAG)
 
+        var cap: org.json.JSONObject? = null
+        var capInfo = ""
+
+        // ── 字幕畫面：照 GlassTalk 的 GlassesLink.buildLayoutJson（一問一答排法）一項一項對著畫 ──
+        // 整塊貼著鏡片底。由上到下：右上使用者那句（暗、12sp）→ 回答（亮）→ 卡片名稱（暗、10sp）→ 正在做什麼（暗、12sp）
+        // → 最底一行：左邊時間天氣（14sp），右邊鏡腿記號、電池、電量數字。內距：左右 12dp、上 8dp、下 12dp。
+        private val CG = 0xFF00FF00.toInt()
+        private val CD = 0xFF009600.toInt()
+        private val WIFI = arrayOf(
+            "......#######......", "...#############...", ".####.........####.", "###.............###",
+            "........###........", ".....#########.....", "...####.....####...", "...##.........##...",
+            "...................", ".......#####.......", "......###.###......", "...................",
+            "...................", ".........#.........", "........###........", "........###........"
+        )
+        private val BOLT = arrayOf("001", "011", "111", "110", "100")
+        private val fill = Paint()
+
+        private fun lay(text: String, sp: Float, color: Int, width: Int): StaticLayout {
+            val p = TextPaint(Paint.ANTI_ALIAS_FLAG)
+            p.color = color
+            p.textSize = sp * resources.displayMetrics.scaledDensity
+            val t = if (text.isEmpty()) " " else text
+            return StaticLayout.Builder.obtain(t, 0, t.length, p, width.coerceAtLeast(20))
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(true).build()
+        }
+
+        private fun widest(l: StaticLayout): Int {
+            var m = 0f
+            for (i in 0 until l.lineCount) m = maxOf(m, l.getLineWidth(i))
+            return Math.ceil(m.toDouble()).toInt()
+        }
+
+        private fun drawCap(cv: Canvas, c: org.json.JSONObject) {
+            val den = resources.displayMetrics.density
+            fun dp(v: Float) = (v * den).toInt()
+            val w = width
+            val h = height
+            val padL = dp(12f); val padR = dp(12f); val padT = dp(8f); val padB = dp(12f)
+            val cw = w - padL - padR
+            val user = c.optString("user"); val body = c.optString("body"); val card = c.optString("card")
+            val step = c.optString("step"); val clock = c.optString("clock")
+            val batt = c.optString("batt"); val charging = c.optBoolean("charging"); val temple = c.optBoolean("temple")
+            val size = c.optDouble("size", 15.0).toFloat()
+
+            val lUser = lay(user, 12f, CD, cw - dp(60f))
+            val lBody = lay(body, size, CG, cw)
+            val lCard = lay(card, 10f, CD, cw)
+            val lStep = lay(step, 12f, CD, cw)
+            val lClock = lay(clock, 14f, CG, cw)
+            val lNum = lay(batt, 14f, CG, cw)
+            val total = lUser.height + dp(6f) + lBody.height + lCard.height + dp(4f) + lStep.height + lClock.height
+            var y = h - padB - total
+            capInfo = "lines=${lBody.lineCount} top=$y"
+            cv.save()
+            cv.clipRect(0, padT, w, h)
+            // 右上：使用者那句。這一塊整個靠右，裡面的字從左排
+            val uw = widest(lUser)
+            cv.save(); cv.translate((padL + cw - uw).toFloat(), y.toFloat()); lUser.draw(cv); cv.restore()
+            y += lUser.height + dp(6f)
+            cv.save(); cv.translate(padL.toFloat(), y.toFloat()); lBody.draw(cv); cv.restore()
+            y += lBody.height
+            cv.save(); cv.translate(padL.toFloat(), y.toFloat()); lCard.draw(cv); cv.restore()
+            y += lCard.height + dp(4f)
+            cv.save(); cv.translate(padL.toFloat(), y.toFloat()); lStep.draw(cv); cv.restore()
+            y += lStep.height
+            // 最底一行
+            cv.save(); cv.translate(padL.toFloat(), y.toFloat()); lClock.draw(cv); cv.restore()
+            var x = padL + cw
+            val iy = y + dp(5f)
+            if (batt.isNotEmpty()) {
+                val nw = widest(lNum)
+                x -= nw
+                cv.save(); cv.translate(x.toFloat(), y.toFloat()); lNum.draw(cv); cv.restore()
+                x -= dp(2f)
+                // 電池：寬 9、高 16（凸點 1＋本體 15）。本體裡 5 列小格（高 3,1,3,1,3），每列 3 格。
+                x -= 9
+                fill.color = CG
+                fun r(l: Int, t: Int, rw: Int, rh: Int) = cv.drawRect((x + l).toFloat(), (iy + t).toFloat(), (x + l + rw).toFloat(), (iy + t + rh).toFloat(), fill)
+                r(2, 0, 4, 1)                       // 凸點
+                r(0, 1, 1, 15); r(8, 1, 1, 15)      // 左右邊
+                r(1, 1, 7, 1); r(1, 15, 7, 1)       // 上下邊
+                val n = batt.filter { it.isDigit() }.toIntOrNull() ?: 0
+                val rows = when { n >= 80 -> 5; n >= 60 -> 4; n >= 40 -> 3; n >= 20 -> 2; n >= 5 -> 1; else -> 0 }
+                val hs = intArrayOf(3, 1, 3, 1, 3)
+                var ty = 3
+                for (row in 0 until 5) {
+                    for (col in 0 until 3) {
+                        val on = if (charging) BOLT[row][col] == '1' else row >= 5 - rows
+                        if (on) r(3 + col, ty, 1, hs[row])
+                    }
+                    ty += hs[row]
+                }
+            }
+            if (temple) {
+                x -= dp(4f)
+                x -= 19
+                fill.color = CG
+                for (ry in WIFI.indices) for (rx in 0 until 19) if (WIFI[ry][rx] == '#')
+                    cv.drawRect((x + rx).toFloat(), (iy + ry).toFloat(), (x + rx + 1).toFloat(), (iy + ry + 1).toFloat(), fill)
+            }
+            cv.restore()
+        }
+
         override fun onDraw(cv: Canvas) {
             cv.drawColor(Color.BLACK)
             val w = width
             val h = height
             val bm = bitmap
-            if (bm != null) {
+            val c = cap
+            if (c != null) {
+                drawCap(cv, c)
+            } else if (bm != null) {
                 // 等比例放到最大、置中
                 val sc = minOf(w.toFloat() / bm.width, h.toFloat() / bm.height)
                 val dw = (bm.width * sc).toInt()
