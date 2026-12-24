@@ -1440,8 +1440,12 @@ echo "== 結束 =="
                                     put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/RokidProbe")
                                 }
                                 val puri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, pv)
-                                if (puri != null) contentResolver.openOutputStream(puri)?.use { sheet.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
-                                sb.append("抽格圖：${frames.size} 格（每 ${step / 1000} 秒一格），存到相簿 Pictures/RokidProbe/lens-rokid-$stamp.png\n")
+                                if (puri != null) {
+                                    contentResolver.openOutputStream(puri)?.use { sheet.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                                    // 12-24：抽格圖原本只存相簿、沒附在信裡，Claude 看不到。現在跟報告一起寄。
+                                    shotUris.clear(); shotUris.add(puri)
+                                }
+                                sb.append("抽格圖：${frames.size} 格（每 ${step / 1000} 秒一格），已附在信裡，也存到相簿 Pictures/RokidProbe/lens-rokid-$stamp.png\n")
                                 runOnUiThread { shot?.setImageBitmap(sheet) }
                             }
                         } catch (e: Exception) {
