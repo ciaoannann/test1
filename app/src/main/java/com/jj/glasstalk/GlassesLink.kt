@@ -899,15 +899,16 @@ object GlassesLink {
                 .put("card", cardText)
                 .put("step", stepPart().trim())
                 .put("clock", clockPart())
-                .put("batt", if (idleRow) battNum else if (bs.isEmpty()) "" else battNum)
+                // 0.61.1：字幕清掉時 MirrorService 會把眼鏡電量設成空的，所以那一排要用「最後一次知道的」電量。
+                .put("batt", if (idleRow) lastBattNum else if (bs.isEmpty()) "" else battNum)
                 .put("idle", idleRow)
                 .put("mic", micOn && inVoiceCall())
                 .put("pk", if (pocketOn) 1 else 0)
                 // 0.60.1：鏡片該全黑的時候（字幕清掉、不在口袋模式）手機電量也不畫，跟眼鏡電量同進同出。
                 // 0.59.0 是一律送，結果全黑的畫面右下角還留著小手機跟數字。
                 .put("pbatt", if (idleRow) phoneBatt() else if (!stepLineLayout() || clockPart().isEmpty()) "" else phoneBatt())
-                .put("charging", battCharging)
-                .put("temple", templeShown())
+                .put("charging", if (idleRow) lastBattCharging else battCharging)
+                .put("temple", if (idleRow) (templeOn && stepLineLayout()) else templeShown())
                 .put("size", Prefs.mirrorTextSize)
                 .put("keepOn", !empty || cardLive || idleRow)
                 .apply { if (cardLive) try { put("wx", JSONObject(lensCard!!)) } catch (_: Throwable) {} }
@@ -1082,6 +1083,8 @@ object GlassesLink {
 
     // ───────── 電池小圖 ─────────
     private var battNum = ""
+    private var lastBattNum = ""
+    private var lastBattCharging = false
     private var battCharging = false
     private var sentBatt = ""
 
@@ -1114,6 +1117,7 @@ object GlassesLink {
 
     /** num 是電量數字（退回藍牙時前面有問號）；空字串代表不知道電量。 */
     fun setBattery(num: String, charging: Boolean) {
+        if (num.isNotEmpty()) { lastBattNum = num; lastBattCharging = charging }
         if (num == battNum && charging == battCharging) return
         battNum = num
         battCharging = charging
