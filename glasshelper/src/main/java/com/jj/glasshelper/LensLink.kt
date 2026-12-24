@@ -38,7 +38,7 @@ class LensLink(private val svc: HelperService) {
 
     companion object {
         const val PORT = 47820
-        const val VERSION = "0.19.0"
+        const val VERSION = "0.20.0"
         const val GREEN = 0xFF40FF5E.toInt()
         const val DIM = 0xFF1E8A32.toInt()
     }
@@ -581,9 +581,18 @@ class LensLink(private val svc: HelperService) {
             cv.save(); cv.translate(padL.toFloat(), y.toFloat()); lStep.draw(cv); cv.restore()
             y += lStep.height
             // 最底一行
-            cv.save(); cv.translate(padL.toFloat(), y.toFloat()); lClock.draw(cv); cv.restore()
-            var x = padL + cw
+            // 0.20.0：最底這一排（時間、天氣、右邊的圖示跟電量）整排縮成 Rokid 自己桌面那一行的大小。
+            // 12-24 晚上量 Rokid 的截圖：它的數字高 13，我們是 16，所以整排乘 13/16。
+            // 只縮「畫出來的大小」：左邊貼齊原本的左緣、右邊貼齊原本的右緣、下緣不動；
+            // 這一行佔的高度照舊算，上面的字幕位置完全不變。
             val iy = y + dp(5f)
+            val rowK = 13f / 16f
+            val rowBottom = (iy + 16).toFloat()
+            cv.save(); cv.scale(rowK, rowK, padL.toFloat(), rowBottom)
+            cv.translate(padL.toFloat(), y.toFloat()); lClock.draw(cv); cv.restore()
+            var x = padL + cw
+            cv.save(); cv.scale(rowK, rowK, (padL + cw).toFloat(), rowBottom)
+            fill.isAntiAlias = true
             // 0.16.0 手機電量：排在最右邊（眼鏡電量的右邊）。一個小手機＋數字，一直顯示。
             // 小手機跟電池同樣寬 9、高 16、同一條上下緣；跟眼鏡電量數字的距離＝扇形到電池的距離（4dp）。
             val pbatt = c.optString("pbatt")
@@ -659,6 +668,8 @@ class LensLink(private val svc: HelperService) {
                 for (ry in WIFI.indices) for (rx in 0 until 19) if (WIFI[ry][rx] == '#')
                     cv.drawRect((x + rx).toFloat(), (iy + ry).toFloat(), (x + rx + 1).toFloat(), (iy + ry + 1).toFloat(), fill)
             }
+            fill.isAntiAlias = false
+            cv.restore()   // 最底一排的縮放
             cv.restore()
         }
 
