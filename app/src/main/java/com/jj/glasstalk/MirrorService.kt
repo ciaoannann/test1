@@ -664,7 +664,9 @@ class MirrorService : AccessibilityService() {
         snippets = Prefs.snippetsOn()
         rights.clear()
         cards.clear()
+        scanCard = null
         collect(root, texts, tops, lefts, bottoms, shape, intArrayOf(0))
+        handleLensCard()
         MirrorState.lastCount = texts.size
         MirrorState.lastIssue = if (texts.isEmpty()) "畫面上沒有可讀的文字" else ""
         ensureGlasses()
@@ -2383,7 +2385,12 @@ class MirrorService : AccessibilityService() {
         } else null
         if (!skipOwnText || cardText != null) {
             val text = cardText ?: node.text?.toString()?.trim()
-            if (text != null && isContent(text)) {
+            if (text != null && LensCard.isMarker(text)) {
+                // Claude 寫給眼鏡的那一行：不當字幕，記下來，掃完交給小幫手畫卡片。
+                // 收成按鈕的舊回覆也可能以這一行開頭（只剩開頭幾十個字、不完整），那種不算。
+                if (cardText == null) scanCard = text
+                if (shape.length < 1500) shape.append(" 鏡片卡:").append(text.length)
+            } else if (text != null && isContent(text)) {
                 out.add(text)
                 node.getBoundsInScreen(bounds)
                 tops.add(bounds.top)
@@ -2414,6 +2421,36 @@ class MirrorService : AccessibilityService() {
         }
         for (i in 0 until node.childCount) {
             collect(node.getChild(i), out, tops, lefts, bottoms, shape, count)
+        }
+    }
+
+    // ───────── 鏡片卡：Claude 在文字回覆裡寫給眼鏡的那一行 ─────────
+    private var scanCard: String? = null
+    private var lensCardRaw = ""
+    private var lensCardSeenAt = 0L
+    private var lensCardBad = ""
+
+    private fun handleLensCard() {
+        val sc = scanCard
+        val now = System.currentTimeMillis()
+        if (sc != null) {
+            lensCardSeenAt = now
+            if (sc != lensCardRaw) {
+                val wx = LensCard.parse(sc)
+                if (wx != null) {
+                    lensCardRaw = sc
+                    DiagLog.add("卡片", "讀到鏡片卡（${sc.length} 字）：${sc.take(48)}…，交給小幫手畫")
+                    GlassesLink.setLensCard(wx.toString())
+                } else if (sc != lensCardBad) {
+                    lensCardBad = sc
+                    DiagLog.add("卡片", "讀到鏡片卡那一行，但格式看不懂（${sc.length} 字）：${sc.take(80)}")
+                }
+            }
+        } else if (lensCardRaw.isNotEmpty() && now - lensCardSeenAt > 20_000L) {
+            // 那一行已經不在畫面上（對話往下走了、或那則回覆被收起來）：卡片跟著收
+            DiagLog.add("卡片", "鏡片卡那一行離開畫面 20 秒了，把卡片收掉")
+            lensCardRaw = ""
+            GlassesLink.setLensCard(null)
         }
     }
 

@@ -805,6 +805,15 @@ object GlassesLink {
         onStateChanged?.invoke()
     }
 
+    // Claude 要鏡片畫的卡片（目前只有天氣）。只有小幫手畫法才畫得出來；官方畫面那條路不理它。
+    private var lensCard: String? = null
+
+    fun setLensCard(wxJson: String?) {
+        if (wxJson == lensCard) return
+        lensCard = wxJson
+        pushIfChanged()
+    }
+
     private fun pushHelper() {
         val empty = bodyText.isEmpty() && userText.isEmpty() && cardText.isEmpty() && clockPart().isEmpty() && stepPart().isBlank()
         // 退下了、來電中（讓眼鏡自己的來電畫面出來）、測試畫面：把小幫手的畫面收起來，鏡片還給 Rokid。
@@ -828,6 +837,7 @@ object GlassesLink {
                 .put("temple", templeShown())
                 .put("size", Prefs.mirrorTextSize)
                 .put("keepOn", !empty)
+                .apply { val lc = lensCard; if (lc != null && !empty) try { put("wx", JSONObject(lc)) } catch (_: Throwable) {} }
                 .toString(),
             empty
         )
