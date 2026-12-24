@@ -122,7 +122,10 @@ object Weather {
             try {
                 val url = URL(
                     "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
-                        "&current=temperature_2m,weather_code"
+                        "&current=temperature_2m,weather_code" +
+                        // 0.62.3：同一次順便把一週跟接下來幾小時也要回來，只寫進紀錄（見下面 logForecast）
+                        "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
+                        "&hourly=temperature_2m,precipitation_probability&forecast_days=7&timezone=auto"
                 )
                 val conn = url.openConnection() as HttpURLConnection
                 conn.connectTimeout = 8000
@@ -135,6 +138,7 @@ object Weather {
                 text = "${symbol(code)} $temp°"
                 lastPlace = place
                 DiagLog.add("天氣", "抓到天氣：代碼 $code，$temp 度")
+                logForecast(JSONObject(body), cur.optString("time"))
             } catch (t: Throwable) {
                 DiagLog.add("天氣", "抓天氣失敗：${t.javaClass.simpleName}（舊的先留著，2 分鐘後再試）")
                 failed = true
@@ -143,6 +147,46 @@ object Weather {
                 fetchedAt = System.currentTimeMillis() - (if (failed) 18 * 60_000L else 0L)
                 fetching = false
             }
+        }
+    }
+
+    /**
+     * 0.62.3：把一週預報跟接下來 12 小時寫進紀錄，鏡片上什麼都不變。
+     * 為什麼：JJ 用講的問天氣時，Claude 查到的是別家的資料，跟鏡片左下角（這裡抓的）會差一兩度。
+     * Claude 自己讀不到這個氣象網站，但讀得到這份紀錄——所以這裡多記一筆，讓它照這份講。
+     * 這一段出任何錯都只記一行，不影響上面「現在幾度」那一筆。
+     */
+    private fun logForecast(root: JSONObject, nowIso: String) {
+        try {
+            val d = root.getJSONObject("daily")
+            val days = d.getJSONArray("time")
+            val sb = StringBuilder()
+            for (i in 0 until days.length()) {
+                if (i > 0) sb.append("；")
+                sb.append(days.getString(i).takeLast(5))
+                    .append(" 代碼").append(d.getJSONArray("weather_code").optInt(i))
+                    .append(" ").append(Math.round(d.getJSONArray("temperature_2m_min").optDouble(i)))
+                    .append("~").append(Math.round(d.getJSONArray("temperature_2m_max").optDouble(i))).append("度")
+                    .append(" 降雨").append(d.getJSONArray("precipitation_probability_max").optInt(i)).append("%")
+            }
+            DiagLog.add("天氣", "一週預報：$sb")
+            val h = root.getJSONObject("hourly")
+            val ht = h.getJSONArray("time")
+            val key = nowIso.take(13)
+            var from = 0
+            for (i in 0 until ht.length()) if (ht.getString(i).take(13) >= key) { from = i; break }
+            val hb = StringBuilder()
+            var i = from
+            while (i < ht.length() && i <= from + 12) {
+                if (hb.isNotEmpty()) hb.append("；")
+                hb.append(ht.getString(i).substring(11, 13)).append("時 ")
+                    .append(Math.round(h.getJSONArray("temperature_2m").optDouble(i))).append("度")
+                    .append(" 降雨").append(h.getJSONArray("precipitation_probability").optInt(i)).append("%")
+                i += 3
+            }
+            DiagLog.add("天氣", "接下來 12 小時：$hb")
+        } catch (t: Throwable) {
+            DiagLog.add("天氣", "預報沒記到：${t.javaClass.simpleName}（現在幾度那一筆不受影響）")
         }
     }
 
