@@ -357,6 +357,7 @@ class MirrorService : AccessibilityService() {
     }
     private val audioModeListener = AudioManager.OnModeChangedListener { mode ->
         DiagLog.add("手機", "聲音模式變成：" + AudioSnap.modeName(mode))
+        GlassesLink.onAudioModeChanged()
         if (hushRedoStream >= 0) main.postDelayed({ redoHushRestore() }, 2500L)
     }
 
@@ -1449,7 +1450,7 @@ class MirrorService : AccessibilityService() {
      * 用來對照「它顯示開／關」跟「Claude 實際聽不聽得到」是不是一致（例如 Claude 自己在講話時會不會顯示成關）。
      */
     private fun noteMicState() {
-        val root = findClaudeRoot() ?: return
+        val root = findClaudeRoot() ?: run { GlassesLink.setStatusIcons(mic = false); return }
         var hit: AccessibilityNodeInfo? = null
         fun walk(n: AccessibilityNodeInfo?, depth: Int) {
             if (n == null || depth > 40 || hit != null) return
@@ -1458,7 +1459,8 @@ class MirrorService : AccessibilityService() {
             for (i in 0 until n.childCount) walk(try { n.getChild(i) } catch (_: Throwable) { null }, depth + 1)
         }
         walk(root, 0)
-        val n = hit ?: return
+        val n = hit ?: run { GlassesLink.setStatusIcons(mic = false); return }   // 畫面上沒有那顆鈕＝沒在語音通話
+        GlassesLink.setStatusIcons(mic = n.isChecked)
         val seen = (if (n.isChecked) "開著" else "關著") + "（狀態=" +
             (try { n.stateDescription?.toString() } catch (_: Throwable) { null } ?: "無") + " 可按=" + n.isEnabled + "）"
         if (seen != lastMicSeen) {
@@ -2309,6 +2311,7 @@ class MirrorService : AccessibilityService() {
             lastFreshAt = System.currentTimeMillis()
             Prefs.pocketAliveAt = lastFreshAt
             DiagLog.add("口袋", "進入口袋模式")
+            GlassesLink.setStatusIcons(pocket = true)
             startWatching()
         } catch (t: Throwable) {
             DiagLog.error("口袋", "無法進入口袋模式", t)
@@ -2319,6 +2322,7 @@ class MirrorService : AccessibilityService() {
         val view = pocketView ?: return
         pocketView = null
         main.removeCallbacks(pocketExitRunnable)
+        GlassesLink.setStatusIcons(pocket = false)
         try {
             windowManager().removeView(view)
         } catch (_: Throwable) {

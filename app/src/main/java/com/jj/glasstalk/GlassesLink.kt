@@ -887,6 +887,11 @@ object GlassesLink {
         // 全黑的時候不硬撐著不讓鏡片睡（keepOn=false），有字要看才撐著。
         val cardLive = lensCard != null && System.currentTimeMillis() < lensCardUntil
         val bs = battState()
+        // 0.61.0 狀態那一排（JJ 12-24 手繪、在鏡片上看著定的）：
+        // 字幕清掉之後不再整片全黑，右下角留一排很淡的圖示（亮度 3/8），鏡片也撐著不熄——
+        // 「右下有一排＝我們的字幕模式；整片都沒有＝在 Rokid 那邊」，不用自己記現在是哪個模式。
+        // 只有在口袋模式、或語音通話進行中才留；兩個都不是（平常沒在用）就照舊全黑、讓鏡片自己熄，不然眼鏡會整天亮著。
+        val idleRow = empty && !cardLive && (pocketOn || inVoiceCall())
         HelperLink.show(
             JSONObject()
                 .put("user", userText)
@@ -894,19 +899,44 @@ object GlassesLink {
                 .put("card", cardText)
                 .put("step", stepPart().trim())
                 .put("clock", clockPart())
-                .put("batt", if (bs.isEmpty()) "" else battNum)
+                .put("batt", if (idleRow) battNum else if (bs.isEmpty()) "" else battNum)
+                .put("idle", idleRow)
+                .put("mic", micOn && inVoiceCall())
+                .put("pk", if (pocketOn) 1 else 0)
                 // 0.60.1：鏡片該全黑的時候（字幕清掉、不在口袋模式）手機電量也不畫，跟眼鏡電量同進同出。
                 // 0.59.0 是一律送，結果全黑的畫面右下角還留著小手機跟數字。
-                .put("pbatt", if (!stepLineLayout() || clockPart().isEmpty()) "" else phoneBatt())
+                .put("pbatt", if (idleRow) phoneBatt() else if (!stepLineLayout() || clockPart().isEmpty()) "" else phoneBatt())
                 .put("charging", battCharging)
                 .put("temple", templeShown())
                 .put("size", Prefs.mirrorTextSize)
-                .put("keepOn", !empty || cardLive)
+                .put("keepOn", !empty || cardLive || idleRow)
                 .apply { if (cardLive) try { put("wx", JSONObject(lensCard!!)) } catch (_: Throwable) {} }
                 .toString(),
-            empty && !cardLive
+            empty && !cardLive && !idleRow
         )
     }
+
+    /** 給狀態那一排用：Claude 語音畫面的麥克風是不是開著（有在聽）、手機是不是在口袋模式。MirrorService 有變就來講。 */
+    @Volatile var micOn = false
+        private set
+    @Volatile var pocketOn = false
+        private set
+
+    fun setStatusIcons(mic: Boolean? = null, pocket: Boolean? = null) {
+        var changed = false
+        if (mic != null && mic != micOn) { micOn = mic; changed = true }
+        if (pocket != null && pocket != pocketOn) { pocketOn = pocket; changed = true }
+        if (changed) main.post { if (helperActive()) pushHelper() }
+    }
+
+    /** 語音通話是不是進行中（聲音模式是通話）。 */
+    private fun inVoiceCall(): Boolean = try {
+        val am = appContext?.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+        am != null && (am.mode == android.media.AudioManager.MODE_IN_COMMUNICATION)
+    } catch (_: Throwable) { false }
+
+    /** 聲音模式變了（通話開始／結束）：狀態那一排要不要留跟著重算。 */
+    fun onAudioModeChanged() { main.post { if (helperActive()) pushHelper() } }
 
     private fun pushIfChanged() {
         val h = helperActive()
