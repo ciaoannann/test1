@@ -823,10 +823,10 @@ object GlassesLink {
     private var lensCard: String? = null
 
     private var lensCardUntil = 0L
-    private const val LENS_CARD_MS = 60_000L
+    private val LENS_CARD_MS: Long get() = Prefs.lensCardSecs * 1000L
     private val lensCardEnd = Runnable {
         if (lensCard != null && System.currentTimeMillis() >= lensCardUntil) {
-            DiagLog.add("卡片", "卡片滿一分鐘，收掉")
+            DiagLog.add("卡片", "卡片滿 ${Prefs.lensCardSecs} 秒，收掉")
             lensCard = null
             pushHelper2()
         }
@@ -838,6 +838,7 @@ object GlassesLink {
         main.removeCallbacks(lensCardEnd)
         if (wxJson != null) {
             lensCardLast = wxJson
+            DiagLog.add("卡片", "卡片放上鏡片，留 ${Prefs.lensCardSecs} 秒")
             lensCardUntil = System.currentTimeMillis() + LENS_CARD_MS
             main.postDelayed(lensCardEnd, LENS_CARD_MS + 200L)
         }

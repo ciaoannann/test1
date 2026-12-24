@@ -181,6 +181,19 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="鏡片上的卡片（天氣卡這類）留幾秒自己收掉。可填 10 到 600，預設 60。收掉之後說「卡片回來」會再放一次。只有新畫法才有卡片" />
+
+        <EditText
+            android:id="@+id/et_card_secs"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:importantForAutofill="no"
+            android:inputType="number" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
             android:text="眼鏡無線偵錯的位址:連線埠（例如 192.168.47.5:34699）。留空會自己找；找不到再填" />
 
         <EditText

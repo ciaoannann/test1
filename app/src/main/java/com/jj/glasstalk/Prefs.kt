@@ -183,6 +183,11 @@ object Prefs {
         get() = sp.getBoolean("helper_draw", false)
         set(v) = sp.edit().putBoolean("helper_draw", v).apply()
 
+    /** 鏡片上的卡片（天氣卡…）留幾秒自己收。10～600，預設 60。 */
+    var lensCardSecs: Int
+        get() = sp.getInt("lens_card_secs", 60).coerceIn(10, 600)
+        set(v) = sp.edit().putInt("lens_card_secs", v.coerceIn(10, 600)).apply()
+
     /** 字幕模式：時間固定在鏡片右上角，不跟著字幕上下移。 */
     var mirrorClockPinned: Boolean
         get() = sp.getBoolean("mirror_clock_pinned", true)

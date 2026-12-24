@@ -33,6 +33,7 @@ class SettingsActivity : Activity() {
     private lateinit var cbTemple: CheckBox
     private lateinit var cbHelperDraw: CheckBox
     private lateinit var etTempleHost: EditText
+    private lateinit var etCardSecs: EditText
     private lateinit var cbChatStyle: CheckBox
     private lateinit var cbWeatherAuto: CheckBox
     private lateinit var etWeatherPlace: EditText
@@ -73,6 +74,7 @@ class SettingsActivity : Activity() {
         cbTemple = findViewById(R.id.cb_temple)
         cbHelperDraw = findViewById(R.id.cb_helper_draw)
         etTempleHost = findViewById(R.id.et_temple_host)
+        etCardSecs = findViewById(R.id.et_card_secs)
         cbChatStyle = findViewById(R.id.cb_chat_style)
         cbWeatherAuto = findViewById(R.id.cb_weather_auto)
         etWeatherPlace = findViewById(R.id.et_weather_place)
@@ -107,6 +109,7 @@ class SettingsActivity : Activity() {
         cbTemple.isChecked = Prefs.templeOn
         cbHelperDraw.isChecked = Prefs.helperDraw
         etTempleHost.setText(Prefs.templeHost)
+        etCardSecs.setText(Prefs.lensCardSecs.toString())
         cbChatStyle.isChecked = Prefs.mirrorChatStyle
         cbWeatherAuto.isChecked = Prefs.weatherAuto
         etWeatherPlace.setText(Prefs.weatherPlace)
@@ -170,6 +173,7 @@ class SettingsActivity : Activity() {
         Prefs.rootBattery = cbRootBattery.isChecked
         Prefs.templeOn = cbTemple.isChecked
         Prefs.templeHost = etTempleHost.text.toString()
+        Prefs.lensCardSecs = etCardSecs.text.toString().trim().toIntOrNull() ?: 60
         Temple.restart(this)
         val oldHelper = Prefs.helperDraw
         Prefs.helperDraw = cbHelperDraw.isChecked
