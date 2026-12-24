@@ -38,7 +38,7 @@ class LensLink(private val svc: HelperService) {
 
     companion object {
         const val PORT = 47820
-        const val VERSION = "0.13.0"
+        const val VERSION = "0.13.1"
         const val GREEN = 0xFF40FF5E.toInt()
         const val DIM = 0xFF1E8A32.toInt()
     }

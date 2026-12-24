@@ -135,12 +135,14 @@ class HelperService : AccessibilityService() {
         106 -> "KEY_RIGHT"
         108 -> "KEY_DOWN"
         204 -> "KEY_DASHBOARD"
+        158 -> "KEY_BACK"      // 連點兩下：眼鏡系統當成「返回」。12-24 量到：在 Rokid 桌面上按返回，鏡片會熄掉
         else -> when (e.keyCode) {
             android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_DPAD_CENTER -> "KEY_ENTER"
             android.view.KeyEvent.KEYCODE_DPAD_UP -> "KEY_UP"
             android.view.KeyEvent.KEYCODE_DPAD_LEFT -> "KEY_LEFT"
             android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> "KEY_RIGHT"
             android.view.KeyEvent.KEYCODE_DPAD_DOWN -> "KEY_DOWN"
+            android.view.KeyEvent.KEYCODE_BACK -> "KEY_BACK"
             else -> null
         }
     }

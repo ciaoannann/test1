@@ -1571,7 +1571,7 @@ echo "== 結束 =="
 
 
     // 探測裡帶的小幫手是哪一版（跟 glasshelper/build.gradle.kts 的 versionName 一樣）
-    private val HELPER_WANT = "0.13.0"
+    private val HELPER_WANT = "0.13.1"
 
     /**
      * 小實驗（眼鏡 App 第一步）：眼鏡上的小幫手主動連到手機，手機送一行字、一張圖過去，小幫手直接畫在鏡片最上層。
@@ -2087,7 +2087,7 @@ echo "== 結束 =="
      */
     private fun runBootTest() {
         status("在手機上開門，等眼鏡上的小幫手自己連過來（最多 90 秒）…")
-        report = ""; testRunning = true
+        report = ""; testRunning = true; shotUris.clear()
         Thread {
             val sb = StringBuilder("== 重開機後連線測試（不用無線偵錯）==\n")
             var server: java.net.ServerSocket? = null
@@ -2168,6 +2168,86 @@ echo "== 結束 =="
             }
             val stamp = SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date())
             report = "Rokid 探測報告（重開機後連線測試）$stamp\n\n$sb"
+            testRunning = false
+            status(report)
+        }.start()
+    }
+
+    /**
+     * 只把眼鏡上的小幫手更新到這個探測帶的版本，不做任何測試。
+     * GlassTalk 的「字幕改由小幫手畫」開著的時候，其他幾顆小實驗會跟它搶同一條線、跑不了；這一顆不用那條線，隨時可以按。
+     */
+    private fun runHelperUpdate() {
+        val ip = etIp.text.toString().trim()
+        val port = etConn.text.toString().trim().toIntOrNull()
+        if (ip.isEmpty() || port == null) {
+            Toast.makeText(this, "位址和連線埠要填", Toast.LENGTH_LONG).show()
+            return
+        }
+        status("正在連 $ip:$port …")
+        report = ""; testRunning = true; shotUris.clear()
+        Thread {
+            val sb = StringBuilder("== 更新眼鏡上的小幫手 $ip:$port ==\n")
+            var stage = "連線"
+            try {
+                val d = WirelessAdb.get(this)
+                fun reconnect(): Boolean {
+                    for (i in 1..4) {
+                        try { d.disconnect() } catch (_: Exception) {}
+                        try { if (d.connect(ip, port)) return true } catch (_: Exception) {}
+                        Thread.sleep(1500)
+                    }
+                    return false
+                }
+                fun one(cmd: String, ms: Long = 10_000L) = wadbRun(d, cmd, ms).trim().replace("\n", "／")
+                if (!reconnect()) {
+                    sb.append("【判斷】沒更新：連不上眼鏡（無線偵錯）。先確認它開著、連線埠對。\n")
+                } else {
+                    stage = "看版本"
+                    val have = one("dumpsys package com.jj.glasshelper | grep versionName")
+                    sb.append("眼鏡上原本的小幫手：${have.ifEmpty { "沒裝" }.take(60)}\n要裝的版本：$HELPER_WANT\n")
+                    if (have.contains("versionName=$HELPER_WANT")) {
+                        sb.append("【判斷】已經是這一版，不用更新。\n")
+                    } else {
+                        stage = "把新版小幫手送到眼鏡"
+                        status("正在把新版小幫手送到眼鏡…")
+                        val apk = assets.open("GlassHelper.apk").use { it.readBytes() }
+                        d.openStream("exec:cat > /data/local/tmp/gh.apk").use { st ->
+                            val os = st.openOutputStream()
+                            var off = 0
+                            while (off < apk.size) {
+                                val n = minOf(32768, apk.size - off)
+                                os.write(apk, off, n)
+                                off += n
+                            }
+                            os.flush()
+                        }
+                        Thread.sleep(800)
+                        if (!reconnect()) throw RuntimeException("送完檔案後連不回眼鏡")
+                        val size = wadbRun(d, "wc -c < /data/local/tmp/gh.apk", 10_000L).trim().lineSequence().firstOrNull().orEmpty()
+                        if (size.trim() != apk.size.toString()) throw RuntimeException("檔案沒送完整（$size／${apk.size}）")
+                        stage = "安裝小幫手"
+                        status("正在眼鏡上安裝小幫手（鏡腿會斷幾秒）…")
+                        val inst = wadbRun(d, "pm install -r /data/local/tmp/gh.apk 2>&1", 90_000L)
+                        wadbRun(d, "rm -f /data/local/tmp/gh.apk", 8_000L)
+                        sb.append("安裝結果：${inst.trim().replace("\n", "／").take(200)}\n")
+                        if (!inst.contains("Success")) throw RuntimeException("小幫手裝不上去")
+                        reconnect()
+                        sb.append("給權限、啟動開機服務：${one("pm grant com.jj.glasshelper android.permission.WRITE_SECURE_SETTINGS 2>&1; am start-foreground-service -n com.jj.glasshelper/.BootService 2>&1 | tail -1", 20_000L).take(200)}\n")
+                        Thread.sleep(2500)
+                        reconnect()
+                        val now = one("dumpsys package com.jj.glasshelper | grep versionName")
+                        val acc = one("settings get secure enabled_accessibility_services")
+                        sb.append("現在的小幫手：${now.take(60)}\n無障礙開著的服務：${acc.take(200)}\n")
+                        sb.append("【判斷】" + (if (now.contains("versionName=$HELPER_WANT") && acc.contains("com.jj.glasshelper")) "更新好了，小幫手的服務也還開著。" else "裝上去了，但版本或服務狀態不對，看上面兩行。") + "\n")
+                    }
+                    try { d.disconnect() } catch (_: Exception) {}
+                }
+            } catch (e: Exception) {
+                sb.append("失敗在「$stage」：${e.javaClass.simpleName} ${(e.message ?: "").take(160)}\n")
+            }
+            val stamp = SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date())
+            report = "Rokid 探測報告（更新小幫手）$stamp\n\n$sb"
             testRunning = false
             status(report)
         }.start()
@@ -2413,6 +2493,10 @@ echo "== 結束 =="
         root.addView(Button(this).apply {
             text = "字幕小實驗（小幫手畫字幕，換四個畫面自動截圖，不用做動作，約 30 秒）"
             setOnClickListener { runLinkTest(capOnly = true) }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        root.addView(Button(this).apply {
+            text = "更新眼鏡上的小幫手（只更新、不測試。GlassTalk 新畫法開著也可以按）"
+            setOnClickListener { runHelperUpdate() }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(Button(this).apply {
             text = "回音診斷（回音時按一次、正常時也按一次）"
