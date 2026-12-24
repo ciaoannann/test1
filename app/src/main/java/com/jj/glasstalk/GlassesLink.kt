@@ -895,7 +895,9 @@ object GlassesLink {
                 .put("step", stepPart().trim())
                 .put("clock", clockPart())
                 .put("batt", if (bs.isEmpty()) "" else battNum)
-                .put("pbatt", phoneBatt())
+                // 0.60.1：鏡片該全黑的時候（字幕清掉、不在口袋模式）手機電量也不畫，跟眼鏡電量同進同出。
+                // 0.59.0 是一律送，結果全黑的畫面右下角還留著小手機跟數字。
+                .put("pbatt", if (!stepLineLayout() || clockPart().isEmpty()) "" else phoneBatt())
                 .put("charging", battCharging)
                 .put("temple", templeShown())
                 .put("size", Prefs.mirrorTextSize)
