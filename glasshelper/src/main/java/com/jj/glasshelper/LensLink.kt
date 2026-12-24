@@ -38,7 +38,7 @@ class LensLink(private val svc: HelperService) {
 
     companion object {
         const val PORT = 47820
-        const val VERSION = "0.18.0"
+        const val VERSION = "0.19.0"
         const val GREEN = 0xFF40FF5E.toInt()
         const val DIM = 0xFF1E8A32.toInt()
     }
@@ -349,6 +349,39 @@ class LensLink(private val svc: HelperService) {
         private val BOLT = arrayOf("001", "011", "111", "110", "100")
         private val fill = Paint()
 
+        /**
+         * 0.19.0：左下角「時間 天氣圖示 溫度」照 Rokid 自己桌面最下面那一行排（12-24 晚上量它的截圖：
+         * 圖示跟數字一樣高、時間到圖示 8、圖示到溫度 5，數字高 13；我們的數字高 16，等比例是 10 跟 6）。
+         * 原本：圖示是彩色表情字，高 24，比數字高出一截，兩邊間距 15 跟 9。
+         * 做法：圖示（連同後面那個空白）縮成三分之二，再往上提一點讓它上下緣對齊數字；時間後面兩個空白收成一個。
+         * 圖示還是原本那顆（JJ：「原本的太陽比較好看」），只是縮小。
+         */
+        private fun layClock(text: String, sp: Float, color: Int, width: Int): StaticLayout {
+            val p = TextPaint(Paint.ANTI_ALIAS_FLAG)
+            p.color = color
+            p.textSize = sp * resources.displayMetrics.scaledDensity
+            var t = if (text.isEmpty()) " " else text
+            var a = -1
+            for (i in t.indices) if (t[i].code >= 0x2000) { a = i; break }
+            val out: CharSequence
+            if (a < 0) out = t else {
+                if (a >= 2 && t[a - 1] == ' ' && t[a - 2] == ' ') { t = t.removeRange(a - 1, a); a -= 1 }
+                var b = a
+                while (b < t.length && t[b].code >= 0x2000) b++
+                if (b < t.length && t[b] == ' ') b++
+                val sb = android.text.SpannableString(t)
+                val full = p.textSize
+                sb.setSpan(object : android.text.style.MetricAffectingSpan() {
+                    private fun apply(tp: TextPaint) { tp.textSize = full * 2f / 3f; tp.baselineShift -= (full * 0.12f).toInt() }
+                    override fun updateDrawState(tp: TextPaint) = apply(tp)
+                    override fun updateMeasureState(tp: TextPaint) = apply(tp)
+                }, a, b, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                out = sb
+            }
+            return StaticLayout.Builder.obtain(out, 0, out.length, p, width.coerceAtLeast(20))
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(true).build()
+        }
+
         private fun lay(text: String, sp: Float, color: Int, width: Int): StaticLayout {
             val p = TextPaint(Paint.ANTI_ALIAS_FLAG)
             p.color = color
@@ -515,7 +548,7 @@ class LensLink(private val svc: HelperService) {
             val lBody = lay(body, size, CG, cw)
             val lCard = lay(card, 10f, CD, cw)
             val lStep = lay(step, 12f, CD, cw)
-            val lClock = lay(clock, 14f, CG, cw)
+            val lClock = layClock(clock, 14f, CG, cw)
             // 0.18.0：字幕清掉之後（idle），整片全黑、只留右下角這一排，亮度八分之三——
             // 使用者看一眼就知道「現在是我們的字幕模式」；整片都沒有＝在 Rokid 那邊。
             val idle = c.optBoolean("idle")
