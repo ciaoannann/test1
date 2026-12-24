@@ -51,6 +51,50 @@ object HelperLink {
         val my = ++gen
         Thread { acceptLoop(my) }.apply { isDaemon = true; name = "helper-link-$my"; start() }
         Thread { beatLoop(my) }.apply { isDaemon = true; name = "helper-beat-$my"; start() }
+        Thread { snapLoop(my) }.apply { isDaemon = true; name = "helper-snap-$my"; start() }
+    }
+
+    // 0.60.0 鏡片截圖：請小幫手把它現在畫在鏡片上的畫面原樣傳回來，存成 lens-shot.png（跟診斷紀錄同一個資料夾）。
+    // 怎麼觸發：那個資料夾裡出現 snap.req 這個檔（G14 的守門程式放的），每秒看一次，看到就刪掉、去要一張。
+    // 只有小幫手自己畫的東西，不是整個眼鏡的螢幕。
+    @Volatile var filesDir: java.io.File? = null
+
+    fun requestSnap(): Boolean {
+        if (out == null) { DiagLog.add("鏡片截圖", "要截圖，但小幫手沒連上"); return false }
+        send("SNAP")
+        return true
+    }
+
+    private fun snapLoop(my: Int) {
+        while (alive(my)) {
+            try { Thread.sleep(1000) } catch (_: Throwable) { return }
+            val d = filesDir ?: continue
+            try {
+                val f = java.io.File(d, "snap.req")
+                if (f.exists()) {
+                    f.delete()
+                    DiagLog.add("鏡片截圖", "收到截圖要求，跟小幫手要一張")
+                    requestSnap()
+                }
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun gotSnap(l: String) {
+        val w = l.split(' ')
+        val d = filesDir
+        if (w.size < 3 || d == null) { DiagLog.add("鏡片截圖", "小幫手回：${l.take(60)}（沒有圖：鏡片上現在沒有小幫手的畫面，或小幫手太舊）"); return }
+        try {
+            val png = android.util.Base64.decode(w[2], android.util.Base64.NO_WRAP)
+            val tmp = java.io.File(d, "lens-shot.tmp")
+            tmp.writeBytes(png)
+            val dst = java.io.File(d, "lens-shot.png")
+            if (!tmp.renameTo(dst)) { dst.delete(); tmp.renameTo(dst) }
+            DiagLog.add("鏡片截圖", "存好了：${w[1]}，${png.size} 位元組")
+        } catch (e: Throwable) {
+            DiagLog.add("鏡片截圖", "圖存不起來：${e.javaClass.simpleName}")
+        }
     }
 
     @Synchronized
@@ -215,6 +259,7 @@ object HelperLink {
                     }
                     l.startsWith("NOTE ") -> DiagLog.add("小幫手畫面", "小幫手回報：${l.substring(5).take(140)}")
                     l.startsWith("HELLO ") -> { helperInfo = l.substring(6).take(60); DiagLog.add("小幫手畫面", "小幫手：$helperInfo") }
+                    l.startsWith("SNAP ") -> gotSnap(l)
                     l.startsWith("GOTIMG ") -> DiagLog.add("小幫手畫面", "小幫手收到圖了：${l.substring(7).take(80)}")
                     l.startsWith("SHOWN image") -> DiagLog.add("小幫手畫面", "小幫手把圖畫上鏡片了：${l.substring(6).take(110)}")
                     l.startsWith("HIDDEN triple-tap") -> { imgUntil = 0L; shown = false; DiagLog.add("小幫手畫面", "小幫手那邊也認到連點三下，自己把畫面收了（${l.substring(7).take(40)}）"); try { onTriple?.invoke() } catch (_: Throwable) {} }
