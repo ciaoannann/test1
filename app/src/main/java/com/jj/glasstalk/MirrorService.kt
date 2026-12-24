@@ -357,6 +357,7 @@ class MirrorService : AccessibilityService() {
     }
     private val audioModeListener = AudioManager.OnModeChangedListener { mode ->
         DiagLog.add("手機", "聲音模式變成：" + AudioSnap.modeName(mode))
+        if (hushRedoStream >= 0) main.postDelayed({ redoHushRestore() }, 2500L)
     }
 
     private val lastVolume = HashMap<Int, Int>()
@@ -1647,6 +1648,10 @@ class MirrorService : AccessibilityService() {
                 if (hushMuted) try { am.adjustStreamVolume(st, AudioManager.ADJUST_UNMUTE, 0) } catch (_: Throwable) {}
                 try { am.setStreamVolume(st, back, 0) } catch (_: Throwable) {}
                 hushStream = -1; hushSaved = -1; hushMuted = false
+                // 0.60.2：12-24 17:38 量到——通話中點三下把藍牙通話壓到 1，之後通話先結束了才點回來，
+                // 這時「還原」設不進去（通話那條線不在，系統讀回來還說是 15），下一通電話一開就是 1，很小聲。
+                // 所以通話那兩條還原時多記一筆：下次進入通話、音量還停在我們壓的 1 以下，就再補設一次。
+                if (st != AudioManager.STREAM_MUSIC && back > 1) { hushRedoStream = st; hushRedoTo = back }
                 return "音量還原，現在 ${am.getStreamVolume(st)}（原本 $back）靜音=${try { am.isStreamMute(st) } catch (_: Throwable) { false }}"
             }
             if (hushStream >= 0) return "已經關著了"
@@ -1668,6 +1673,27 @@ class MirrorService : AccessibilityService() {
             "$name：$how，$before → ${am.getStreamVolume(stream)}（最小能到 ${try { if (android.os.Build.VERSION.SDK_INT >= 28) am.getStreamMinVolume(stream) else 0 } catch (_: Throwable) { -1 }}）靜音=$muted"
         } catch (t: Throwable) {
             "關聲音失敗：" + t.javaClass.simpleName
+        }
+    }
+
+    private var hushRedoStream = -1
+    private var hushRedoTo = -1
+
+    /** 進入通話後叫一次：之前還原沒設進去的通話音量，這時補設。 */
+    private fun redoHushRestore() {
+        val st = hushRedoStream; val to = hushRedoTo
+        if (st < 0 || hushStream >= 0) return
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            if (am.mode != AudioManager.MODE_IN_COMMUNICATION && am.mode != AudioManager.MODE_IN_CALL) return
+            val real = if (am.isBluetoothScoOn) 6 else AudioManager.STREAM_VOICE_CALL
+            val cur = am.getStreamVolume(real)
+            hushRedoStream = -1; hushRedoTo = -1
+            if (cur <= 1) {
+                am.setStreamVolume(real, to.coerceAtMost(am.getStreamMaxVolume(real)), 0)
+                DiagLog.add("鏡腿", "Claude 的聲音：通話音量還停在 $cur（上次點三下壓的，還原沒設進去），現在補回 ${am.getStreamVolume(real)}")
+            }
+        } catch (_: Throwable) {
         }
     }
 
