@@ -38,7 +38,7 @@ class LensLink(private val svc: HelperService) {
 
     companion object {
         const val PORT = 47820
-        const val VERSION = "0.17.0"
+        const val VERSION = "0.18.0"
         const val GREEN = 0xFF40FF5E.toInt()
         const val DIM = 0xFF1E8A32.toInt()
     }
@@ -516,7 +516,11 @@ class LensLink(private val svc: HelperService) {
             val lCard = lay(card, 10f, CD, cw)
             val lStep = lay(step, 12f, CD, cw)
             val lClock = lay(clock, 14f, CG, cw)
-            val lNum = lay(batt, 14f, CG, cw)
+            // 0.18.0：字幕清掉之後（idle），整片全黑、只留右下角這一排，亮度八分之三——
+            // 使用者看一眼就知道「現在是我們的字幕模式」；整片都沒有＝在 Rokid 那邊。
+            val idle = c.optBoolean("idle")
+            val SC = if (idle) 0xFF005F00.toInt() else CG
+            val lNum = lay(batt, 14f, SC, cw)
             val total = lUser.height + dp(6f) + lBody.height + lCard.height + dp(4f) + lStep.height + lClock.height
             var y = h - padB - total
             capInfo = "lines=${lBody.lineCount} top=$y"
@@ -551,12 +555,12 @@ class LensLink(private val svc: HelperService) {
             // 小手機跟電池同樣寬 9、高 16、同一條上下緣；跟眼鏡電量數字的距離＝扇形到電池的距離（4dp）。
             val pbatt = c.optString("pbatt")
             if (pbatt.isNotEmpty()) {
-                val lP = lay(pbatt, 14f, CG, cw)
+                val lP = lay(pbatt, 14f, SC, cw)
                 x -= widest(lP)
                 cv.save(); cv.translate(x.toFloat(), y.toFloat()); lP.draw(cv); cv.restore()
                 x -= dp(2f)
                 x -= 9
-                fill.color = CG
+                fill.color = SC
                 fun p(l: Int, t: Int, rw: Int, rh: Int) = cv.drawRect((x + l).toFloat(), (iy + t).toFloat(), (x + l + rw).toFloat(), (iy + t + rh).toFloat(), fill)
                 p(0, 0, 9, 1); p(0, 15, 9, 1)       // 上下邊
                 p(0, 0, 1, 16); p(8, 0, 1, 16)      // 左右邊
@@ -571,7 +575,7 @@ class LensLink(private val svc: HelperService) {
                 x -= dp(2f)
                 // 電池：寬 9、高 16（凸點 1＋本體 15）。本體裡 5 列小格（高 3,1,3,1,3），每列 3 格。
                 x -= 9
-                fill.color = CG
+                fill.color = SC
                 fun r(l: Int, t: Int, rw: Int, rh: Int) = cv.drawRect((x + l).toFloat(), (iy + t).toFloat(), (x + l + rw).toFloat(), (iy + t + rh).toFloat(), fill)
                 r(2, 0, 4, 1)                       // 凸點
                 r(0, 1, 1, 15); r(8, 1, 1, 15)      // 左右邊
@@ -588,10 +592,37 @@ class LensLink(private val svc: HelperService) {
                     ty += hs[row]
                 }
             }
+            // 0.18.0 狀態圖示（照 JJ 12-24 手繪的順序：扇形、麥克風、口袋、眼鏡電量、手機電量）。都跟數字一樣高（16）。
+            // 口袋：pk=1 在口袋模式；pk=0 不在→加一條斜線；沒有 pk 這一欄（舊版 GlassTalk）就不畫。
+            val pk = c.optInt("pk", -1)
+            if (pk >= 0) {
+                x -= dp(4f)
+                x -= 13
+                fill.color = SC
+                fun q(l: Int, t: Int, rw: Int, rh: Int) = cv.drawRect((x + l).toFloat(), (iy + t).toFloat(), (x + l + rw).toFloat(), (iy + t + rh).toFloat(), fill)
+                q(3, 0, 7, 1); q(3, 0, 1, 5); q(9, 0, 1, 5)             // 手機露出袋口的一小截
+                q(0, 5, 13, 1)                                           // 袋口
+                q(0, 5, 1, 7); q(12, 5, 1, 7)                            // 兩邊
+                q(1, 12, 1, 2); q(11, 12, 1, 2); q(2, 14, 1, 1); q(10, 14, 1, 1); q(3, 15, 7, 1)   // 圓底
+                if (pk == 0) {
+                    line.color = SC; line.strokeWidth = 2f
+                    cv.drawLine((x - 1).toFloat(), (iy + 16).toFloat(), (x + 13).toFloat(), (iy - 1).toFloat(), line)
+                }
+            }
+            // 麥克風：Claude 語音畫面那顆麥克風開著（有在聽）才畫；沒在通話、靜音都不畫。
+            if (c.optBoolean("mic")) {
+                x -= dp(4f)
+                x -= 11
+                fill.color = SC
+                fun m(l: Int, t: Int, rw: Int, rh: Int) = cv.drawRect((x + l).toFloat(), (iy + t).toFloat(), (x + l + rw).toFloat(), (iy + t + rh).toFloat(), fill)
+                m(4, 0, 3, 1); m(3, 1, 5, 8); m(4, 9, 3, 1)             // 膠囊
+                m(1, 6, 1, 4); m(9, 6, 1, 4); m(2, 10, 1, 1); m(8, 10, 1, 1); m(3, 11, 5, 1)   // U 形托
+                m(5, 12, 1, 3); m(2, 15, 7, 1)                           // 腳
+            }
             if (temple) {
                 x -= dp(4f)
                 x -= 19
-                fill.color = CG
+                fill.color = SC
                 for (ry in WIFI.indices) for (rx in 0 until 19) if (WIFI[ry][rx] == '#')
                     cv.drawRect((x + rx).toFloat(), (iy + ry).toFloat(), (x + rx + 1).toFloat(), (iy + ry + 1).toFloat(), fill)
             }
