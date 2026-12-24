@@ -20,8 +20,23 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      - name: 準備固定簽章（金鑰在 secrets，不在程式庫裡）
+        env:
+          GLASSTALK_KS_B64: ${{ secrets.GLASSTALK_KS_B64 }}
+        run: |
+          if [ -z "$GLASSTALK_KS_B64" ]; then echo "::error::沒有 GLASSTALK_KS_B64，不能用固定簽章打包"; exit 1; fi
+          printf '%s' "$GLASSTALK_KS_B64" | base64 -d > app/signing.p12
+          echo "signing.p12 bytes: $(stat -c %s app/signing.p12)"
       - name: Build debug APK
+        env:
+          GLASSTALK_KS_PW: ${{ secrets.GLASSTALK_KS_PW }}
         run: gradle --no-daemon assembleDebug
+      - name: 印出這一版的簽章指紋（公開資訊，方便核對）
+        env:
+          GLASSTALK_KS_PW: ${{ secrets.GLASSTALK_KS_PW }}
+        run: |
+          keytool -list -v -keystore app/signing.p12 -storetype pkcs12 -storepass "$GLASSTALK_KS_PW" -alias glasstalk | grep "SHA256:"
+          rm -f app/signing.p12
       - name: Rename APK
         run: cp app/build/outputs/apk/debug/app-debug.apk GlassTalk.apk
       - uses: actions/upload-artifact@v4

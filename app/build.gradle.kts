@@ -14,8 +14,28 @@ android {
         // CXR-L SDK 要求 Android 12 以上
         minSdk = 31
         targetSdk = 34
-        versionCode = 130
-        versionName = "0.57.0"
+        versionCode = 131
+        versionName = "0.57.1"
+    }
+
+    // 0.57.1：固定用同一把簽章。
+    // 12-24 才發現：之前沒指定，每次打包都是打包機當場產生一把新的，所以每一版的簽章都不一樣
+    //（build-183、192、193、194 四版四個憑證）。JJ 的手機照樣蓋得過去所以一直沒發現，
+    // 但守門腳本會擋（簽章不同就不裝），沒 root 的手機也更新不了，只能先移除再裝。
+    // 金鑰不放在這個公開的程式庫裡：存在 GitHub Actions 的 secrets，打包時才解出來放到 app/signing.p12。
+    // 本機沒有那個檔的時候（例如自己在電腦上打包）就照舊用預設的測試簽章。
+    val ksFile = file("signing.p12")
+    val ksPw = System.getenv("GLASSTALK_KS_PW") ?: ""
+    if (ksFile.exists() && ksPw.isNotEmpty()) {
+        signingConfigs {
+            getByName("debug") {
+                storeFile = ksFile
+                storeType = "pkcs12"
+                storePassword = ksPw
+                keyAlias = "glasstalk"
+                keyPassword = ksPw
+            }
+        }
     }
 
     buildTypes {
