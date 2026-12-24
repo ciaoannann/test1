@@ -579,6 +579,7 @@ class MirrorService : AccessibilityService() {
         Temple.onKey = null
         Temple.onState = null
         GlassesLink.setTemple(false)
+        if (hushStream >= 0) DiagLog.add("鏡腿", "服務停止，Claude 的聲音：" + hushClaude(false))
         Temple.stop()
         HelperLink.stop()
         HelperLink.onKey = null
@@ -1626,9 +1627,49 @@ class MirrorService : AccessibilityService() {
         return true
     }
 
+    // 0.56.0：連點三下退下時，連 Claude 的聲音也關掉；回來時調回原本的音量。
+    private var hushStream = -1
+    private var hushSaved = -1
+    private var hushMuted = false
+
+    /** 把 Claude 現在出聲的那一條音量關掉（關不到零就壓到最小），回來時還原。回傳一句給紀錄看的話。 */
+    private fun hushClaude(hush: Boolean): String {
+        return try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            if (!hush) {
+                if (hushStream < 0) return "沒有動過音量，不用還原"
+                val st = hushStream; val back = hushSaved
+                if (hushMuted) try { am.adjustStreamVolume(st, AudioManager.ADJUST_UNMUTE, 0) } catch (_: Throwable) {}
+                try { am.setStreamVolume(st, back, 0) } catch (_: Throwable) {}
+                hushStream = -1; hushSaved = -1; hushMuted = false
+                return "音量還原，現在 ${am.getStreamVolume(st)}（原本 $back）靜音=${try { am.isStreamMute(st) } catch (_: Throwable) { false }}"
+            }
+            if (hushStream >= 0) return "已經關著了"
+            val inCall = am.mode == AudioManager.MODE_IN_COMMUNICATION || am.mode == AudioManager.MODE_IN_CALL
+            val stream = if (!inCall) AudioManager.STREAM_MUSIC else if (am.isBluetoothScoOn) 6 else AudioManager.STREAM_VOICE_CALL
+            val name = when (stream) { AudioManager.STREAM_MUSIC -> "媒體"; 6 -> "藍牙通話"; else -> "通話" }
+            val before = am.getStreamVolume(stream)
+            hushStream = stream; hushSaved = before
+            // 先試「靜音」；系統不給就試設成 0；再不行就壓到最小的 1（通話那條很多手機不准到 0）
+            try { am.adjustStreamVolume(stream, AudioManager.ADJUST_MUTE, 0) } catch (_: Throwable) {}
+            val muted = try { am.isStreamMute(stream) } catch (_: Throwable) { false }
+            hushMuted = muted
+            var how = if (muted) "靜音成功" else "系統不讓這一條靜音"
+            if (!muted) {
+                try { am.setStreamVolume(stream, 0, 0) } catch (_: Throwable) {}
+                if (am.getStreamVolume(stream) > 0) try { am.setStreamVolume(stream, 1, 0) } catch (_: Throwable) {}
+                how += "，改成調音量"
+            }
+            "$name：$how，$before → ${am.getStreamVolume(stream)}（最小能到 ${try { if (android.os.Build.VERSION.SDK_INT >= 28) am.getStreamMinVolume(stream) else 0 } catch (_: Throwable) { -1 }}）靜音=$muted"
+        } catch (t: Throwable) {
+            "關聲音失敗：" + t.javaClass.simpleName
+        }
+    }
+
     private fun doTripleToggle(park: Boolean, now: Long) {
         GlassesLink.setParked(park)
         DiagLog.add("鏡腿", "Claude 通話麥克風：" + setCallMute(park))
+        DiagLog.add("鏡腿", "Claude 的聲音：" + hushClaude(park))
         main.removeCallbacks(muteWatch)
         if (park && !mutedByUs) {
             muteWatchUntil = now + 40_000L
