@@ -485,6 +485,10 @@ class MirrorService : AccessibilityService() {
         MirrorState.active = true
         DiagLog.add("鏡像", "無障礙服務已啟動")
         keepAlive()
+        // 0.60.4：上次被重啟前如果把 Claude 的聲音壓小了還沒還原，現在補還原（重啟後鏡片是開著的狀態）。
+        if (hushStream >= 0) main.postDelayed({
+            if (hushStream >= 0) DiagLog.add("鏡腿", "被重啟前壓小的聲音還沒還原，現在補：" + hushClaude(false))
+        }, 3000L)
         maybeResumePocket()
         Temple.onKey = { key -> main.post { onTempleKey(key) } }
         Temple.onState = { main.post { GlassesLink.setTemple(Temple.connected) } }
@@ -1634,9 +1638,18 @@ class MirrorService : AccessibilityService() {
     }
 
     // 0.56.0：連點三下退下時，連 Claude 的聲音也關掉；回來時調回原本的音量。
-    private var hushStream = -1
-    private var hushSaved = -1
-    private var hushMuted = false
+    // 0.60.4：這三個改成存在手機上，GlassTalk 被重啟（例如自動裝新版）也不會忘。
+    // 12-24 19:00 量到：點三下把通話音量 15 壓到 1 → 19:01 裝新版、GlassTalk 重啟、忘了原本是 15
+    // → 之後每次點三下都把「1」當成原本的音量，還原也還原成 1，聲音就一直很小。
+    private var hushStream: Int
+        get() = Prefs.hushStream
+        set(v) { Prefs.hushStream = v }
+    private var hushSaved: Int
+        get() = Prefs.hushSaved
+        set(v) { Prefs.hushSaved = v }
+    private var hushMuted: Boolean
+        get() = Prefs.hushMuted
+        set(v) { Prefs.hushMuted = v }
 
     /** 把 Claude 現在出聲的那一條音量關掉（關不到零就壓到最小），回來時還原。回傳一句給紀錄看的話。 */
     private fun hushClaude(hush: Boolean): String {

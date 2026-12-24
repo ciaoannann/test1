@@ -179,6 +179,16 @@ object Prefs {
         set(v) = sp.edit().putBoolean("mirror_chat_style", v).apply()
 
     /** 口袋模式「還開著」的最後時間（毫秒）。開著時每隔幾秒更新；自己離開時歸零。App 被重啟（例如裝新版）後用它判斷要不要自己回口袋模式。 */
+    var hushStream: Int
+        get() = sp.getInt("hush_stream", -1)
+        set(v) = sp.edit().putInt("hush_stream", v).apply()
+    var hushSaved: Int
+        get() = sp.getInt("hush_saved", -1)
+        set(v) = sp.edit().putInt("hush_saved", v).apply()
+    var hushMuted: Boolean
+        get() = sp.getBoolean("hush_muted", false)
+        set(v) = sp.edit().putBoolean("hush_muted", v).apply()
+
     var pocketAliveAt: Long
         get() = sp.getLong("pocket_alive_at", 0L)
         set(v) = sp.edit().putLong("pocket_alive_at", v).apply()
