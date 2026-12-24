@@ -103,12 +103,28 @@ object HelperLink {
         lastCap = b64
         shown = true
         send("CAP 60000 $wake $b64")
+        if (wake == 1) {
+            // 12-24 量到：連點三下回來時，前兩下會被眼鏡當成「返回」，在 Rokid 桌面上按返回鏡片會熄掉，
+            // 剛好跟我們把畫面叫出來撞在一起，結果字幕畫了、鏡片卻是暗的，要再碰一下才看得到。
+            // 所以畫面剛出來的頭兩秒，再叫醒兩次；順便問一聲鏡片現在亮不亮，寫進紀錄。
+            val my = ++showSeq
+            for (delay in longArrayOf(700L, 1700L)) timer.schedule({
+                if (shown && showSeq == my) {
+                    lastCap?.let { send("CAP 60000 1 $it") }
+                    send("STAT")
+                }
+            }, delay, java.util.concurrent.TimeUnit.MILLISECONDS)
+        }
     }
+
+    @Volatile private var showSeq = 0
+    private val timer = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "helper-timer").apply { isDaemon = true } }
 
     /** 把小幫手的畫面收起來（鏡片還給 Rokid，鏡腿的鍵也不再攔）。 */
     fun hide() {
         if (!shown) return
         shown = false
+        showSeq++
         send("HIDE")
     }
 
@@ -159,8 +175,9 @@ object HelperLink {
                         val name = l.substring(4).substringBefore(' ')
                         try { onKey?.invoke(name) } catch (_: Throwable) {}
                     }
+                    l.startsWith("STAT ") -> DiagLog.add("小幫手畫面", "畫面出來後眼鏡的狀態：${l.substring(5).take(80)}")
                     l.startsWith("HELLO ") -> { helperInfo = l.substring(6).take(60); DiagLog.add("小幫手畫面", "小幫手：$helperInfo") }
-                    l.startsWith("HIDDEN triple-tap") -> shown = false   // 小幫手自己被點三下關掉了；之後有新內容會再叫它開
+                    l.startsWith("HIDDEN triple-tap") -> { shown = false; DiagLog.add("小幫手畫面", "小幫手那邊也認到連點三下，自己把畫面收了") }
                     l.startsWith("HIDDEN timeout") -> shown = false
                     l.startsWith("ERR") -> DiagLog.add("小幫手畫面", "小幫手回報：${l.take(120)}")
                 }
