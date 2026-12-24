@@ -66,6 +66,9 @@ object Temple {
 
     private fun refresh() = setConnected(adbUp || udpAlive())
 
+    /** 第三條路：小幫手的畫面開著時，鍵從「小幫手畫面」那條線送回來。一樣走去重複，再交給同一個處理。 */
+    fun fromHelperLink(key: String) = deliver(key, "小幫手畫面")
+
     /** 兩條路可能同時開著，同一下會收到兩次：不同來源、同一個鍵、0.25 秒內的第二次不算。 */
     @Synchronized
     private fun deliver(key: String, src: String) {

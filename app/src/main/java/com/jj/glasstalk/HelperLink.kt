@@ -1,0 +1,191 @@
+package com.jj.glasstalk
+
+import java.io.OutputStream
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.Executors
+
+/**
+ * 新的畫法（試驗，設定裡要自己打開）：字幕不走 Hi Rokid 的官方畫面，改由眼鏡上的「設定小幫手」自己畫。
+ *
+ * - 手機在 47820 開門等；眼鏡上的小幫手會自己連過來（眼鏡連手機熱點時，手機就是它的閘道）。只收區域網路位址。
+ * - 手機只送三種東西：「字幕畫面的內容」（CAP）、「收起來」（HIDE）、「還在嗎」（PING）。
+ * - 小幫手的畫面開著時，鏡腿的鍵是它在收（攔下來不給 Rokid），從這條線送回來，這裡再交給原本處理鏡腿的那一段。
+ * - 開關關著的時候這裡完全不啟動，GlassTalk 跟以前一模一樣。
+ */
+object HelperLink {
+    private const val PORT = 47820
+
+    @Volatile var connected = false
+        private set
+    @Volatile var onKey: ((String) -> Unit)? = null
+    @Volatile var onState: (() -> Unit)? = null
+    @Volatile var helperInfo = ""
+        private set
+
+    @Volatile private var gen = 0
+    @Volatile private var running = false
+    @Volatile private var server: ServerSocket? = null
+    @Volatile private var sock: Socket? = null
+    @Volatile private var out: OutputStream? = null
+    private val sender = Executors.newSingleThreadExecutor { r -> Thread(r, "helper-send").apply { isDaemon = true } }
+
+    // 最後要它顯示的東西。剛連上、或隔一陣子，都會再送一次（小幫手的畫面太久沒收到東西會自己收掉，這是保險）
+    @Volatile private var lastCap: String? = null
+    @Volatile private var shown = false
+    private var lastNote = ""
+
+    private fun note(s: String) {
+        if (s != lastNote) {
+            lastNote = s
+            DiagLog.add("小幫手畫面", s)
+        }
+    }
+
+    @Synchronized
+    fun start() {
+        if (running || !Prefs.helperDraw) return
+        running = true
+        val my = ++gen
+        Thread { acceptLoop(my) }.apply { isDaemon = true; name = "helper-link-$my"; start() }
+        Thread { beatLoop(my) }.apply { isDaemon = true; name = "helper-beat-$my"; start() }
+    }
+
+    @Synchronized
+    fun stop() {
+        if (!running) return
+        running = false
+        gen++
+        val o = out
+        // 先請它把畫面收起來，再關線
+        Thread {
+            try { if (o != null) synchronized(o) { o.write("HIDE\n".toByteArray()); o.flush() } } catch (_: Throwable) {}
+            try { sock?.close() } catch (_: Throwable) {}
+            try { server?.close() } catch (_: Throwable) {}
+        }.start()
+        lastCap = null
+        shown = false
+        setConnected(false)
+    }
+
+    fun restart() {
+        stop()
+        if (Prefs.helperDraw) Thread {
+            try { Thread.sleep(1200) } catch (_: Throwable) {}
+            start()
+        }.start()
+    }
+
+    private fun alive(my: Int) = running && gen == my
+
+    private fun setConnected(v: Boolean) {
+        if (connected == v) return
+        connected = v
+        try { onState?.invoke() } catch (_: Throwable) {}
+    }
+
+    private fun send(line: String) {
+        val o = out ?: return
+        sender.execute {
+            try {
+                synchronized(o) { o.write((line + "\n").toByteArray(Charsets.UTF_8)); o.flush() }
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    /** 顯示字幕畫面。json 是小幫手看得懂的那幾個欄位。內容沒變就不重送。 */
+    fun show(json: String) {
+        val b64 = android.util.Base64.encodeToString(json.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
+        if (shown && b64 == lastCap) return
+        val wake = if (shown) 0 else 1   // 從沒畫面變成有畫面的那一下，順便把鏡片叫醒
+        lastCap = b64
+        shown = true
+        send("CAP 60000 $wake $b64")
+    }
+
+    /** 把小幫手的畫面收起來（鏡片還給 Rokid，鏡腿的鍵也不再攔）。 */
+    fun hide() {
+        if (!shown) return
+        shown = false
+        send("HIDE")
+    }
+
+    private fun isLocal(a: java.net.InetAddress) = a.isSiteLocalAddress || a.isLoopbackAddress || a.isLinkLocalAddress
+
+    private fun acceptLoop(my: Int) {
+        while (alive(my)) {
+            var ss: ServerSocket? = null
+            try {
+                ss = ServerSocket()
+                ss.reuseAddress = true
+                ss.bind(InetSocketAddress(PORT))
+                server = ss
+                note("在手機上開門等小幫手（$PORT）")
+                while (alive(my)) {
+                    val s = ss.accept()
+                    if (!isLocal(s.inetAddress)) { try { s.close() } catch (_: Throwable) {}; continue }
+                    // 一次只跟一個小幫手講話：新的連進來就換成新的（舊的那條多半是已經斷了還沒發現）
+                    try { sock?.close() } catch (_: Throwable) {}
+                    Thread { session(s, my) }.apply { isDaemon = true; name = "helper-session" }.start()
+                }
+            } catch (t: Throwable) {
+                if (alive(my)) note("開門失敗：${t.javaClass.simpleName} ${(t.message ?: "").take(60)}（Rokid 探測正在跑測試的話會佔用同一個門，測完就好）")
+            } finally {
+                try { ss?.close() } catch (_: Throwable) {}
+            }
+            if (alive(my)) try { Thread.sleep(5000) } catch (_: Throwable) { return }
+        }
+    }
+
+    private fun session(s: Socket, my: Int) {
+        try {
+            s.tcpNoDelay = true
+            s.keepAlive = true
+            s.soTimeout = 40_000
+            sock = s
+            out = s.getOutputStream()
+            val br = s.getInputStream().bufferedReader(Charsets.UTF_8)
+            note("小幫手連上了（${s.inetAddress.hostAddress}）")
+            setConnected(true)
+            // 剛連上：把現在該顯示的再送一次
+            val cap = lastCap
+            if (shown && cap != null) send("CAP 60000 1 $cap")
+            while (alive(my) && sock === s) {
+                val l = br.readLine() ?: break
+                when {
+                    l.startsWith("KEY ") -> {
+                        val name = l.substring(4).substringBefore(' ')
+                        try { onKey?.invoke(name) } catch (_: Throwable) {}
+                    }
+                    l.startsWith("HELLO ") -> { helperInfo = l.substring(6).take(60); DiagLog.add("小幫手畫面", "小幫手：$helperInfo") }
+                    l.startsWith("HIDDEN triple-tap") -> shown = false   // 小幫手自己被點三下關掉了；之後有新內容會再叫它開
+                    l.startsWith("HIDDEN timeout") -> shown = false
+                    l.startsWith("ERR") -> DiagLog.add("小幫手畫面", "小幫手回報：${l.take(120)}")
+                }
+            }
+        } catch (_: Throwable) {
+        } finally {
+            if (sock === s) {
+                out = null
+                sock = null
+                shown = false
+                note("小幫手斷線了")
+                setConnected(false)
+            }
+            try { s.close() } catch (_: Throwable) {}
+        }
+    }
+
+    /** 每 12 秒：畫面開著就把內容重送一次（讓它不要自己收掉），沒開著就問一聲「還在嗎」。 */
+    private fun beatLoop(my: Int) {
+        var n = 0
+        while (alive(my)) {
+            try { Thread.sleep(12_000) } catch (_: Throwable) { return }
+            if (!alive(my) || out == null) continue
+            val cap = lastCap
+            if (shown && cap != null) send("CAP 60000 0 $cap") else send("PING ${n++}")
+        }
+    }
+}

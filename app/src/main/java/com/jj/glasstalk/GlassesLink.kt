@@ -608,6 +608,7 @@ object GlassesLink {
         callWho = who
         note(if (who != null) "來電：鏡片換成來電畫面" else "來電結束：鏡片換回字幕")
         if (parked) return
+        if (helperActive()) { pushIfChanged(); return }
         // 版面不一樣（多一行大字），要把畫面關掉重開；只是換名字也一樣重開
         if (who != null || was) reopenView()
     }
@@ -644,6 +645,7 @@ object GlassesLink {
 
     /** 字體大小改了之後呼叫，會把畫面關掉重開。 */
     fun reopenView() {
+        if (helperActive()) { pushIfChanged(); return }
         val svc = service ?: return
         if (!linkReady) return
         try {
@@ -712,12 +714,14 @@ object GlassesLink {
                 ensureViewOpen()
             }
         }
+        if (helperActive()) pushIfChanged()
         onStateChanged?.invoke()
     }
 
     private fun ensureViewOpen() {
         val svc = service ?: return
         if (parked) return
+        if (helperActive()) return
         if (!linkReady || viewReady) return
         val now = System.currentTimeMillis()
         if (now < holdOpenUntil) return
@@ -788,7 +792,67 @@ object GlassesLink {
         pushIfChanged()
     }
 
+    // ───────── 新的畫法（試驗）：交給眼鏡上的小幫手畫 ─────────
+    // 只有設定裡打開、小幫手也連上了、而且是「一問一答」排法，才走這條。其他情況全部照舊走官方畫面。
+    private fun helperActive(): Boolean = Prefs.helperDraw && HelperLink.connected && chatStyle()
+    private var wasHelper = false
+
+    /** 小幫手連上或斷線、或設定改了的時候叫：重新決定走哪條路，把現在的內容再送一次。 */
+    fun helperChanged() {
+        sentStatus = null
+        sentBody = null
+        pushIfChanged()
+        onStateChanged?.invoke()
+    }
+
+    private fun pushHelper() {
+        val empty = bodyText.isEmpty() && userText.isEmpty() && cardText.isEmpty() && clockPart().isEmpty() && stepPart().isBlank()
+        // 退下了、來電中（讓眼鏡自己的來電畫面出來）、測試畫面、或鏡片該是空的：把小幫手的畫面收起來。
+        // 收起來之後鏡腿的鍵就不再被攔，Rokid 照常用；碰鏡腿叫回字幕那一下走原本的廣播進來。
+        if (parked || callWho != null || layoutOverride != null || empty) {
+            HelperLink.hide()
+            return
+        }
+        val bs = battState()
+        HelperLink.show(
+            JSONObject()
+                .put("user", userText)
+                .put("body", bodyText)
+                .put("card", cardText)
+                .put("step", stepPart().trim())
+                .put("clock", clockPart())
+                .put("batt", if (bs.isEmpty()) "" else battNum)
+                .put("charging", battCharging)
+                .put("temple", templeShown())
+                .put("size", Prefs.mirrorTextSize)
+                .toString()
+        )
+    }
+
     private fun pushIfChanged() {
+        val h = helperActive()
+        if (h != wasHelper) {
+            wasHelper = h
+            if (h) {
+                // 換成小幫手畫：先把官方那一層關掉（它開著會蓋住小幫手畫的）
+                note("改由小幫手畫字幕：關掉官方畫面")
+                try { if (viewReady) service?.closeCustomView() } catch (_: Throwable) {}
+                viewReady = false
+                main.removeCallbacks(retryOpenRunnable)
+            } else {
+                // 換回官方畫面：請小幫手收起來，下面照舊的流程會自己把官方畫面開回來
+                note("換回官方畫面畫字幕")
+                HelperLink.hide()
+                lastOpenAt = 0L
+                holdOpenUntil = 0L
+            }
+            sentStatus = null
+            sentBody = null
+        }
+        if (h) {
+            pushHelper()
+            return
+        }
         val svc = service ?: return
         if (!linkReady) return
         if (!viewReady) {

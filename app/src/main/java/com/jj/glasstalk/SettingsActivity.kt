@@ -31,6 +31,7 @@ class SettingsActivity : Activity() {
     private lateinit var cbWeather: CheckBox
     private lateinit var cbRootBattery: CheckBox
     private lateinit var cbTemple: CheckBox
+    private lateinit var cbHelperDraw: CheckBox
     private lateinit var etTempleHost: EditText
     private lateinit var cbChatStyle: CheckBox
     private lateinit var cbWeatherAuto: CheckBox
@@ -70,6 +71,7 @@ class SettingsActivity : Activity() {
         cbWeather = findViewById(R.id.cb_weather)
         cbRootBattery = findViewById(R.id.cb_root_battery)
         cbTemple = findViewById(R.id.cb_temple)
+        cbHelperDraw = findViewById(R.id.cb_helper_draw)
         etTempleHost = findViewById(R.id.et_temple_host)
         cbChatStyle = findViewById(R.id.cb_chat_style)
         cbWeatherAuto = findViewById(R.id.cb_weather_auto)
@@ -103,6 +105,7 @@ class SettingsActivity : Activity() {
         cbWeather.isChecked = Prefs.mirrorWeather
         cbRootBattery.isChecked = Prefs.rootBattery
         cbTemple.isChecked = Prefs.templeOn
+        cbHelperDraw.isChecked = Prefs.helperDraw
         etTempleHost.setText(Prefs.templeHost)
         cbChatStyle.isChecked = Prefs.mirrorChatStyle
         cbWeatherAuto.isChecked = Prefs.weatherAuto
@@ -168,6 +171,13 @@ class SettingsActivity : Activity() {
         Prefs.templeOn = cbTemple.isChecked
         Prefs.templeHost = etTempleHost.text.toString()
         Temple.restart(this)
+        val oldHelper = Prefs.helperDraw
+        Prefs.helperDraw = cbHelperDraw.isChecked
+        if (oldHelper != Prefs.helperDraw) {
+            DiagLog.add("小幫手畫面", if (Prefs.helperDraw) "設定：打開「字幕改由小幫手畫」" else "設定：關掉「字幕改由小幫手畫」，回到官方畫面")
+            if (Prefs.helperDraw) { if (MirrorState.active) HelperLink.start() } else HelperLink.stop()
+            GlassesLink.helperChanged()
+        }
         Prefs.weatherAuto = cbWeatherAuto.isChecked
         Prefs.weatherPlace = etWeatherPlace.text.toString().ifBlank { "25.13,121.74" }
         val oldPinned = Prefs.mirrorClockPinned

@@ -171,6 +171,13 @@
             android:layout_marginTop="8dp"
             android:text="鏡腿操作（試驗）：點一下鏡腿把清掉的字幕叫回來；往後滑看前面講過的、往前滑回到最新。要眼鏡的「無線偵錯」開著，而且「Rokid 探測」已經跟眼鏡配對過（手機要 root，用來借用那一次配對）。只在自己家的網路用" />
 
+        <CheckBox
+            android:id="@+id/cb_helper_draw"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="試驗：字幕改由眼鏡上的小幫手畫（新畫法）。不勾＝跟以前一模一樣。勾了之後，小幫手有連上才會換過去，沒連上自動用原本的畫法。要眼鏡連著這支手機的熱點、眼鏡上的小幫手是 0.13.0 以上。覺得不對，取消打勾按儲存就回到原本的" />
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

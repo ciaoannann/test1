@@ -488,6 +488,10 @@ class MirrorService : AccessibilityService() {
         Temple.onState = { main.post { GlassesLink.setTemple(Temple.connected) } }
         GlassesBattery.onPlugChanged = { main.post { batteryPeek() } }
         Temple.start(this)
+        // 試驗：字幕改由小幫手畫（設定裡沒打開就完全不啟動）
+        HelperLink.onKey = { key -> Temple.fromHelperLink(key) }
+        HelperLink.onState = { main.post { GlassesLink.helperChanged() } }
+        HelperLink.start()
         try {
             val filter = IntentFilter()
             filter.addAction(Intent.ACTION_SCREEN_OFF)
@@ -575,6 +579,9 @@ class MirrorService : AccessibilityService() {
         Temple.onState = null
         GlassesLink.setTemple(false)
         Temple.stop()
+        HelperLink.stop()
+        HelperLink.onKey = null
+        HelperLink.onState = null
         releaseScreen("服務停止")
         exitPocket("服務停止")
         hideBubble()

@@ -178,6 +178,11 @@ object Prefs {
         get() = sp.getBoolean("mirror_chat_style", true)
         set(v) = sp.edit().putBoolean("mirror_chat_style", v).apply()
 
+    /** 試驗：字幕改由眼鏡上的「設定小幫手」自己畫（不走 Hi Rokid 的官方畫面）。預設關；關著就跟以前一模一樣。 */
+    var helperDraw: Boolean
+        get() = sp.getBoolean("helper_draw", false)
+        set(v) = sp.edit().putBoolean("helper_draw", v).apply()
+
     /** 字幕模式：時間固定在鏡片右上角，不跟著字幕上下移。 */
     var mirrorClockPinned: Boolean
         get() = sp.getBoolean("mirror_clock_pinned", true)
