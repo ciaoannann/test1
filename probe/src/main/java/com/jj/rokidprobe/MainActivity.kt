@@ -1571,14 +1571,14 @@ echo "== 結束 =="
 
 
     // 探測裡帶的小幫手是哪一版（跟 glasshelper/build.gradle.kts 的 versionName 一樣）
-    private val HELPER_WANT = "0.13.2"
+    private val HELPER_WANT = "0.14.0"
 
     /**
      * 小實驗（眼鏡 App 第一步）：眼鏡上的小幫手主動連到手機，手機送一行字、一張圖過去，小幫手直接畫在鏡片最上層。
      * 要回答的五個問題：疊層蓋不蓋得住桌面、睡著叫不叫得醒、熱點上連不連得到、鏡腿的鍵收不收得到、連著穩不穩。
      * 不改眼鏡的設定；中間會讓鏡片睡一下再叫醒（看叫不叫得醒）。完全不碰 GlassTalk。
      */
-    private fun runLinkTest(keysOnly: Boolean = false, withRec: Boolean = false, capOnly: Boolean = false) {
+    private fun runLinkTest(keysOnly: Boolean = false, withRec: Boolean = false, capOnly: Boolean = false, cardOnly: Boolean = false) {
         val ip = etIp.text.toString().trim()
         val port = etConn.text.toString().trim().toIntOrNull()
         if (ip.isEmpty() || port == null) {
@@ -1588,7 +1588,7 @@ echo "== 結束 =="
         status("正在連 $ip:$port …")
         report = ""; testRunning = true; shotUris.clear()
         Thread {
-            val title = if (capOnly) "字幕小實驗" else if (keysOnly) (if (withRec) "攔鍵小實驗＋錄影" else "攔鍵小實驗") else "鏡片連線小實驗"
+            val title = if (cardOnly) "天氣卡小實驗" else if (capOnly) "字幕小實驗" else if (keysOnly) (if (withRec) "攔鍵小實驗＋錄影" else "攔鍵小實驗") else "鏡片連線小實驗"
             val sb = StringBuilder("== $title $ip:$port ==\n")
             var stage = "開始"
             var server: java.net.ServerSocket? = null
@@ -1642,7 +1642,11 @@ echo "== 結束 =="
                     stage = "在手機上開門"
                     server = java.net.ServerSocket()
                     server.reuseAddress = true
-                    server.bind(java.net.InetSocketAddress(47820))
+                    try {
+                        server.bind(java.net.InetSocketAddress(47820))
+                    } catch (e: java.net.BindException) {
+                        throw RuntimeException("手機上那條線被佔用了。多半是 GlassTalk 的「字幕改由小幫手畫」開著：請到 GlassTalk 設定把它取消打勾、按儲存，再按一次這顆。測完再勾回去。")
+                    }
                     server.soTimeout = 45_000
                     val mine = ArrayList<String>()
                     try {
@@ -1744,6 +1748,41 @@ echo "== 結束 =="
                         sb.append("眼鏡說：${waitFor("HELLO", 5000) ?: "（沒打招呼）"}\n")
                         sb.append("一來一回要多久：${pings(10, 100)}\n")
 
+                        if (cardOnly) {
+                            // ── 天氣卡小實驗：送假的天氣資料給小幫手，看兩種卡片畫出來跟設計圖像不像 ──
+                            // 使用者不用做動作。左上角會標「測試」，免得跟真的字幕搞混。
+                            reconnect()
+                            one("input keyevent KEYCODE_WAKEUP")
+                            Thread.sleep(600)
+                            fun base(user: String, body: String) = org.json.JSONObject()
+                                .put("user", user).put("body", body).put("card", "").put("step", "").put("clock", "09:20  ☁ 17°")
+                                .put("batt", "100").put("charging", false).put("temple", true).put("size", 15).put("tag", "測試畫面，不是真的")
+                            fun day(d: String, ic: String, hi: Int, lo: Int) = org.json.JSONObject().put("d", d).put("icon", ic).put("hi", "$hi°").put("lo", "$lo°")
+                            fun hr(h: String, t: Int, r: Int) = org.json.JSONObject().put("h", h).put("t", t).put("rain", r)
+                            fun wxTop() = org.json.JSONObject().put("place", "基隆市 · 今天").put("icon", "partly").put("temp", "17°")
+                                .put("cond", "多雲時陰").put("range", "15° ~ 19°").put("rain", "降雨 60%")
+                            fun shot(tag: String, what: String, js: org.json.JSONObject) {
+                                sb.append("\n【$what】\n")
+                                tx("CAP 20000 1 " + b64(js.toString()))
+                                sb.append("  眼鏡回報：${waitFor("SHOWN", 4000) ?: "（沒回報畫出來）"}\n")
+                                Thread.sleep(1200)
+                                reconnect()
+                                saveShot(tag)
+                            }
+                            status("請看鏡片：會換四個有天氣卡的畫面，左上角有「測試」，不用做任何事（約 20 秒）…")
+                            val body2 = "基隆今天多雲，下午可能有短暫雨，\n出門帶把傘比較保險。"
+                            shot("card1", "一：A 卡（今天＋未來五天），跟設計圖同一組字", base("今天基隆天氣怎樣", body2).put("wx", wxTop().put("days", org.json.JSONArray()
+                                .put(day("週五", "rain", 16, 14)).put(day("週六", "rain", 15, 13)).put(day("週日", "cloud", 17, 14)).put(day("週一", "partly", 19, 15)).put(day("週二", "sun", 21, 16)))))
+                            shot("card2", "二：B 卡（今天＋每三小時），跟設計圖同一組字", base("今天基隆天氣怎樣", body2).put("wx", wxTop().put("hours", org.json.JSONArray()
+                                .put(hr("9時", 17, 20)).put(hr("12時", 19, 40)).put(hr("15時", 18, 60)).put(hr("18時", 17, 60)).put(hr("21時", 16, 30)).put(hr("0時", 15, 20)))))
+                            shot("card3", "三：A 卡配很長的回答（看卡片跟字幕擠不擠）", base("這禮拜天氣怎麼樣，我想帶女兒出去玩", "這禮拜前半段都會下雨，週五週六最明顯，氣溫也偏低，只有十五六度。週日開始轉陰，週一週二出太陽，回到二十度上下。要出去玩的話，週一週二最適合。").put("wx", wxTop().put("place", "基隆市 · 這禮拜").put("days", org.json.JSONArray()
+                                .put(day("週五", "rain", 16, 14)).put(day("週六", "rain", 15, 13)).put(day("週日", "cloud", 17, 14)).put(day("週一", "partly", 19, 15)).put(day("週二", "sun", 21, 16)))))
+                            shot("card4", "四：B 卡，大晴天、溫差大（看折線上下的範圍）", base("今天會很熱嗎", "中午最熱，三十二度。").put("wx", org.json.JSONObject().put("place", "台北市 · 今天").put("icon", "sun").put("temp", "28°")
+                                .put("cond", "晴").put("range", "22° ~ 32°").put("rain", "降雨 0%").put("hours", org.json.JSONArray()
+                                .put(hr("6時", 22, 0)).put(hr("9時", 26, 0)).put(hr("12時", 32, 0)).put(hr("15時", 31, 0)).put(hr("18時", 27, 5)).put(hr("21時", 24, 10)))))
+                            tx("HIDE"); waitFor("HIDDEN", 2000)
+                            sb.append("\n四張截圖已附在這封信裡（相簿 Pictures/RokidProbe/lens-link-card1 到 card4）。像不像由 Claude 看圖判斷。\n")
+                        } else
                         if (capOnly) {
                             // ── 字幕小實驗：送幾組假的字幕給小幫手，看它畫出來跟 GlassTalk 現在的排法像不像 ──
                             // 使用者不用做任何動作。每一張都截圖，寄報告時自動附上。
@@ -2493,6 +2532,10 @@ echo "== 結束 =="
         root.addView(Button(this).apply {
             text = "字幕小實驗（小幫手畫字幕，換四個畫面自動截圖，不用做動作，約 30 秒）"
             setOnClickListener { runLinkTest(capOnly = true) }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        root.addView(Button(this).apply {
+            text = "天氣卡小實驗（小幫手畫天氣卡，換四個畫面自動截圖，不用做動作，約 30 秒。要先把 GlassTalk 的新畫法關掉）"
+            setOnClickListener { runLinkTest(cardOnly = true) }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(Button(this).apply {
             text = "更新眼鏡上的小幫手（只更新、不測試。GlassTalk 新畫法開著也可以按）"

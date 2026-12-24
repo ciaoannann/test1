@@ -38,7 +38,7 @@ class LensLink(private val svc: HelperService) {
 
     companion object {
         const val PORT = 47820
-        const val VERSION = "0.13.2"
+        const val VERSION = "0.14.0"
         const val GREEN = 0xFF40FF5E.toInt()
         const val DIM = 0xFF1E8A32.toInt()
     }
@@ -349,6 +349,135 @@ class LensLink(private val svc: HelperService) {
             return Math.ceil(m.toDouble()).toInt()
         }
 
+        // ── 卡片：天氣（12-24 JJ 看過圖選的，A＝未來幾天一排、B＝今天每幾小時的溫度線加降雨長條）──
+        // 畫在字幕那一塊的正上方。尺寸是照 480×640 的設計圖訂的，別的寬度就等比例縮放。
+        private val CDD = 0xFF005A00.toInt()
+        private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+        private val solid = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val rf = android.graphics.RectF()
+
+        private fun tp(px: Float, color: Int, bold: Boolean = false) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = px; this.color = color
+            if (bold) typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+
+        /** 把字的「頂端」放在 y（跟設計圖的量法一樣），x 是左邊；center=true 時 x 是中心。 */
+        private fun txt(cv: Canvas, s: String, x: Float, y: Float, p: TextPaint, center: Boolean = false) {
+            val w = p.measureText(s)
+            cv.drawText(s, if (center) x - w / 2 else x, y - p.fontMetrics.ascent * 0.92f, p)
+        }
+
+        private fun arc(cv: Canvas, l: Float, t: Float, r: Float, b: Float, start: Float, sweep: Float) {
+            rf.set(l, t, r, b); cv.drawArc(rf, start, sweep, false, line)
+        }
+
+        private fun icSun(cv: Canvas, cx: Float, cy: Float, r: Float) {
+            cv.drawCircle(cx, cy, r, line)
+            for (i in 0 until 8) {
+                val a = i * Math.PI / 4
+                val ca = Math.cos(a).toFloat(); val sa = Math.sin(a).toFloat()
+                cv.drawLine(cx + ca * (r + r * 0.4f), cy + sa * (r + r * 0.4f), cx + ca * (r + r * 0.9f), cy + sa * (r + r * 0.9f), line)
+            }
+        }
+
+        private fun icCloud(cv: Canvas, x: Float, y: Float, s: Float) {
+            arc(cv, x, y + s * 0.35f, x + s * 0.6f, y + s, 90f, 180f)
+            arc(cv, x + s * 0.25f, y, x + s * 0.95f, y + s * 0.75f, 180f, 160f)
+            arc(cv, x + s * 0.8f, y + s * 0.3f, x + s * 1.5f, y + s, 270f, 180f)
+            cv.drawLine(x + s * 0.3f, y + s, x + s * 1.15f, y + s, line)
+        }
+
+        /** 圖示畫在 (x,y) 起、寬約 1.5s、高約 s 的框裡。認不得的名字就畫雲。 */
+        private fun icon(cv: Canvas, name: String, x: Float, y: Float, s: Float, color: Int, stroke: Float) {
+            line.color = color; line.strokeWidth = stroke
+            when (name) {
+                "sun" -> icSun(cv, x + s * 0.75f, y + s * 0.5f, s * 0.3f)
+                "rain" -> {
+                    icCloud(cv, x, y, s * 0.8f)
+                    for (i in 0 until 3) {
+                        val xx = x + s * 0.35f + i * s * 0.3f
+                        cv.drawLine(xx, y + s * 0.92f, xx - s * 0.1f, y + s * 1.2f, line)
+                    }
+                }
+                "partly" -> { icSun(cv, x + s * 1.0f, y + s * 0.3f, s * 0.22f); icCloud(cv, x, y + s * 0.2f, s * 0.8f) }
+                else -> icCloud(cv, x, y, s)
+            }
+        }
+
+        /** 回傳卡片的上緣（給診斷用）。capTop 是字幕那一塊的上緣。 */
+        private fun drawWeather(cv: Canvas, wx: org.json.JSONObject, capTop: Int): Int {
+            val k = width / 480f
+            val x0 = 18f * k; val x1 = 462f * k
+            val hgt = 290f * k
+            var y0 = capTop - 28f * k - hgt
+            if (y0 < 8f * k) y0 = 8f * k
+            val y1 = y0 + hgt
+            line.color = CD; line.strokeWidth = 2f * k
+            rf.set(x0, y0, x1, y1); cv.drawRoundRect(rf, 16f * k, 16f * k, line)
+            txt(cv, wx.optString("place"), x0 + 18 * k, y0 + 12 * k, tp(18 * k, CD))
+            val hours = wx.optJSONArray("hours")
+            val days = wx.optJSONArray("days")
+            if (hours != null && hours.length() >= 2) {
+                // B：今天＋每幾小時
+                icon(cv, wx.optString("icon"), x0 + 22 * k, y0 + 46 * k, 50 * k, CG, 2f * k)
+                txt(cv, wx.optString("temp"), x0 + 120 * k, y0 + 38 * k, tp(52 * k, CG, true))
+                txt(cv, wx.optString("cond"), x0 + 226 * k, y0 + 48 * k, tp(22 * k, CG))
+                txt(cv, (wx.optString("range") + "   " + wx.optString("rain")).trim(), x0 + 226 * k, y0 + 78 * k, tp(17 * k, CD))
+                val n = hours.length().coerceAtMost(8)
+                val gx0 = x0 + 40 * k; val gx1 = x1 - 30 * k
+                val gy0 = y0 + 150 * k; val gy1 = y0 + 222 * k
+                var lo = Double.MAX_VALUE; var hi = -Double.MAX_VALUE
+                for (i in 0 until n) { val t = hours.getJSONObject(i).optDouble("t", 0.0); lo = minOf(lo, t); hi = maxOf(hi, t) }
+                lo -= 1; hi += 1
+                val xs = FloatArray(n) { gx0 + (gx1 - gx0) * it / (n - 1) }
+                val ys = FloatArray(n) { (gy1 - (hours.getJSONObject(it).optDouble("t", 0.0) - lo) / (hi - lo) * (gy1 - gy0)).toFloat() }
+                line.color = CG; line.strokeWidth = 3f * k
+                for (i in 0 until n - 1) cv.drawLine(xs[i], ys[i], xs[i + 1], ys[i + 1], line)
+                solid.color = CG
+                val pt = tp(17 * k, CG)
+                for (i in 0 until n) {
+                    cv.drawCircle(xs[i], ys[i], 4f * k, solid)
+                    val t = hours.getJSONObject(i).optDouble("t", 0.0)
+                    txt(cv, "${Math.round(t)}°", xs[i], ys[i] - 26 * k, pt, true)
+                }
+                val by = y0 + 262 * k
+                solid.color = CD
+                for (i in 0 until n) {
+                    val p = hours.getJSONObject(i).optDouble("rain", 0.0).coerceIn(0.0, 100.0)
+                    val bh = (p * 0.28 * k).toFloat().coerceAtLeast(2f * k)
+                    rf.set(xs[i] - 9 * k, by - bh, xs[i] + 9 * k, by); cv.drawRoundRect(rf, 3f * k, 3f * k, solid)
+                }
+                line.color = CDD; line.strokeWidth = 1f * k
+                cv.drawLine(gx0 - 16 * k, by, gx1 + 16 * k, by, line)
+                val ph = tp(15 * k, CD)
+                for (i in 0 until n) txt(cv, hours.getJSONObject(i).optString("h"), xs[i], by + 4 * k, ph, true)
+                txt(cv, "雨", x0 + 18 * k, by - 26 * k, tp(14 * k, CD))
+            } else {
+                // A：今天＋未來幾天
+                icon(cv, wx.optString("icon"), x0 + 22 * k, y0 + 52 * k, 64 * k, CG, 2f * k)
+                txt(cv, wx.optString("temp"), x0 + 140 * k, y0 + 40 * k, tp(64 * k, CG, true))
+                txt(cv, wx.optString("cond"), x0 + 262 * k, y0 + 56 * k, tp(22 * k, CG))
+                txt(cv, wx.optString("range"), x0 + 262 * k, y0 + 88 * k, tp(18 * k, CD))
+                txt(cv, wx.optString("rain"), x0 + 262 * k, y0 + 112 * k, tp(18 * k, CD))
+                line.color = CDD; line.strokeWidth = 1f * k
+                cv.drawLine(x0 + 16 * k, y0 + 150 * k, x1 - 16 * k, y0 + 150 * k, line)
+                val n = (days?.length() ?: 0).coerceAtMost(6)
+                if (n > 0) {
+                    val cw = (x1 - x0 - 20 * k) / n
+                    val pd = tp(17 * k, CD); val phi = tp(20 * k, CG); val plo = tp(16 * k, CD)
+                    for (i in 0 until n) {
+                        val d = days!!.getJSONObject(i)
+                        val cx = x0 + 10 * k + cw * i + cw / 2
+                        txt(cv, d.optString("d"), cx, y0 + 160 * k, pd, true)
+                        icon(cv, d.optString("icon"), cx - 24 * k, y0 + 190 * k, 34 * k, CG, 2f * k)
+                        txt(cv, d.optString("hi"), cx, y0 + 232 * k, phi, true)
+                        txt(cv, d.optString("lo"), cx, y0 + 258 * k, plo, true)
+                    }
+                }
+            }
+            return y0.toInt()
+        }
+
         private fun drawCap(cv: Canvas, c: org.json.JSONObject) {
             val den = resources.displayMetrics.density
             fun dp(v: Float) = (v * den).toInt()
@@ -370,6 +499,11 @@ class LensLink(private val svc: HelperService) {
             val total = lUser.height + dp(6f) + lBody.height + lCard.height + dp(4f) + lStep.height + lClock.height
             var y = h - padB - total
             capInfo = "lines=${lBody.lineCount} top=$y"
+            // 測試畫面的記號：左上角一行小小的暗字（12-24：假的字幕跟真的分不出來，嚇到使用者）
+            val tag = c.optString("tag")
+            if (tag.isNotEmpty()) txt(cv, tag, padL.toFloat(), dp(8f).toFloat(), tp(16f * w / 480f, CD))
+            val wx = c.optJSONObject("wx")
+            if (wx != null) capInfo += " card=weather cardTop=" + drawWeather(cv, wx, y)
             cv.save()
             cv.clipRect(0, padT, w, h)
             // 右上：使用者那句。這一塊整個靠右，裡面的字從左排
