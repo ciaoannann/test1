@@ -807,12 +807,14 @@ object GlassesLink {
 
     private fun pushHelper() {
         val empty = bodyText.isEmpty() && userText.isEmpty() && cardText.isEmpty() && clockPart().isEmpty() && stepPart().isBlank()
-        // 退下了、來電中（讓眼鏡自己的來電畫面出來）、測試畫面、或鏡片該是空的：把小幫手的畫面收起來。
-        // 收起來之後鏡腿的鍵就不再被攔，Rokid 照常用；碰鏡腿叫回字幕那一下走原本的廣播進來。
-        if (parked || callWho != null || layoutOverride != null || empty) {
+        // 退下了、來電中（讓眼鏡自己的來電畫面出來）、測試畫面：把小幫手的畫面收起來，鏡片還給 Rokid。
+        if (parked || callWho != null || layoutOverride != null) {
             HelperLink.hide()
             return
         }
+        // 鏡片該是空的時候（字幕自動清掉、不在口袋模式…）：跟原本的畫法一樣，留一張全黑的畫面，不露出 Rokid 的桌面。
+        // 0.52.0／0.52.1 是把畫面整個收起來，結果使用者一直以為「跳回 Rokid、回不來了」。
+        // 全黑的時候不硬撐著不讓鏡片睡（keepOn=false），有字要看才撐著。
         val bs = battState()
         HelperLink.show(
             JSONObject()
@@ -825,7 +827,9 @@ object GlassesLink {
                 .put("charging", battCharging)
                 .put("temple", templeShown())
                 .put("size", Prefs.mirrorTextSize)
-                .toString()
+                .put("keepOn", !empty)
+                .toString(),
+            empty
         )
     }
 

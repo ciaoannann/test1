@@ -96,10 +96,12 @@ object HelperLink {
     }
 
     /** 顯示字幕畫面。json 是小幫手看得懂的那幾個欄位。內容沒變就不重送。 */
-    fun show(json: String) {
+    fun show(json: String, blank: Boolean = false) {
         val b64 = android.util.Base64.encodeToString(json.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
         if (shown && b64 == lastCap) return
-        val wake = if (shown) 0 else 1   // 從沒畫面變成有畫面的那一下，順便把鏡片叫醒
+        // 從「沒畫面或全黑」變成「有字」的那一下，把鏡片叫醒；全黑的畫面不叫醒
+        val wake = if (!blank && (!shown || lastBlank)) 1 else 0
+        lastBlank = blank
         lastCap = b64
         shown = true
         send("CAP 60000 $wake $b64")
@@ -118,6 +120,8 @@ object HelperLink {
     }
 
     @Volatile private var showSeq = 0
+    @Volatile private var lastBlank = false
+    private var lastStat = ""
     private val timer = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "helper-timer").apply { isDaemon = true } }
 
     /** 把小幫手的畫面收起來（鏡片還給 Rokid，鏡腿的鍵也不再攔）。 */
@@ -175,7 +179,12 @@ object HelperLink {
                         val name = l.substring(4).substringBefore(' ')
                         try { onKey?.invoke(name) } catch (_: Throwable) {}
                     }
-                    l.startsWith("STAT ") -> DiagLog.add("小幫手畫面", "畫面出來後眼鏡的狀態：${l.substring(5).take(80)}")
+                    l.startsWith("STAT ") -> {
+                        // 電量、記憶體會一直變，拿掉再比；鏡片亮不亮、畫面在不在有變才記
+                        val key = l.substring(5).split(' ').filter { !it.startsWith("batt=") && !it.startsWith("mem=") }.joinToString(" ")
+                        if (key != lastStat) { lastStat = key; DiagLog.add("小幫手畫面", "眼鏡的狀態：${l.substring(5).take(90)}") }
+                    }
+                    l.startsWith("NOTE ") -> DiagLog.add("小幫手畫面", "小幫手回報：${l.substring(5).take(140)}")
                     l.startsWith("HELLO ") -> { helperInfo = l.substring(6).take(60); DiagLog.add("小幫手畫面", "小幫手：$helperInfo") }
                     l.startsWith("HIDDEN triple-tap") -> { shown = false; DiagLog.add("小幫手畫面", "小幫手那邊也認到連點三下，自己把畫面收了") }
                     l.startsWith("HIDDEN timeout") -> shown = false
@@ -202,7 +211,7 @@ object HelperLink {
             try { Thread.sleep(12_000) } catch (_: Throwable) { return }
             if (!alive(my) || out == null) continue
             val cap = lastCap
-            if (shown && cap != null) send("CAP 60000 0 $cap") else send("PING ${n++}")
+            if (shown && cap != null) { send("CAP 60000 0 $cap"); send("STAT") } else send("PING ${n++}")
         }
     }
 }
