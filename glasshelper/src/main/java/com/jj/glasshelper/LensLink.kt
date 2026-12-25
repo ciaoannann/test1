@@ -38,7 +38,7 @@ class LensLink(private val svc: HelperService) {
 
     companion object {
         const val PORT = 47820
-        const val VERSION = "0.21.0"
+        const val VERSION = "0.22.0"
         const val GREEN = 0xFF40FF5E.toInt()
         const val DIM = 0xFF1E8A32.toInt()
     }
@@ -347,6 +347,10 @@ class LensLink(private val svc: HelperService) {
             "...................", ".........#.........", "........###........", "........###........"
         )
         private val BOLT = arrayOf("001", "011", "111", "110", "100")
+        // 0.22.0：充電的閃電改成有轉折的（JJ：原本那個只是一條斜線，方向也怪）。
+        // 上半從右上往左下、中間橫一筆、下半再從右邊往左下。寬 5、高 11，畫在圖示裡面（左起第 2 格、上起第 3 格）。
+        // 眼鏡電池跟手機圖示用同一顆。
+        private val BOLT2 = arrayOf("...XX", "..XX.", "..XX.", ".XX..", ".XX..", "XXXXX", "...XX", "..XX.", "..XX.", ".XX..", ".X...")
         private val fill = Paint()
         private var idleTickAt = 0L
 
@@ -607,8 +611,13 @@ class LensLink(private val svc: HelperService) {
                 fun p(l: Int, t: Int, rw: Int, rh: Int) = cv.drawRect((x + l).toFloat(), (iy + t).toFloat(), (x + l + rw).toFloat(), (iy + t + rh).toFloat(), fill)
                 p(0, 0, 9, 1); p(0, 15, 9, 1)       // 上下邊
                 p(0, 0, 1, 16); p(8, 0, 1, 16)      // 左右邊
-                p(3, 2, 3, 1)                       // 聽筒
-                p(3, 12, 3, 2)                      // 下面那顆鍵
+                if (c.optBoolean("pcharging")) {
+                    // 0.22.0：手機插著電 → 裡面換成閃電（聽筒跟按鍵先不畫），跟眼鏡電池充電時同一種畫法
+                    for (bi in BOLT2.indices) for (bj in 0 until 5) if (BOLT2[bi][bj] == 'X') p(2 + bj, 3 + bi, 1, 1)
+                } else {
+                    p(3, 2, 3, 1)                       // 聽筒
+                    p(3, 12, 3, 2)                      // 下面那顆鍵
+                }
                 if (batt.isNotEmpty()) x -= dp(4f)
             }
             if (batt.isNotEmpty()) {
@@ -627,10 +636,11 @@ class LensLink(private val svc: HelperService) {
                 val rows = when { n >= 80 -> 5; n >= 60 -> 4; n >= 40 -> 3; n >= 20 -> 2; n >= 5 -> 1; else -> 0 }
                 val hs = intArrayOf(3, 1, 3, 1, 3)
                 var ty = 3
-                for (row in 0 until 5) {
+                if (charging) {
+                    for (bi in BOLT2.indices) for (bj in 0 until 5) if (BOLT2[bi][bj] == 'X') r(2 + bj, 3 + bi, 1, 1)
+                } else for (row in 0 until 5) {
                     for (col in 0 until 3) {
-                        val on = if (charging) BOLT[row][col] == '1' else row >= 5 - rows
-                        if (on) r(3 + col, ty, 1, hs[row])
+                        if (row >= 5 - rows) r(3 + col, ty, 1, hs[row])
                     }
                     ty += hs[row]
                 }
