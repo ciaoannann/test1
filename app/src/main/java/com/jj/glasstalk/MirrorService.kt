@@ -112,6 +112,7 @@ class MirrorService : AccessibilityService() {
         private const val SNAPSHOT_INTERVAL_MS = 15_000L
         private const val HEARTBEAT_INTERVAL_MS = 30_000L
         private const val WATCH_INTERVAL_MS = 2_000L
+        private const val SYS_COVER_HOLD_MS = 15_000L
         private const val OFF_SCREEN_HINT_MS = 4_000L
 
         /** 就算系統沒通知畫面有變，也每隔這麼久自己去看一次。 */
@@ -251,6 +252,29 @@ class MirrorService : AccessibilityService() {
 
     private var lastQuietMissAt = 0L
     private var offScreenSince = 0L
+
+    // 0.64.1：口袋模式中，手機系統自己的畫面（com.android.systemui）暫時把 Claude 蓋住，不算「離開 Claude App」。
+    // 12-25 實際遇到：插上充電線，系統跳全螢幕充電動畫約 9 秒，那幾秒看不到 Claude 的視窗，
+    // 舊規則立刻解除口袋模式；JJ 設的是「只在口袋模式顯示字幕」，所以鏡片跟著空掉，而且不會自己回來。
+    // 手機放口袋裡接行動電源就會這樣，他不會知道為什麼字幕斷了。
+    // 現在：在口袋模式、還在語音通話中、蓋上來的是系統畫面 → 最多撐 15 秒。Claude 回來就當沒事；超過才照舊離開。
+    // 自己切去別的 App、掛掉通話、長按解除、螢幕被關掉，都不受這條影響，照舊馬上離開。
+    private var sysCoverSince = 0L
+    private fun systemCoverHold(): Boolean {
+        if (pocketView == null) { sysCoverSince = 0L; return false }
+        val pkg = try { rootInActiveWindow?.packageName?.toString().orEmpty() } catch (_: Throwable) { "" }
+        if (pkg != "com.android.systemui" || !callActive()) { sysCoverSince = 0L; return false }
+        val now = System.currentTimeMillis()
+        if (sysCoverSince == 0L) {
+            sysCoverSince = now
+            DiagLog.add("口袋", "系統畫面暫時蓋住 Claude（像充電動畫），還在通話中：口袋模式先撐著，最多 ${SYS_COVER_HOLD_MS / 1000} 秒")
+            return true
+        }
+        if (now - sysCoverSince <= SYS_COVER_HOLD_MS) return true
+        DiagLog.add("口袋", "系統畫面蓋了超過 ${SYS_COVER_HOLD_MS / 1000} 秒，當成真的離開")
+        sysCoverSince = 0L
+        return false
+    }
     private var hintShown = false
 
     private fun audioMode(): Int = try {
@@ -661,6 +685,8 @@ class MirrorService : AccessibilityService() {
             hintIfTalkingOffScreen()
             if (quietScan) return
             issue("找不到 Claude 視窗")
+            // 0.64.1：系統自己的畫面暫時蓋上來（插充電線的全螢幕動畫）不算離開，先撐著，見 systemCoverHold()
+            if (systemCoverHold()) return
             releaseScreen("Claude App 不在畫面上")
             if (!claudeOnScreen()) {
                 hideBubble()
@@ -671,6 +697,10 @@ class MirrorService : AccessibilityService() {
 
         offScreenSince = 0L
         hintShown = false
+        if (sysCoverSince != 0L) {
+            DiagLog.add("口袋", "系統畫面收掉了，Claude 回來（蓋了 ${System.currentTimeMillis() - sysCoverSince} 毫秒），口袋模式沒中斷")
+            sysCoverSince = 0L
+        }
 
         val texts = ArrayList<String>()
         val tops = ArrayList<Int>()
@@ -2131,6 +2161,10 @@ class MirrorService : AccessibilityService() {
         override fun run() {
             if (bubble == null && pocketView == null && regionMark == null) return
             if (!claudeOnScreen()) {
+                if (systemCoverHold()) {
+                    main.postDelayed(this, WATCH_INTERVAL_MS)
+                    return
+                }
                 hideBubble()
                 exitPocket("Claude App 不在畫面上")
                 return
