@@ -886,7 +886,7 @@ object GlassesLink {
     } catch (_: Throwable) { "" }
 
     /** 0.63.0：手機是不是插著電在充（鏡片上手機圖示裡面換成閃電）。插著線就算，充滿了也算。 */
-    private fun phoneCharging(): Boolean = try {
+    fun phoneCharging(): Boolean = try {
         val i = appContext?.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
         (i?.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
     } catch (_: Throwable) { false }

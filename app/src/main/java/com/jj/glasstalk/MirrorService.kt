@@ -682,11 +682,15 @@ class MirrorService : AccessibilityService() {
         val root = findClaudeRoot()
         if (root == null) {
             needPrime = true
-            hintIfTalkingOffScreen()
+            // 0.64.1：系統自己的畫面暫時蓋上來（插充電線的全螢幕動畫）不算離開，先撐著，見 systemCoverHold()
+            val hold = systemCoverHold()
+            // 0.64.2：撐著的這幾秒，如果手機正插著電（＝充電動畫），鏡片上的字也先留著不清，不然會空一下像閃了一下。
+            // 「讀不到 Claude 幾秒就清空鏡片」是 12-21 JJ 要的（離開 Claude 去看別的，舊字不要擋在眼前），那條照舊；
+            // 這裡只幫充電動畫開例外：人沒離開，字還有用。
+            if (!(hold && GlassesLink.phoneCharging())) hintIfTalkingOffScreen()
             if (quietScan) return
             issue("找不到 Claude 視窗")
-            // 0.64.1：系統自己的畫面暫時蓋上來（插充電線的全螢幕動畫）不算離開，先撐著，見 systemCoverHold()
-            if (systemCoverHold()) return
+            if (hold) return
             releaseScreen("Claude App 不在畫面上")
             if (!claudeOnScreen()) {
                 hideBubble()
