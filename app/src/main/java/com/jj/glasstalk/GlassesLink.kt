@@ -885,6 +885,12 @@ object GlassesLink {
         if (n in 0..100) n.toString() else ""
     } catch (_: Throwable) { "" }
 
+    /** 0.63.0：手機是不是插著電在充（鏡片上手機圖示裡面換成閃電）。插著線就算，充滿了也算。 */
+    private fun phoneCharging(): Boolean = try {
+        val i = appContext?.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+        (i?.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+    } catch (_: Throwable) { false }
+
     private fun pushHelper2() { if (helperActive()) pushHelper() else pushIfChanged() }
 
     private fun pushHelper() {
@@ -919,6 +925,7 @@ object GlassesLink {
                 // 0.60.1：鏡片該全黑的時候（字幕清掉、不在口袋模式）手機電量也不畫，跟眼鏡電量同進同出。
                 // 0.59.0 是一律送，結果全黑的畫面右下角還留著小手機跟數字。
                 .put("pbatt", if (idleRow) phoneBatt() else if (!stepLineLayout() || clockPart().isEmpty()) "" else phoneBatt())
+                .put("pcharging", phoneCharging())
                 .put("charging", if (idleRow) lastBattCharging else battCharging)
                 .put("temple", if (idleRow) (templeOn && stepLineLayout()) else templeShown())
                 .put("size", Prefs.mirrorTextSize)
