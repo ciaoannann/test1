@@ -59,6 +59,7 @@ object HelperLink {
     // 只有小幫手自己畫的東西，不是整個眼鏡的螢幕。
     @Volatile var filesDir: java.io.File? = null
     @Volatile var appCtx: android.content.Context? = null
+    @Volatile private var helperUpdating = false
 
     fun requestSnap(): Boolean {
         if (out == null) { DiagLog.add("鏡片截圖", "要截圖，但小幫手沒連上"); return false }
@@ -76,6 +77,31 @@ object HelperLink {
                     f.delete()
                     DiagLog.add("鏡片截圖", "收到截圖要求，跟小幫手要一張")
                     requestSnap()
+                }
+                // 0.64.0 更新小幫手：出現 helper.req（裡面只有一個數字＝probe 編號，G14 的守門程式放的）就去更新，
+                // 結果寫在 helper-result.txt。一次只跑一個。
+                val h = java.io.File(d, "helper.req")
+                if (h.exists()) {
+                    val txt = try { h.readText().trim() } catch (_: Throwable) { "" }
+                    h.delete()
+                    val n = if (txt.length in 1..6 && txt.all { it in '0'..'9' }) txt.toInt() else -1
+                    val c = appCtx
+                    if (n <= 0 || c == null) DiagLog.add("更新小幫手", "收到要求但內容不對（${txt.take(20)}），不做")
+                    else if (helperUpdating) DiagLog.add("更新小幫手", "上一個更新還在跑，這個不做")
+                    else {
+                        helperUpdating = true
+                        DiagLog.add("更新小幫手", "收到要求：probe-$n，開始")
+                        Thread({
+                            val res = try { Temple.updateHelper(c, n) } catch (t: Throwable) { "更新小幫手：probe-$n\n結果：FAIL\n原因：${t.javaClass.simpleName}\n" }
+                            try {
+                                val tmp = java.io.File(d, "helper-result.tmp")
+                                tmp.writeText(res)
+                                tmp.renameTo(java.io.File(d, "helper-result.txt"))
+                            } catch (_: Throwable) {}
+                            res.lines().filter { it.isNotBlank() }.forEach { DiagLog.add("更新小幫手", it.take(220)) }
+                            helperUpdating = false
+                        }, "helper-update").apply { isDaemon = true }.start()
+                    }
                 }
             } catch (_: Throwable) {
             }

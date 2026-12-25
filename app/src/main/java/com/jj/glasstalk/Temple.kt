@@ -337,6 +337,118 @@ object Temple {
 
     private val reKey = Regex("EV_KEY\\s+(KEY_[A-Z0-9_]+)\\s+DOWN")
 
+    // 0.64.0：更新眼鏡上的小幫手，不用 JJ 動手（以前要他裝探測、再按「更新眼鏡上的小幫手」）。
+    // 做的事跟探測那顆按鈕一模一樣：用無線偵錯把 GlassHelper.apk 送到眼鏡、pm install -r、給權限、把開機服務叫起來。
+    // 小幫手的安裝檔只從 GlassTalk 自己程式庫的版本抓（probe-編號），別的地方的不裝；編號只能是數字。
+    // 要眼鏡的無線偵錯開著，而且探測跟眼鏡配對過（用同一把金鑰）。不要在主執行緒叫。回傳一段給人看的結果。
+    fun updateHelper(ctx: Context, n: Int): String = synchronized(capLock) {
+        val sb = StringBuilder("更新小幫手：probe-$n\n")
+        var stage = "下載"
+        try {
+            if (n !in 1..999_999) return@synchronized sb.append("結果：FAIL\n原因：編號不對\n").toString()
+            val apk = fetchHelperApk(n) ?: return@synchronized sb.append("結果：FAIL\n原因：抓不到 probe-$n 的 GlassHelper.apk（沒這一版、或手機網路不通）\n").toString()
+            sb.append("下載：${apk.size} 位元組\n")
+            stage = "連眼鏡"
+            if (!importKey(ctx)) return@synchronized sb.append("結果：FAIL\n原因：沒有無線偵錯的金鑰（探測還沒跟眼鏡配對過）\n").toString()
+            val d = adb ?: TempleAdb.get(ctx).also { adb = it }
+            val t = Prefs.templeHost.takeIf { it.contains(':') } ?: Prefs.templeLast.takeIf { it.contains(':') }
+                ?: return@synchronized sb.append("結果：FAIL\n原因：不知道眼鏡無線偵錯的位址\n").toString()
+            val host = t.substringBeforeLast(':').trim()
+            val port = t.substringAfterLast(':').trim().toIntOrNull()
+                ?: return@synchronized sb.append("結果：FAIL\n原因：位址看不懂：$t\n").toString()
+            if (!isLocal(host)) return@synchronized sb.append("結果：FAIL\n原因：位址不在區域網路裡，不連：$host\n").toString()
+            val mine = !adbUp
+            fun reconnect(): Boolean {
+                if (!mine) return true
+                for (i in 1..4) {
+                    try { d.disconnect() } catch (_: Throwable) {}
+                    try { if (d.connect(host, port)) return true } catch (_: Throwable) {}
+                    try { Thread.sleep(1500) } catch (_: Throwable) {}
+                }
+                return false
+            }
+            fun one(cmd: String, ms: Long = 10_000L) = ask(d, cmd, ms).replace("\r", "").replace("\n", "／")
+            if (!reconnect()) return@synchronized sb.append("結果：FAIL\n原因：連不上眼鏡的無線偵錯（$t）。可能沒開，或位址換了\n").toString()
+            val brand = one("getprop ro.product.brand; getprop ro.product.model", 6_000L)
+            if (!brand.contains("rokid", ignoreCase = true)) {
+                if (mine) try { d.disconnect() } catch (_: Throwable) {}
+                return@synchronized sb.append("結果：FAIL\n原因：連到的不是 Rokid 眼鏡（${brand.take(40)}），不裝\n").toString()
+            }
+            stage = "看版本"
+            val have = one("dumpsys package com.jj.glasshelper | grep versionName")
+            sb.append("原本：${have.ifEmpty { "沒裝" }.take(60)}\n")
+            stage = "把新版小幫手送到眼鏡"
+            var sendErr = ""
+            val th = Thread {
+                try {
+                    d.openStream("exec:cat > /data/local/tmp/gh.apk").use { st ->
+                        val os = st.openOutputStream()
+                        var off = 0
+                        while (off < apk.size) {
+                            val k = minOf(32768, apk.size - off)
+                            os.write(apk, off, k)
+                            off += k
+                        }
+                        os.flush()
+                    }
+                } catch (e: Throwable) { sendErr = e.javaClass.simpleName }
+            }
+            th.start(); th.join(60_000L)
+            if (th.isAlive || sendErr.isNotEmpty()) throw RuntimeException("送檔案沒送完（$sendErr）")
+            try { Thread.sleep(800) } catch (_: Throwable) {}
+            if (!reconnect()) throw RuntimeException("送完檔案後連不回眼鏡")
+            val size = one("wc -c < /data/local/tmp/gh.apk").substringBefore('／').trim()
+            if (size != apk.size.toString()) throw RuntimeException("檔案沒送完整（$size／${apk.size}）")
+            stage = "安裝小幫手"
+            val inst = one("pm install -r /data/local/tmp/gh.apk 2>&1", 90_000L)
+            one("rm -f /data/local/tmp/gh.apk", 8_000L)
+            sb.append("安裝：${inst.take(200)}\n")
+            if (!inst.contains("Success")) throw RuntimeException("小幫手裝不上去")
+            reconnect()
+            stage = "給權限、啟動開機服務"
+            sb.append("權限跟服務：${one("pm grant com.jj.glasshelper android.permission.WRITE_SECURE_SETTINGS 2>&1; am start-foreground-service -n com.jj.glasshelper/.BootService 2>&1 | tail -1", 15_000L).take(200)}\n")
+            try { Thread.sleep(2500) } catch (_: Throwable) {}
+            reconnect()
+            val now = one("dumpsys package com.jj.glasshelper | grep versionName")
+            val acc = one("settings get secure enabled_accessibility_services")
+            if (mine) try { d.disconnect() } catch (_: Throwable) {}
+            sb.append("現在：${now.take(60)}\n無障礙開著的服務：${acc.take(200)}\n")
+            sb.append(if (acc.contains("com.jj.glasshelper")) "結果：SUCCESS\n" else "結果：FAIL\n原因：裝上去了，但小幫手的無障礙服務沒開著\n")
+            sb.toString()
+        } catch (e: Throwable) {
+            sb.append("結果：FAIL\n原因：停在「$stage」：${e.javaClass.simpleName} ${(e.message ?: "").take(160)}\n").toString()
+        }
+    }
+
+    /** 從 GlassTalk 自己程式庫的版本抓小幫手的安裝檔。網址是寫死的，只有編號會變。 */
+    private fun fetchHelperApk(n: Int): ByteArray? {
+        var c: java.net.HttpURLConnection? = null
+        return try {
+            c = java.net.URL("https://github.com/ciaoannann/test1/releases/download/probe-$n/GlassHelper.apk").openConnection() as java.net.HttpURLConnection
+            c.connectTimeout = 15_000
+            c.readTimeout = 30_000
+            c.instanceFollowRedirects = true
+            if (c.responseCode != 200) return null
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(32768)
+            c.inputStream.use { ins ->
+                while (true) {
+                    val k = ins.read(buf)
+                    if (k < 0) break
+                    out.write(buf, 0, k)
+                    if (out.size() > 8_000_000) return null
+                }
+            }
+            val b = out.toByteArray()
+            // 安裝檔開頭一定是 PK；太小的也不是
+            if (b.size < 100_000 || b[0] != 'P'.code.toByte() || b[1] != 'K'.code.toByte()) null else b
+        } catch (_: Throwable) {
+            null
+        } finally {
+            try { c?.disconnect() } catch (_: Throwable) {}
+        }
+    }
+
     private fun loop(ctx: Context, my: Int) {
         var wait = 5_000L
         while (alive(my)) {
