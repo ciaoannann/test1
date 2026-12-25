@@ -20,6 +20,10 @@ import java.security.spec.PKCS8EncodedKeySpec
  */
 class WirelessAdb private constructor(ctx: Context) : AbsAdbConnectionManager() {
 
+    /** 這次啟動時，配對是不是從 GlassTalk 抄回來的（給畫面顯示用） */
+    var borrowed = false
+        private set
+
     private val key: PrivateKey
     private val cert: Certificate
 
@@ -27,6 +31,9 @@ class WirelessAdb private constructor(ctx: Context) : AbsAdbConnectionManager() 
         setApi(Build.VERSION.SDK_INT)
         val kf = File(ctx.filesDir, "wadb.key")
         val cf = File(ctx.filesDir, "wadb.crt")
+        // 探測被重裝過（資料清掉了）的時候：GlassTalk 手上有同一份配對（當初就是從這裡抄過去的），
+        // 用 root 抄回來，就不用再跟眼鏡配對一次。只在這支手機裡兩個自己的 App 之間複製；抄不到就照舊產生新的。
+        if (!(kf.length() > 100 && cf.length() > 100)) borrowed = borrow(kf, cf)
         if (kf.exists() && cf.exists()) {
             key = KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(kf.readBytes()))
             cert = CertificateFactory.getInstance("X.509").generateCertificate(cf.inputStream())
@@ -38,6 +45,34 @@ class WirelessAdb private constructor(ctx: Context) : AbsAdbConnectionManager() 
             key = kp.private
             cert = CertificateFactory.getInstance("X.509").generateCertificate(der.inputStream())
         }
+    }
+
+    private fun borrow(kf: File, cf: File): Boolean {
+        val dir = "/data/user/0/com.jj.glasstalk/files"
+        val ways = listOf(listOf("su", "-mm", "-c"), listOf("su", "--mount-master", "-c"), listOf("su", "-c"))
+        for (w in ways) {
+            try {
+                fun read(name: String): ByteArray {
+                    val p = ProcessBuilder(w + listOf("cat $dir/$name")).redirectErrorStream(false).start()
+                    Thread { try { p.errorStream.readBytes() } catch (_: Throwable) {} }.start()
+                    val out = p.inputStream.readBytes()
+                    p.waitFor()
+                    return out
+                }
+                val k = read("wadb.key")
+                if (k.size < 100) continue
+                val c = read("wadb.crt")
+                if (c.size < 100) continue
+                // 先確認抄來的東西真的是一把金鑰跟一張憑證，才寫進來
+                KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(k))
+                CertificateFactory.getInstance("X.509").generateCertificate(c.inputStream())
+                kf.writeBytes(k)
+                cf.writeBytes(c)
+                return true
+            } catch (_: Throwable) {
+            }
+        }
+        return false
     }
 
     override fun getPrivateKey(): PrivateKey = key

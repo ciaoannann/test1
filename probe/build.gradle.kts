@@ -13,8 +13,24 @@ android {
         applicationId = "com.jj.rokidprobe"
         minSdk = 31
         targetSdk = 34
-        versionCode = 55
-        versionName = "0.43.0"
+        versionCode = 56
+        versionName = "0.44.0"
+    }
+
+    // 12-25：探測之前沒指定簽章，每次都是打包機臨時產生的，probe-216 換了一把，手機上的舊版就蓋不過去。
+    // 改成跟 GlassTalk 用同一把固定金鑰：存在 GitHub Actions 的 secrets，打包時才解出來放到 probe/signing.p12，不進程式庫。
+    val ksFile = file("signing.p12")
+    val ksPw = System.getenv("GLASSTALK_KS_PW") ?: ""
+    if (ksFile.exists() && ksPw.isNotEmpty()) {
+        signingConfigs {
+            getByName("debug") {
+                storeFile = ksFile
+                storeType = "pkcs12"
+                storePassword = ksPw
+                keyAlias = "glasstalk"
+                keyPassword = ksPw
+            }
+        }
     }
 
     packaging {

@@ -1333,7 +1333,7 @@ echo "== 結束 =="
                     sb.append("眼鏡上的小幫手：${have.trim().ifEmpty { "沒裝" }.take(60)}\n")
                     val svc = wadbRun(d, "dumpsys package com.rokid.os.sprite.record | grep -e versionName -e RecordingService | head -4", 10_000L)
                     sb.append("眼鏡的錄影服務：${svc.trim().replace("\n", "／").take(200)}\n")
-                    if (!have.contains("versionName=$want")) {
+                    if (helperOlder(have)) {
                         stage = "把新版小幫手送到眼鏡"
                         status("正在把新版小幫手送到眼鏡…")
                         val apk = assets.open("GlassHelper.apk").use { it.readBytes() }
@@ -1497,7 +1497,7 @@ echo "== 結束 =="
                     val want = HELPER_WANT
                     val have = wadbRun(d, "dumpsys package com.jj.glasshelper | grep versionName", 10_000L)
                     sb.append("眼鏡上的小幫手：${have.trim().ifEmpty { "沒裝" }.take(60)}\n")
-                    if (!have.contains("versionName=$want")) {
+                    if (helperOlder(have)) {
                         stage = "把新版小幫手送到眼鏡"
                         status("正在把新版小幫手送到眼鏡…")
                         val apk = assets.open("GlassHelper.apk").use { it.readBytes() }
@@ -1576,6 +1576,16 @@ echo "== 結束 =="
 
     // 探測裡帶的小幫手是哪一版（跟 glasshelper/build.gradle.kts 的 versionName 一樣）
     private val HELPER_WANT = "0.22.0"
+
+    // 眼鏡上的小幫手比這裡帶的舊（或沒裝）才要裝。一樣新或更新就不動——
+    // 12-25 踩到：探測是舊的、眼鏡上的小幫手比較新，硬裝會被眼鏡拒絕（VERSION_DOWNGRADE），整個流程卡在第一步。
+    private fun helperOlder(have: String): Boolean {
+        val m = Regex("versionName=([0-9]+)\\.([0-9]+)\\.([0-9]+)").find(have) ?: return true
+        val a = m.groupValues.drop(1).map { it.toInt() }
+        val b = HELPER_WANT.split(".").map { it.toIntOrNull() ?: 0 }
+        for (i in 0..2) { if (a[i] != b.getOrElse(i) { 0 }) return a[i] < b.getOrElse(i) { 0 } }
+        return false
+    }
 
     /**
      * 小實驗（眼鏡 App 第一步）：眼鏡上的小幫手主動連到手機，手機送一行字、一張圖過去，小幫手直接畫在鏡片最上層。
@@ -1666,7 +1676,7 @@ echo "== 結束 =="
                     stage = "看眼鏡上的小幫手是哪一版"
                     val have = wadbRun(d, "dumpsys package com.jj.glasshelper | grep versionName", 10_000L)
                     sb.append("眼鏡上的小幫手：${have.trim().ifEmpty { "沒裝" }.take(60)}\n")
-                    if (!have.contains("versionName=$HELPER_WANT")) {
+                    if (helperOlder(have)) {
                         stage = "把新版小幫手送到眼鏡"
                         status("正在把新版小幫手送到眼鏡…")
                         val apk = assets.open("GlassHelper.apk").use { it.readBytes() }

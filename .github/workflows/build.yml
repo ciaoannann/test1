@@ -20,14 +20,22 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      - name: 準備固定簽章（金鑰在 secrets，不在程式庫裡）
+        env:
+          GLASSTALK_KS_B64: ${{ secrets.GLASSTALK_KS_B64 }}
+        run: |
+          if [ -z "$GLASSTALK_KS_B64" ]; then echo "::error::沒有 GLASSTALK_KS_B64，不能用固定簽章打包"; exit 1; fi
+          printf '%s' "$GLASSTALK_KS_B64" | base64 -d > probe/signing.p12
       - name: Build debug APK
+        env:
+          GLASSTALK_KS_PW: ${{ secrets.GLASSTALK_KS_PW }}
         run: |
           gradle --no-daemon :glasshelper:assembleDebug
           mkdir -p probe/src/main/assets
           cp glasshelper/build/outputs/apk/debug/glasshelper-debug.apk probe/src/main/assets/GlassHelper.apk
           gradle --no-daemon :probe:assembleDebug
       - name: Rename APK
-        run: cp probe/build/outputs/apk/debug/probe-debug.apk RokidProbe.apk && cp glasshelper/build/outputs/apk/debug/glasshelper-debug.apk GlassHelper.apk
+        run: rm -f probe/signing.p12 && cp probe/build/outputs/apk/debug/probe-debug.apk RokidProbe.apk && cp glasshelper/build/outputs/apk/debug/glasshelper-debug.apk GlassHelper.apk
       - uses: actions/upload-artifact@v4
         with:
           name: RokidProbe-apk
