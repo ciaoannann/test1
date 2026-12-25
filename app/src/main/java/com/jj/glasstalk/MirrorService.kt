@@ -2094,7 +2094,7 @@ class MirrorService : AccessibilityService() {
         callEndedAt = System.currentTimeMillis()
         main.postDelayed({ showTranscript() }, 1500L)
         // Claude 的通話要等 Claude App 回到最前面才會接回來（12-25 實測：一直到手動打開才恢復）。
-        for (d in longArrayOf(2500L, 6000L, 10_000L, 15_000L)) main.postDelayed({ resumeClaudeAfterCall() }, d)
+        for (d in longArrayOf(2500L, 4500L, 7000L, 10_000L, 14_000L)) main.postDelayed({ resumeClaudeAfterCall() }, d)
         // 0.66.1（只多記，不改行為）：掛斷後 Claude 在最前面，語音卻 22 秒沒接回來，要等手機重新亮起來才恢復。
         // 現有紀錄看不出卡在哪，所以掛斷後 40 秒內每 2 秒記一次手機的狀態。
         for (i in 0..20) main.postDelayed({ afterCallSnapshot(i * 2) }, 300L + i * 2000L)
@@ -2143,9 +2143,15 @@ class MirrorService : AccessibilityService() {
                 return
             }
             if (!micOnAtRing || GlassesLink.parked) return
-            if (audioMode() != AudioManager.MODE_IN_COMMUNICATION) return
-            if (GlassesLink.micOn) { micOnAtRing = false; return }
+            // 0.66.3：原本還要求「聲音模式已經回到網路語音通話」才按，結果永遠等不到——
+            // 12-25 22:33 的紀錄：掛斷後 Claude 在最前面、沒鎖、通話畫面還在，只是麥克風鈕沒勾（電話一響 Claude 自己關的），
+            // 麥克風關著聲音模式就一直是「一般」，20 秒後手機螢幕逾時、上鎖，口袋模式跟著掉。所以不等聲音模式，直接按麥克風鈕。
+            if (GlassesLink.micOn && audioMode() == AudioManager.MODE_IN_COMMUNICATION) { micOnAtRing = false; return }
+            // setCallMute(false) 平常只肯開「我們自己關的」麥克風。這一顆是電話響的時候 Claude 自己關的，
+            // 而且響鈴前確定是開著的（micOnAtRing），所以這裡當成我們的責任去開回來。
+            mutedByUs = true
             val r = setCallMute(false)
+            if (mutedByUs && !r.startsWith("已取消靜音")) mutedByUs = false
             DiagLog.add("來電", "電話結束：Claude 的麥克風還關著，響鈴前是開的 → $r")
             if (r.startsWith("已取消靜音")) micOnAtRing = false
         } catch (t: Throwable) {
