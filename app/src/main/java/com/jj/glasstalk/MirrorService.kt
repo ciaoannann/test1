@@ -382,7 +382,44 @@ class MirrorService : AccessibilityService() {
     private val audioModeListener = AudioManager.OnModeChangedListener { mode ->
         DiagLog.add("手機", "聲音模式變成：" + AudioSnap.modeName(mode))
         GlassesLink.onAudioModeChanged()
+        onModeForPhoneCall(mode)
         if (hushRedoStream >= 0) main.postDelayed({ redoHushRestore() }, 2500L)
+    }
+
+    // 0.65.0 來電時讓開鏡片，改成也看「聲音模式」。
+    // 12-25 實測：電話響了，系統的「電話狀態」廣播沒有送到 GlassTalk（紀錄裡沒有任何［來電］那一行），
+    // 所以 12-23 做的「來電就把鏡片還給 Rokid」根本沒啟動：鏡片停在我們的畫面，鏡腿的點擊也被我們收走，JJ 接不了電話。
+    // 但同一時間「聲音模式變成：響鈴中」有收到。所以現在：
+    //   響鈴中 → 把我們的畫面收起來，鏡片跟鏡腿都還給 Rokid（跟點三下退下一樣是收畫面，但不動麥克風跟音量，免得電話變小聲）
+    //   一般電話通話中 → 繼續讓開
+    //   回到一般／網路語音通話（＝電話結束，Claude 的通話接回來）→ 1.5 秒後自己把字幕放回來（JJ：回來不用他點）
+    // 還分不出來的：LINE 那種網路電話接起來之後，聲音模式跟 Claude 的通話是同一種，會被當成電話結束、字幕提早回來。
+    private var ringSeen = false
+    private fun onModeForPhoneCall(mode: Int) {
+        when (mode) {
+            AudioManager.MODE_RINGTONE -> {
+                if (!Prefs.mirrorTranscript || TalkState.running) return
+                ringSeen = true
+                main.removeCallbacks(callEnd)
+                if (!GlassesLink.callShowing()) {
+                    DiagLog.add("來電", "聲音模式是響鈴中：鏡片跟鏡腿讓給 Rokid（電話狀態廣播沒先到，靠這條）")
+                    GlassesLink.setCall("來電")
+                }
+            }
+            AudioManager.MODE_IN_CALL -> {
+                if (GlassesLink.callShowing()) {
+                    ringSeen = true
+                    main.removeCallbacks(callEnd)
+                    DiagLog.add("來電", "電話接起來了：繼續讓開，等講完")
+                }
+            }
+            else -> {
+                if (ringSeen) {
+                    ringSeen = false
+                    main.postDelayed({ endCall("電話結束（聲音模式回到${AudioSnap.modeName(mode)}）") }, 1500L)
+                }
+            }
+        }
     }
 
     private val lastVolume = HashMap<Int, Int>()
@@ -2060,8 +2097,12 @@ class MirrorService : AccessibilityService() {
                 GlassesLink.setCall(who.take(16))
                 main.removeCallbacks(callEnd)
                 main.postDelayed(callEnd, 60_000L)
+            } else if (state == android.telephony.TelephonyManager.EXTRA_STATE_OFFHOOK) {
+                // 0.65.0：接起來不再馬上把字幕放回來（那樣講電話時我們又蓋回去）。繼續讓開，等掛斷。
+                if (GlassesLink.callShowing()) { main.removeCallbacks(callEnd); DiagLog.add("來電", "電話接起來了：繼續讓開，等講完") }
             } else {
-                endCall(if (state == android.telephony.TelephonyManager.EXTRA_STATE_OFFHOOK) "接起來了" else "掛斷或沒接")
+                ringSeen = false
+                endCall("掛斷或沒接")
             }
         }
     }
