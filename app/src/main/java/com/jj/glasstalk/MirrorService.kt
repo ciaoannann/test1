@@ -2095,6 +2095,38 @@ class MirrorService : AccessibilityService() {
         main.postDelayed({ showTranscript() }, 1500L)
         // Claude 的通話要等 Claude App 回到最前面才會接回來（12-25 實測：一直到手動打開才恢復）。
         for (d in longArrayOf(2500L, 6000L, 10_000L, 15_000L)) main.postDelayed({ resumeClaudeAfterCall() }, d)
+        // 0.66.1（只多記，不改行為）：掛斷後 Claude 在最前面，語音卻 22 秒沒接回來，要等手機重新亮起來才恢復。
+        // 現有紀錄看不出卡在哪，所以掛斷後 40 秒內每 2 秒記一次手機的狀態。
+        for (i in 0..20) main.postDelayed({ afterCallSnapshot(i * 2) }, 300L + i * 2000L)
+    }
+
+    private fun afterCallSnapshot(sec: Int) {
+        try {
+            val pm = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+            val km = getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
+            val dm = getSystemService(Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager
+            val dstate = try { dm.getDisplay(0)?.state ?: -1 } catch (_: Throwable) { -1 }
+            val front = try { rootInActiveWindow?.packageName?.toString().orEmpty() } catch (_: Throwable) { "?" }
+            val wins = try {
+                windows.joinToString(" ") { w -> "[" + w.type + (if (w.isActive) "*" else "") + (if (w.isFocused) "f" else "") + " " + (w.root?.packageName ?: "無") + "]" }
+            } catch (_: Throwable) { "?" }
+            val labels = ArrayList<String>()
+            fun walk(n: AccessibilityNodeInfo?, depth: Int) {
+                if (n == null || depth > 25 || labels.size >= 14) return
+                if (n.isClickable) {
+                    val l = (n.contentDescription ?: n.text)?.toString()?.trim().orEmpty()
+                    if (l.isNotEmpty() && l.length <= 14) labels.add(l + (if (n.isCheckable) (if (n.isChecked) "✓" else "✗") else "") + (if (n.isEnabled) "" else "(灰)"))
+                }
+                for (j in 0 until n.childCount) walk(try { n.getChild(j) } catch (_: Throwable) { null }, depth + 1)
+            }
+            walk(findClaudeRoot(), 0)
+            DiagLog.add("來電", "掛斷後 $sec 秒：螢幕亮=" + pm.isInteractive + " 顯示器狀態=" + dstate +
+                " 鎖定畫面=" + km.isKeyguardLocked + " 裝置上鎖=" + km.isDeviceLocked +
+                " 聲音模式=" + AudioSnap.modeName(audioMode()) + " 口袋=" + (pocketView != null) +
+                " 最前面=" + front + " 視窗=" + wins + " Claude上的按鈕=" + labels.joinToString("、"))
+        } catch (t: Throwable) {
+            DiagLog.add("來電", "掛斷後 $sec 秒：記狀態出錯 ${t.javaClass.simpleName}")
+        }
     }
 
     /** 電話結束後：Claude 不在最前面就叫回來；通話接回來了、麥克風還關著（而且響鈴前是開的）就幫忙按開。 */
