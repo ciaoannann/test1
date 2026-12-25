@@ -113,6 +113,7 @@ class MirrorService : AccessibilityService() {
         private const val HEARTBEAT_INTERVAL_MS = 30_000L
         private const val WATCH_INTERVAL_MS = 2_000L
         private const val SYS_COVER_HOLD_MS = 15_000L
+        private const val CALL_END_HOLD_MS = 20_000L
         private const val OFF_SCREEN_HINT_MS = 4_000L
 
         /** 就算系統沒通知畫面有變，也每隔這麼久自己去看一次。 */
@@ -260,8 +261,23 @@ class MirrorService : AccessibilityService() {
     // 現在：在口袋模式、還在語音通話中、蓋上來的是系統畫面 → 最多撐 15 秒。Claude 回來就當沒事；超過才照舊離開。
     // 自己切去別的 App、掛掉通話、長按解除、螢幕被關掉，都不受這條影響，照舊馬上離開。
     private var sysCoverSince = 0L
+    private var phoneHoldNoted = false
+    private var callEndedAt = 0L
+    private var micOnAtRing = false
+    private var lastPhoneKeyAt = 0L
     private fun systemCoverHold(): Boolean {
-        if (pocketView == null) { sysCoverSince = 0L; return false }
+        if (pocketView == null) { sysCoverSince = 0L; phoneHoldNoted = false; return false }
+        // 0.66.0：一般電話進來、講電話、剛掛掉的那 20 秒，蓋在 Claude 上面的是來電／通話畫面或系統畫面，
+        // 一樣不算「離開 Claude App」。12-25 實測：電話一結束口袋模式就被踢掉，鏡片空掉，要自己再進一次。
+        if (GlassesLink.callShowing() || System.currentTimeMillis() - callEndedAt < CALL_END_HOLD_MS) {
+            if (!phoneHoldNoted) {
+                phoneHoldNoted = true
+                DiagLog.add("口袋", "電話進來／講電話／剛掛掉：口袋模式先撐著（掛掉後最多再撐 ${CALL_END_HOLD_MS / 1000} 秒）")
+            }
+            sysCoverSince = 0L
+            return true
+        }
+        phoneHoldNoted = false
         val pkg = try { rootInActiveWindow?.packageName?.toString().orEmpty() } catch (_: Throwable) { "" }
         if (pkg != "com.android.systemui" || !callActive()) { sysCoverSince = 0L; return false }
         val now = System.currentTimeMillis()
@@ -402,6 +418,7 @@ class MirrorService : AccessibilityService() {
                 ringSeen = true
                 main.removeCallbacks(callEnd)
                 if (!GlassesLink.callShowing()) {
+                    micOnAtRing = GlassesLink.micOn && !GlassesLink.parked
                     DiagLog.add("來電", "聲音模式是響鈴中：鏡片跟鏡腿讓給 Rokid（電話狀態廣播沒先到，靠這條）")
                     GlassesLink.setCall("來電")
                 }
@@ -1834,6 +1851,18 @@ class MirrorService : AccessibilityService() {
             DiagLog.add("鏡腿", if (lastTouchAt == 0L || gap > 5000L) "碰一下" else "碰一下（距上一下 $gap 毫秒）")
             lastTouchAt = now
         }
+        // 0.66.0：一般電話響著／講著的時候，鏡腿是給電話用的（跟 Rokid 來電畫面寫的一樣：單擊接聽、連擊拒絕）。
+        // 12-25 實測：鍵有放給 Rokid，Rokid 的畫面也出來了，可是它接不起來（原因沒查到）。所以由手機這邊自己接：
+        // 用 root 送「接聽鍵／掛斷鍵」給手機，等於按了藍牙耳機上的接聽鈕。這段時間不叫字幕、不算連點三下。
+        if (GlassesLink.callShowing()) {
+            val mode = audioMode()
+            val ringing = mode == AudioManager.MODE_RINGTONE
+            val talking = mode == AudioManager.MODE_IN_CALL
+            if (key == "KEY_ENTER" && ringing) phoneKey(5, "接聽")
+            else if (key == "KEY_BACK" && ringing) phoneKey(6, "拒接")
+            else if (key == "KEY_BACK" && talking) phoneKey(6, "掛斷")
+            return
+        }
         if (!TalkState.running && tripleTap(key, now)) {
             val park = !GlassesLink.parked
             DiagLog.add("鏡腿", (if (park) "連點三下：退出鏡片，交還給 Rokid" else "連點三下：回到鏡片") + "（三下的間隔：$lastTripleGaps）")
@@ -2062,7 +2091,50 @@ class MirrorService : AccessibilityService() {
         DiagLog.add("來電", "來電畫面收掉（$why）")
         GlassesLink.setCall(null)
         transcriptShown = ""
+        callEndedAt = System.currentTimeMillis()
         main.postDelayed({ showTranscript() }, 1500L)
+        // Claude 的通話要等 Claude App 回到最前面才會接回來（12-25 實測：一直到手動打開才恢復）。
+        for (d in longArrayOf(2500L, 6000L, 10_000L, 15_000L)) main.postDelayed({ resumeClaudeAfterCall() }, d)
+    }
+
+    /** 電話結束後：Claude 不在最前面就叫回來；通話接回來了、麥克風還關著（而且響鈴前是開的）就幫忙按開。 */
+    private fun resumeClaudeAfterCall() {
+        if (GlassesLink.callShowing() || callEndedAt == 0L) return
+        if (System.currentTimeMillis() - callEndedAt > CALL_END_HOLD_MS) return
+        try {
+            if (!claudeOnScreen()) {
+                val it = packageManager.getLaunchIntentForPackage("com.anthropic.claude")
+                if (it == null) { DiagLog.add("來電", "電話結束：找不到 Claude App 的啟動方式"); return }
+                it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                startActivity(it)
+                DiagLog.add("來電", "電話結束：Claude 不在最前面，叫它回來（手機鎖著的話叫不回來，要先解鎖）")
+                return
+            }
+            if (!micOnAtRing || GlassesLink.parked) return
+            if (audioMode() != AudioManager.MODE_IN_COMMUNICATION) return
+            if (GlassesLink.micOn) { micOnAtRing = false; return }
+            val r = setCallMute(false)
+            DiagLog.add("來電", "電話結束：Claude 的麥克風還關著，響鈴前是開的 → $r")
+            if (r.startsWith("已取消靜音")) micOnAtRing = false
+        } catch (t: Throwable) {
+            DiagLog.add("來電", "電話結束後接回 Claude 出錯：${t.javaClass.simpleName}")
+        }
+    }
+
+    private fun phoneKey(code: Int, what: String) {
+        val now = System.currentTimeMillis()
+        if (now - lastPhoneKeyAt < 1500L) return
+        lastPhoneKeyAt = now
+        DiagLog.add("來電", "鏡腿：$what（送按鍵 $code 給手機）")
+        Thread {
+            val r = try {
+                val p = ProcessBuilder("su", "-c", "input keyevent $code").redirectErrorStream(true).start()
+                val out = p.inputStream.bufferedReader().readText().trim().take(80)
+                val ok = p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)
+                if (!ok) { p.destroy(); "5 秒沒回應" } else "結束碼 ${p.exitValue()}" + (if (out.isEmpty()) "" else "｜$out")
+            } catch (t: Throwable) { "出錯：${t.javaClass.simpleName}" }
+            DiagLog.add("來電", "鏡腿：$what 送出的結果：$r")
+        }.start()
     }
 
     /** 通訊錄裡找得到就回名字，找不到回 null。沒有聯絡人權限也回 null。名字只拿來顯示，不寫進紀錄。 */
