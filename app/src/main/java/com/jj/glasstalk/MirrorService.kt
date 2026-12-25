@@ -2410,6 +2410,17 @@ class MirrorService : AccessibilityService() {
     }
 
     private val pocketExitRunnable = Runnable { exitPocket("長按解除") }
+    private var pocketTouchAt = 0L
+    private fun touchInfo(e: MotionEvent, v: View): String = try {
+        val w = v.width.coerceAtLeast(1); val h = v.height.coerceAtLeast(1)
+        val tool = when (e.getToolType(0)) {
+            MotionEvent.TOOL_TYPE_FINGER -> "手指"; MotionEvent.TOOL_TYPE_STYLUS -> "筆"
+            MotionEvent.TOOL_TYPE_MOUSE -> "滑鼠"; else -> "不明(" + e.getToolType(0) + ")"
+        }
+        "位置 橫" + (e.x * 100 / w).toInt() + "% 直" + (e.y * 100 / h).toInt() + "%，面積 " + "%.3f".format(e.size) +
+            "，力道 " + "%.2f".format(e.pressure) + "，接觸長短軸 " + e.touchMajor.toInt() + "/" + e.touchMinor.toInt() +
+            "，" + tool + "，同時 " + e.pointerCount + " 點，來源裝置 " + e.deviceId + "，充電中=" + GlassesLink.phoneCharging()
+    } catch (t: Throwable) { "讀不到（" + t.javaClass.simpleName + "）" }
 
     /**
      * 0.57.0：GlassTalk 被重啟之前如果在口袋模式（兩分鐘內還有心跳），起來後自己回口袋模式。
@@ -2468,8 +2479,14 @@ class MirrorService : AccessibilityService() {
                         view.text = "繼續按住…"
                         view.setTextColor(POCKET_LIT)
                         main.postDelayed(pocketExitRunnable, POCKET_EXIT_HOLD_MS)
+                        // 0.66.2（只多記）：JJ 沒碰手機，口袋模式卻被「長按解除」（12-25 已經第四次）。
+                        // 記下每次碰到螢幕的位置、面積、力道、是手指還是別的，才分得出是腿隔著布、充電亂感應，還是真的手指。
+                        pocketTouchAt = System.currentTimeMillis()
+                        DiagLog.add("口袋", "螢幕被碰到：" + touchInfo(event, view))
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        DiagLog.add("口袋", "螢幕放開（" + (if (event.actionMasked == MotionEvent.ACTION_UP) "放開" else "被系統取消") +
+                            "），按了 ${System.currentTimeMillis() - pocketTouchAt} 毫秒：" + touchInfo(event, view))
                         main.removeCallbacks(pocketExitRunnable)
                         view.text = POCKET_HINT
                         view.setTextColor(POCKET_DIM)
