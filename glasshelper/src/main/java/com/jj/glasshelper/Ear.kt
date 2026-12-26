@@ -14,6 +14,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.BatteryManager
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.SystemClock
 import com.k2fsa.sherpa.onnx.OnlineModelConfig
 import com.k2fsa.sherpa.onnx.OnlineRecognizer
@@ -25,11 +26,11 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
- * 0.25.0 小幫手自己聽一句話：「回 Claude」（JJ 12-26 10:49 想到的）。
+ * 0.25.0 小幫手自己聽一句話：「回 Claude」（JJ 12-26 10:49 想到的）、「Hey Claude」（安安 12-26 12:18 想的，0.26.0）。
  *
  * - 只有人退到 Rokid 那邊、手機說「開始聽」（EAR ON）才聽；一回來（EAR OFF）、跟手機斷線、或聽滿一小時，就關掉麥克風。
  * - 聲音只在眼鏡的記憶體裡過一下就丟掉，不存檔、不送出去。送給手機的只有「聽到了」，跟次數、電量這些數字；
- *   開頭像「回…」但沒認到的短句，會把聽到的音（拼音）送去寫紀錄，拿來調準。
+ *   開頭像「回…」「Hey…」但沒認到的短句，會把聽到的音（拼音）送去寫紀錄，拿來調準。
  * - 省電：先看有沒有聲音，有聲音才切成一句一句，而且只有短的（0.4 到 3.5 秒）才拿去認。長篇講話、講電話不會拿去認。
  * - 辨識用 sherpa-onnx（Apache 2.0）的小模型，放在小幫手裡面，不用網路。
  */
@@ -45,6 +46,11 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
         private const val LIMIT_MS = 3_600_000L
         private const val STAT_MS = 300_000L
         private const val DIR = "kws"
+        // 0.26.0：旁邊有人講話的時候，四周的聲音一直不停，句子切不開。12-26 12:10 在早餐店講了好幾次都沒回來。
+        // 戴眼鏡的人離麥克風近，聲音大很多，所以看「比這一句最大聲的小了多少」：小 12 分貝以上就當作他停下來了；
+        // 忽然大了 8 分貝就當作他開口了，前面旁邊人的聲音不要。合成的人聲試過：旁邊有人聲時 50 次從認到 9 次變成 38 次。
+        private const val JUMP_DB = 8.0
+        private const val DROP_DB = 12.0
     }
 
     @Volatile private var gen = 0
@@ -81,7 +87,12 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
         val t0 = SystemClock.elapsedRealtime()
         val b0 = batt()
         var tried = 0; var tooLong = 0; var hits = 0; var cpuMs = 0L
-        fun stat(tag: String) = say("EAR $tag mins=${(SystemClock.elapsedRealtime() - t0) / 60_000} tried=$tried long=$tooLong hits=$hits ms=$cpuMs batt=$b0>${batt()}")
+        var frames = 0L; var recAt = 0L
+        val pm = svc.getSystemService(Context.POWER_SERVICE) as PowerManager
+        fun lens() = if (try { pm.isInteractive } catch (_: Throwable) { true }) "on" else "off"
+        // lost＝這段時間少收到幾毫秒的聲音（鏡片暗掉之後眼鏡如果睡著，這個數字會變大）
+        fun stat(tag: String) = say("EAR $tag mins=${(SystemClock.elapsedRealtime() - t0) / 60_000} tried=$tried long=$tooLong hits=$hits ms=$cpuMs batt=$b0>${batt()} lost=${if (recAt == 0L) 0 else SystemClock.elapsedRealtime() - recAt - frames * 100} lens=${lens()}")
+        var wake: PowerManager.WakeLock? = null
         try {
             asr = load()
             val loadMs = SystemClock.elapsedRealtime() - t0
@@ -89,7 +100,11 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
             val fgs = MicService.up(svc)
             rec = open()
             if (rec == null) { say("EAR ERR microphone did not open"); return }
-            say("EAR on load=${loadMs}ms fgs=$fgs batt=$b0")
+            // 鏡片暗掉之後也要繼續聽：不讓眼鏡睡著（鏡片照樣會暗，只是處理器醒著）
+            wake = try { pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "glasshelper:ear").apply { setReferenceCounted(false); acquire(LIMIT_MS + 60_000L) } } catch (_: Throwable) { null }
+            say("EAR on load=${loadMs}ms fgs=$fgs batt=$b0 awake=${wake != null}")
+            recAt = SystemClock.elapsedRealtime()
+            var lensWas = lens(); var lensAt = 0L
 
             val buf = ShortArray(FRAME)
             var have = 0
@@ -97,7 +112,7 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
             val pre = ArrayDeque<FloatArray>()
             val cur = ArrayList<FloatArray>()
             var talking = false
-            var loudN = 0; var quietN = 0
+            var loudN = 0; var quietN = 0; var peak = -120.0
             var lastData = SystemClock.elapsedRealtime()
             var statAt = t0 + STAT_MS
             while (my == gen) {
@@ -111,18 +126,24 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
                 have += k
                 if (have < FRAME) continue
                 have = 0
+                frames++
+                if (now - lensAt > 1000L) { lensAt = now; val l = lens(); if (l != lensWas) { lensWas = l; say("EAR lens $l") } }
                 val f = FloatArray(FRAME); var sum = 0.0
                 for (i in 0 until FRAME) { val v = buf[i] / 32768f; f[i] = v; sum += v * v }
                 val db = 20 * log10(max(1e-6, sqrt(sum / FRAME)))
                 floor = if (db < floor) floor * 0.7 + db * 0.3 else min(floor + 0.15, db)
-                val loud = db > max(-58.0, floor + 12)
+                val gate = max(-58.0, floor + 12)
                 if (!talking) {
                     pre.addLast(f); while (pre.size > PRE + 1) pre.removeFirst()
-                    if (loud) { talking = true; cur.clear(); cur.addAll(pre); pre.clear(); loudN = 1; quietN = 0 }
+                    if (db > gate) { talking = true; cur.clear(); cur.addAll(pre); pre.clear(); loudN = 1; quietN = 0; peak = db }
                     continue
                 }
+                if (db > peak + JUMP_DB && cur.size > PRE + 2) {
+                    val keep = cur.takeLast(PRE); cur.clear(); cur.addAll(keep); loudN = 0; quietN = 0
+                }
+                peak = max(peak, db)
                 if (cur.size <= MAX_FRAMES) cur.add(f)       // 太長的不留，反正不認
-                if (loud) { loudN++; quietN = 0 } else quietN++
+                if (db > max(gate, peak - DROP_DB)) { loudN++; quietN = 0 } else quietN++
                 if (quietN < QUIET) continue
                 talking = false
                 if (cur.size > MAX_FRAMES) { tooLong++; cur.clear(); continue }
@@ -132,8 +153,8 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
                 cur.clear()
                 cpuMs += SystemClock.elapsedRealtime() - c0
                 tried++
-                if (EarWords.hit(heard)) { hits++; say("EAR hit ms=${SystemClock.elapsedRealtime() - c0} [$heard]") }
-                else if (EarWords.near(heard)) say("EAR near [$heard]")
+                if (EarWords.hit(heard)) { hits++; say("EAR hit ms=${SystemClock.elapsedRealtime() - c0} lens=$lensWas db=${peak.toInt()} [$heard]") }
+                else if (EarWords.near(heard)) say("EAR near lens=$lensWas db=${peak.toInt()} [$heard]")
             }
         } catch (t: Throwable) {
             say("EAR ERR ${t.javaClass.simpleName} ${(t.message ?: "").take(80)}")
@@ -141,6 +162,7 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
             try { rec?.stop() } catch (_: Throwable) {}
             try { rec?.release() } catch (_: Throwable) {}
             MicService.down(svc)
+            try { wake?.release() } catch (_: Throwable) {}
             try { asr?.release() } catch (_: Throwable) {}
             live = false
             stat("off")
@@ -195,7 +217,7 @@ class MicService : Service() {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.createNotificationChannel(NotificationChannel("mic", "聽一句話", NotificationManager.IMPORTANCE_MIN))
             val note = Notification.Builder(this, "mic")
-                .setContentTitle("設定小幫手：在聽「回 Claude」")
+                .setContentTitle("設定小幫手：在聽「Hey Claude」")
                 .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
                 .build()
             startForeground(9, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
