@@ -2355,7 +2355,9 @@ class MirrorService : AccessibilityService() {
     }
 
     private fun pressVoice(my: Int) {
-        val until = System.currentTimeMillis() + 14_000L
+        val from = System.currentTimeMillis()
+        var until = from + 14_000L
+        var busy = false
         var pressed = false
         var names = emptyList<String>()
         main.post(object : Runnable {
@@ -2373,14 +2375,21 @@ class MirrorService : AccessibilityService() {
                         if (audioMode() == AudioManager.MODE_IN_COMMUNICATION && !AwayEar.voice) { DiagLog.add("口袋", "別的 App 正在通話，不開 Claude 的語音"); return }
                         val (n, b) = bottomButtons(root)
                         names = n
+                        // 12-26 20:04 量到：Claude 正在回答的時候，「語音模式」那顆會換成「停止回應」，按不了。等它做完，最多等三分鐘
+                        if (b == null && !busy && n.any { it.contains("停止回應") }) {
+                            busy = true
+                            until = from + 180_000L
+                            DiagLog.add("口袋", "Claude 正在回答，還沒有「語音模式」那顆鈕：等它做完再按（最多三分鐘）")
+                        }
                         if (b != null) {
+                            until = System.currentTimeMillis() + 14_000L
                             pressed = clickUp(b)
                             DiagLog.add("口袋", "按「" + b.contentDescription + "」：" + (if (pressed) "按下去了" else "按不下去"))
                         }
                     }
                 }
                 if (System.currentTimeMillis() < until) main.postDelayed(this, 500L)
-                else DiagLog.add("口袋", (if (pressed) "按了，可是 14 秒內語音沒開起來" else "找不到開語音的鈕") + "。最下面那排：" + names.joinToString("、").ifEmpty { "（沒有）" })
+                else DiagLog.add("口袋", (if (pressed) "按了，可是 14 秒內語音沒開起來" else if (busy) "等了三分鐘，Claude 還在回答" else "找不到開語音的鈕") + "。最下面那排：" + names.joinToString("、").ifEmpty { "（沒有）" })
             }
         })
     }
