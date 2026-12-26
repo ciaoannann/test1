@@ -1667,6 +1667,7 @@ class MirrorService : AccessibilityService() {
         }
         walk(root, 0)
         val n = hit ?: run {   // 畫面上沒有那顆鈕＝沒在語音通話
+            try { noteBottom(root) } catch (_: Throwable) {}
             GlassesLink.setStatusIcons(mic = false)
             if (micHold) {
                 if (micGoneAt == 0L) micGoneAt = System.currentTimeMillis()
@@ -1758,6 +1759,8 @@ class MirrorService : AccessibilityService() {
 
     /** 小幫手聽到的口令。只有字幕沒出來、或說了「靜音」（Claude 聽不到，字幕也不會有）的時候才照做。 */
     private fun helperCmd(c: String) {
+        // 0.81.0：在 Rokid 那邊（或剛叫醒 Rokid 助理）說「進口袋」：一路做到底，見 allIn
+        if (c == "pocket" && GlassesLink.parked) { allIn("進口袋"); return }
         if (!AwayEar.on && !micHold) return
         if (GlassesLink.parked || GlassesLink.callShowing() || TalkState.running || Prefs.glassesOff) return
         val front = screenOn && claudeOnScreen()
@@ -2239,6 +2242,132 @@ class MirrorService : AccessibilityService() {
         tapTimes.clear()
         DiagLog.add("鏡腿", "用講的回來：小幫手聽到「回 Claude」（跟連點三下回來一樣）")
         doTripleToggle(false, now)
+        // 0.81.0：語音沒開的話，順便幫他開（語音本來就開著的，跟以前一樣只是回來）
+        if (mode != AudioManager.MODE_IN_COMMUNICATION) openVoice("回 Claude")
+    }
+
+    // ── 0.81.0：一句話從頭做到底：叫回 Claude、開語音、進口袋模式 ──
+    // JJ 12-26 19:34「每次都还要一直去调拿手机进到口袋模式…Cloud 语音模式有开没开，然后我自己去点，很麻烦。应该可以叫你点一点吧。」
+    // 19:36「我讲进口袋的话，如果手机画面是在别的 APP，就有办法调到 Cloud，然后帮我打开语音模式，然后进口袋模式，这样吗？」
+    // 語音沒開的時候小幫手平常不聽（不一直開著麥克風），所以先叫「Hi Rokid」：Rokid 自己的喚醒詞本來就一直在聽，它一醒，小幫手就開始聽。
+
+    private var voiceJob = 0
+    private var bottomSeen = HashSet<String>()
+
+    private fun allIn(how: String) {
+        val now = System.currentTimeMillis()
+        val mode = audioMode()
+        if (TalkState.running || Prefs.glassesOff || GlassCamera.on || now - lastToggleAt < 1500L) return
+        if (GlassesLink.callShowing() || mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_RINGTONE) {
+            DiagLog.add("口袋", "聽到「$how」，可是正在講電話或響鈴，不動"); return
+        }
+        lastToggleAt = now
+        tapTimes.clear()
+        if (GlassesLink.parked) doTripleToggle(false, now) else if (micHold) voiceUnmute(how)
+        openVoice(how)
+    }
+
+    /** 手機亮起來 → 解鎖了 → Claude 在最前面 → 語音開著 → 口袋模式。哪一步本來就好了就跳過。 */
+    private fun openVoice(how: String) {
+        val my = ++voiceJob
+        val pm = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
+        val dark = !pm.isInteractive
+        DiagLog.add("口袋", "「$how」：開語音、進口袋模式（螢幕=" + (if (dark) "暗" else "亮") + " 鎖著=" + km.isKeyguardLocked + " Claude在前面=" + claudeOnScreen() + " 聲音模式=" + AudioSnap.modeName(audioMode()) + "）")
+        if (dark) try {
+            @Suppress("DEPRECATION")
+            pm.newWakeLock(android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK or android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP, "glasstalk:voice").acquire(8_000L)
+        } catch (t: Throwable) { DiagLog.error("口袋", "叫不亮手機螢幕", t) }
+        val until = System.currentTimeMillis() + 30_000L
+        var told = false
+        main.postDelayed(object : Runnable {
+            override fun run() {
+                if (my != voiceJob) return
+                if (km.isKeyguardLocked) {
+                    // 鎖著的手機不去硬開。他按一下指紋，後面的就接著做
+                    if (!told) { told = true; DiagLog.add("口袋", "手機鎖著：等你按指紋，30 秒內解鎖就接著做") }
+                    if (System.currentTimeMillis() < until) main.postDelayed(this, 400L) else DiagLog.add("口袋", "30 秒內沒有解鎖，這次不做了")
+                    return
+                }
+                if (claudeOnScreen()) pressVoice(my) else bringClaude(pocket = false) { pressVoice(my) }
+            }
+        }, if (dark) 900L else 100L)
+    }
+
+    /** 語音畫面的麥克風鈕在不在（在＝語音開著）。 */
+    private fun voiceScreen(root: AccessibilityNodeInfo): Boolean {
+        var hit = false
+        fun walk(n: AccessibilityNodeInfo?, depth: Int) {
+            if (n == null || depth > 40 || hit) return
+            val label = (n.contentDescription ?: n.text)?.toString()?.trim().orEmpty()
+            if (label.length in 1..24 && n.isCheckable && muteKind(label) == 3) { hit = true; return }
+            for (i in 0 until n.childCount) walk(try { n.getChild(i) } catch (_: Throwable) { null }, depth + 1)
+        }
+        walk(root, 0)
+        return hit
+    }
+
+    /** 畫面最下面那一排按鈕的名字（只看按鈕自己的說明，不看對話的字）。回傳名字，跟認到的「開語音」那顆。 */
+    private fun bottomButtons(root: AccessibilityNodeInfo): Pair<List<String>, AccessibilityNodeInfo?> {
+        val screen = android.graphics.Rect(); root.getBoundsInScreen(screen)
+        val r = android.graphics.Rect()
+        val names = ArrayList<String>()
+        var hit: AccessibilityNodeInfo? = null
+        fun walk(n: AccessibilityNodeInfo?, depth: Int) {
+            if (n == null || depth > 40) return
+            val d = n.contentDescription?.toString()?.trim().orEmpty()
+            if (d.isNotEmpty() && d.length <= 24) {
+                n.getBoundsInScreen(r)
+                val low = screen.height() > 0 && r.centerY() - screen.top > screen.height() * 7 / 10
+                val tap = n.isClickable || n.parent?.isClickable == true
+                if (low && tap) {
+                    if (names.size < 14) names.add(d.take(16) + (if (n.isEnabled) "" else "(灰)"))
+                    if (hit == null && n.isEnabled && VoiceButton.matches(d)) hit = n
+                }
+            }
+            for (i in 0 until n.childCount) walk(try { n.getChild(i) } catch (_: Throwable) { null }, depth + 1)
+        }
+        walk(root, 0)
+        return names to hit
+    }
+
+    private fun pressVoice(my: Int) {
+        val until = System.currentTimeMillis() + 14_000L
+        var pressed = false
+        var names = emptyList<String>()
+        main.post(object : Runnable {
+            override fun run() {
+                if (my != voiceJob) return
+                val root = findClaudeRoot()
+                if (root != null) {
+                    if (voiceScreen(root)) {
+                        DiagLog.add("口袋", if (pressed) "語音開好了，進口袋模式" else "語音本來就開著，進口袋模式")
+                        if (pocketView == null) main.postDelayed({ if (claudeOnScreen()) enterPocket() }, 500L)
+                        return
+                    }
+                    if (!pressed) {
+                        // 別的 App 正在用通話的聲音（例如 LINE 電話）：不要去搶
+                        if (audioMode() == AudioManager.MODE_IN_COMMUNICATION && !AwayEar.voice) { DiagLog.add("口袋", "別的 App 正在通話，不開 Claude 的語音"); return }
+                        val (n, b) = bottomButtons(root)
+                        names = n
+                        if (b != null) {
+                            pressed = clickUp(b)
+                            DiagLog.add("口袋", "按「" + b.contentDescription + "」：" + (if (pressed) "按下去了" else "按不下去"))
+                        }
+                    }
+                }
+                if (System.currentTimeMillis() < until) main.postDelayed(this, 500L)
+                else DiagLog.add("口袋", (if (pressed) "按了，可是 14 秒內語音沒開起來" else "找不到開語音的鈕") + "。最下面那排：" + names.joinToString("、").ifEmpty { "（沒有）" })
+            }
+        })
+    }
+
+    /** 只看不按：語音沒開的時候，Claude 最下面那排按鈕叫什麼名字，有新的才記一行。用來對「開語音」那顆的真名。 */
+    private fun noteBottom(root: AccessibilityNodeInfo) {
+        if (bottomSeen.size > 30 || audioMode() != AudioManager.MODE_NORMAL) return
+        val (names, b) = bottomButtons(root)
+        if (names.isEmpty() || !bottomSeen.add(names.joinToString("、"))) return
+        DiagLog.add("口袋", "Claude 語音沒開，最下面那排：" + names.joinToString("、") + "；開語音那顆＝" + (b?.contentDescription ?: "還認不出來"))
     }
 
     // 量你實際怎麼點鏡腿：每碰一下都記「距上一下隔多久」。先量再訂規則，不用猜。
