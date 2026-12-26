@@ -27,7 +27,13 @@ import java.io.File
  */
 object RokidPhoto {
 
-    class Found(val uri: Uri, val name: String, val folder: String, val takenAt: Long, val why: String)
+    class Found(val uri: Uri, val name: String, val folder: String, val takenAt: Long, val why: String) {
+        /** 檔名裡的時間是眼鏡按下快門的時間；takenAt 是存進手機的時間。相減就是傳過來花多久。 */
+        fun delayText(): String = try {
+            val shot = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).parse(name.substring(4, 19))!!.time
+            "，從按快門到存進手機 ${(takenAt - shot) / 1000} 秒"
+        } catch (_: Throwable) { "" }
+    }
 
     private val NAME = Regex("^img-\\d{8}-\\d{6}-.*\\.jpe?g$", RegexOption.IGNORE_CASE)
     private val HI_ROKID = setOf("com.rokid.sprite.global.aiapp", "com.rokid.sprite.aiapp")
@@ -39,7 +45,7 @@ object RokidPhoto {
         context.checkSelfPermission(permission()) == PackageManager.PERMISSION_GRANTED
 
     /** 找不到就回 null。只記檔名和資料夾，不記照片內容。 */
-    fun newest(context: Context): Found? {
+    fun newest(context: Context, quiet: Boolean = false): Found? {
         val cols = arrayOf(
             MediaStore.Images.Media._ID,
             MediaStore.Images.Media.DISPLAY_NAME,
@@ -59,7 +65,8 @@ object RokidPhoto {
                 val name = c.getString(1).orEmpty()
                 val folder = c.getString(2).orEmpty()
                 val owner = c.getString(4).orEmpty()
-                val byFolder = folder.contains("rokid", ignoreCase = true)
+                // 只認 Hi Rokid 那個資料夾。12-26 紀錄：Rokid 探測存的鏡片截圖在 Pictures/RokidProbe，只看「rokid」會一起收進來
+                val byFolder = folder.contains("Hi Rokid", ignoreCase = true)
                 val byOwner = owner in HI_ROKID
                 val byName = NAME.matches(name)
                 if (!byFolder && !byOwner && !byName) continue
@@ -76,7 +83,7 @@ object RokidPhoto {
                 if (same.size >= 5) break
             }
         }
-        DiagLog.add("照片", "看了最新 $seen 張，認出 Rokid 拍的：" + same.joinToString(" / ").ifEmpty { "沒有" })
+        if (!quiet) DiagLog.add("照片", "看了最新 $seen 張，認出 Rokid 拍的：" + same.joinToString(" / ").ifEmpty { "沒有" })
         return hit
     }
 

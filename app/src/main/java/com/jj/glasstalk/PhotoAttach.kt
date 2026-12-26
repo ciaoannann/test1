@@ -35,9 +35,15 @@ object PhotoAttach {
     private var scrolls = 0
     private var openedDrawer = 0
     val running: Boolean get() = step != 0
+    private var onDone: ((Boolean) -> Unit)? = null
+    private var holdUntil = 0L
 
-    fun start() {
+    /** 正在帶照片（或剛做完、正在退回 Claude）：這幾秒 Claude 不在最前面是我們自己造成的，口袋模式跟鏡片上的字都先撐著。 */
+    fun holding(): Boolean = running || System.currentTimeMillis() < holdUntil
+
+    fun start(done: ((Boolean) -> Unit)? = null) {
         if (running) return
+        onDone = done
         handedOver = false
         scrolls = 0
         openedDrawer = 0
@@ -118,14 +124,18 @@ object PhotoAttach {
             5 -> {
                 if (!handedOver || front(s)?.startsWith(CLAUDE) != true) return
                 DiagLog.add("照片", "5 回到 Claude 了${took()}")
-                val total = (System.currentTimeMillis() - startedAt) / 100 / 10.0
+                go(6)
+            }
+            // 6. 看到「移除 img-…」那顆，才算照片真的掛上去了
+            6 -> {
+                if (find(s, CLAUDE) { d -> (d.startsWith("移除") || d.startsWith("Remove")) && d.contains("img-") } == null) return
+                DiagLog.add("照片", "6 照片掛上去了${took()}")
+                DiagLog.add("照片", "完成，總共 ${(System.currentTimeMillis() - startedAt) / 100 / 10.0} 秒")
                 step = 0
                 armedUntil = 0L
+                holdUntil = System.currentTimeMillis() + 2_000L
                 toast(s, "照片帶進來了，直接開口問")
-                DiagLog.add("照片", "完成，總共 $total 秒")
-                // 帶進來之後 Claude 的畫面長怎樣，留兩次紀錄，之後判斷「真的有掛上去」要靠它
-                main.postDelayed({ note(s, "帶進來 1 秒後") }, 1000L)
-                main.postDelayed({ note(s, "帶進來 4 秒後") }, 4000L)
+                finish(true)
             }
         }
     }
@@ -147,8 +157,16 @@ object PhotoAttach {
     private fun stop(why: String) {
         step = 0
         armedUntil = 0L
+        holdUntil = System.currentTimeMillis() + 4_000L
         DiagLog.add("照片", "停止：$why")
         service?.let { toast(it, why) }
+        finish(false)
+    }
+
+    private fun finish(ok: Boolean) {
+        val f = onDone
+        onDone = null
+        f?.invoke(ok)
     }
 
     private fun toast(s: AccessibilityService, text: String) {

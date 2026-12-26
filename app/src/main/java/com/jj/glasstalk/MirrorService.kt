@@ -267,6 +267,8 @@ class MirrorService : AccessibilityService() {
     private var lastPhoneKeyAt = 0L
     private fun systemCoverHold(): Boolean {
         if (pocketView == null) { sysCoverSince = 0L; phoneHoldNoted = false; return false }
+        // 0.68.0：我們自己去選照片的那幾秒，也不算離開 Claude
+        if (PhotoAttach.holding()) { sysCoverSince = 0L; return true }
         // 0.66.0：一般電話進來、講電話、剛掛掉的那 20 秒，蓋在 Claude 上面的是來電／通話畫面或系統畫面，
         // 一樣不算「離開 Claude App」。12-25 實測：電話一結束口袋模式就被踢掉，鏡片空掉，要自己再進一次。
         if (GlassesLink.callShowing() || System.currentTimeMillis() - callEndedAt < CALL_END_HOLD_MS) {
@@ -563,6 +565,7 @@ class MirrorService : AccessibilityService() {
         super.onServiceConnected()
         MirrorState.active = true
         PhotoAttach.service = this
+        PhotoVoice.onNote = { main.post { try { showTranscript() } catch (_: Throwable) {} } }
         DiagLog.add("鏡像", "無障礙服務已啟動")
         keepAlive()
         // 0.62.2：重啟前是退下的（12 小時內），就繼續退下：鏡片不搶回來，聲音、麥克風也維持退下時的樣子。
@@ -743,7 +746,7 @@ class MirrorService : AccessibilityService() {
             // 0.64.2：撐著的這幾秒，如果手機正插著電（＝充電動畫），鏡片上的字也先留著不清，不然會空一下像閃了一下。
             // 「讀不到 Claude 幾秒就清空鏡片」是 12-21 JJ 要的（離開 Claude 去看別的，舊字不要擋在眼前），那條照舊；
             // 這裡只幫充電動畫開例外：人沒離開，字還有用。
-            if (!(hold && GlassesLink.phoneCharging())) hintIfTalkingOffScreen()
+            if (!(hold && (GlassesLink.phoneCharging() || PhotoAttach.holding()))) hintIfTalkingOffScreen()
             if (quietScan) return
             issue("找不到 Claude 視窗")
             if (hold) return
@@ -1331,6 +1334,11 @@ class MirrorService : AccessibilityService() {
         }
         transcriptLive = live
         transcriptStep = step
+        // 0.68.0：只是旁聽，不改字幕。聽到指定那句就去帶照片（見 PhotoVoice）
+        PhotoVoice.heard(
+            if (live.isNotEmpty()) live else transcript.entries.lastOrNull { it.user }?.text.orEmpty(),
+            live.isNotEmpty(), transcript.lastSyncReset, callActive()
+        )
         if (now - transcriptLogAt > 10_000L) {
             transcriptLogAt = now
             logSnapshot(shape)
@@ -1446,6 +1454,9 @@ class MirrorService : AccessibilityService() {
             }
             body = plain.joinToString("\n").replace("\u0001", "").trim('\n', ' ')
             cardLine = cardLines.takeLast(2).joinToString("\n")
+            // 0.68.0：帶照片的提示，接在回答的最後一行
+            val photoLine = PhotoVoice.line()
+            if (photoLine.isNotEmpty()) body = if (body.isEmpty()) photoLine else body + "\n" + photoLine
             // 查「字不更新」用：只記筆數和位置（第幾筆、多長、放出幾個字），不記任何對話內容
             val dbg = transcript.debugTurn()
             if (dbg != lastTurnDebug) {
