@@ -1575,7 +1575,7 @@ echo "== 結束 =="
 
 
     // 探測裡帶的小幫手是哪一版（跟 glasshelper/build.gradle.kts 的 versionName 一樣）
-    private val HELPER_WANT = "0.33.0"
+    private val HELPER_WANT = "0.34.0"
 
     // 眼鏡上的小幫手比這裡帶的舊（或沒裝）才要裝。一樣新或更新就不動——
     // 12-25 踩到：探測是舊的、眼鏡上的小幫手比較新，硬裝會被眼鏡拒絕（VERSION_DOWNGRADE），整個流程卡在第一步。

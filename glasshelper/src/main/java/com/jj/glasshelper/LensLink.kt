@@ -38,7 +38,7 @@ class LensLink(private val svc: HelperService) {
 
     companion object {
         const val PORT = 47820
-        const val VERSION = "0.33.0"
+        const val VERSION = "0.34.0"
         const val GREEN = 0xFF40FF5E.toInt()
         const val DIM = 0xFF1E8A32.toInt()
     }
@@ -169,6 +169,7 @@ class LensLink(private val svc: HelperService) {
         out = s.getOutputStream()
         HelperService.note(svc, "鏡片連線：連上手機 $host")
         send("HELLO helper $VERSION ${stat()}")
+        send("WEAR ${if (worn) 1 else 0}")
         while (running) {
             val line = readLine(ins) ?: break
             val w = line.trim().split(' ')
@@ -312,6 +313,7 @@ class LensLink(private val svc: HelperService) {
         override fun onReceive(c: Context?, i: android.content.Intent?) {
             val on = i?.getStringExtra("glasses_take_state") ?: return
             worn = on != "0"
+            send("WEAR ${if (worn) 1 else 0}")
             if (!soft) return
             send(if (worn) "NOTE put on, battery stays up" else "NOTE taken off, letting the lens sleep")
             keepFlag(worn)
