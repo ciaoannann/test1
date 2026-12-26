@@ -253,9 +253,12 @@ object Prefs {
         get() = sp.getBoolean("mic_hold", false)
         set(v) = sp.edit().putBoolean("mic_hold", v).apply()
 
-    /** 0.82.0：語音沒開的時候，也請小幫手聽「Hey Claude」。設定裡可以關。 */
+    /**
+     * 語音沒開的時候，也請小幫手一直聽「Hey Claude」。預設關著。
+     * JJ 12-26 19:52 決定先不要：「你做回原本的样子好了啦。就是讲 Rocky 的先出来，然后我再说 Hey Cloud。」想試再從設定打開。
+     */
     var restEar: Boolean
-        get() = sp.getBoolean("rest_ear", true)
+        get() = sp.getBoolean("rest_ear", false)
         set(v) = sp.edit().putBoolean("rest_ear", v).apply()
 
     /** 0.79.0：停在別的 App 的時候說「靜音」，是從手機系統把麥克風關掉的。GlassTalk 被重啟也要記得開回來。 */
