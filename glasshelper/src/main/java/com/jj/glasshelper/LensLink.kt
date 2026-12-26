@@ -38,7 +38,7 @@ class LensLink(private val svc: HelperService) {
 
     companion object {
         const val PORT = 47820
-        const val VERSION = "0.34.1"
+        const val VERSION = "0.35.0"
         const val GREEN = 0xFF40FF5E.toInt()
         const val DIM = 0xFF1E8A32.toInt()
     }
@@ -352,7 +352,9 @@ class LensLink(private val svc: HelperService) {
             if (i?.action != android.content.Intent.ACTION_SCREEN_OFF) return
             if (view == null) return
             if (!keepOn) { send("NOTE lens went off while our blank screen was up (left alone)"); return }
-            if (soft) { send("NOTE lens went off while only the battery was up (left alone)"); return }
+            // 0.35.0：Rokid 的助理結束後六七秒會自己把鏡片關掉（12-26 19:17、20:04 都是），電量就跟著不見。
+            // 還戴著就叫醒，拿下來了才由它熄
+            if (soft && !worn) { send("NOTE lens went off while only the battery was up, glasses are off (left alone)"); return }
             val now = android.os.SystemClock.uptimeMillis()
             wakes.removeAll { now - it > 20_000L }
             if (wakes.size >= 4) { send("NOTE lens went off while captions were up; already woke it ${wakes.size} times in 20s, leaving it"); return }
