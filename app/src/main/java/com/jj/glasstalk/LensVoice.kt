@@ -69,6 +69,23 @@ object LensVoice {
     private val lineDone = HashMap<Cmd, Long>()
     private val bubbleDone = HashMap<Cmd, Long>()
 
+    // 0.79.0：字幕沒出來的時候，口令由眼鏡小幫手聽（見 AwayEar）。它做過的那一句，等字幕補出來的時候不要再做一次。
+    private val helperDone = HashMap<Cmd, Long>()
+
+    fun fromHelper(c: Cmd, pocket: Boolean) {
+        helperDone[c] = System.currentTimeMillis()
+        act(c, "小幫手聽到的", pocket)
+    }
+
+    /** 小幫手 20 秒內做過這一句：字幕上的同一句不再做。once＝泡泡（一句只會有一個），用掉就沒了。 */
+    private fun helperDid(c: Cmd, now: Long, once: Boolean): Boolean {
+        val at = helperDone[c] ?: return false
+        if (now - at > 20_000L) { helperDone.remove(c); return false }
+        if (once) helperDone.remove(c)
+        DiagLog.add("鏡像", "字幕也看到這句口令（$c），小幫手剛剛做過了，不重做")
+        return true
+    }
+
     /**
      * flow＝拿掉「正在做事」那一排字之後的對話，由上往下。
      * atEnd＝上一次看的時候，對話就停在最底（0.78.0）。本來就在最底，後面又多出來的就一定是剛講的，不用再管有沒有看到他在講話。
@@ -117,10 +134,10 @@ object LensVoice {
                 (now - headAt < 8_000L || (!old && now - spokeAt < 10_000L && now - otherAt > 10_000L))) bubble = parse(flow[i].text)
         }
         remember(flow, now)
-        line?.let { lineDone[it] = now; act(it, "講完那一行", pocket) }
+        line?.let { lineDone[it] = now; if (!helperDid(it, now, false)) act(it, "講完那一行", pocket) }
         bubble?.let { c ->
             bubbleDone[c] = now
-            if (now - (lineDone.remove(c) ?: 0L) > 6_000L) act(c, "泡泡", pocket)
+            if (!helperDid(c, now, true) && now - (lineDone.remove(c) ?: 0L) > 6_000L) act(c, "泡泡", pocket)
         }
     }
 

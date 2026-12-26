@@ -227,6 +227,9 @@ object HelperLink {
     @Volatile var onRec: (() -> Unit)? = null
     /** 現在要不要小幫手聽：人在 Rokid 那邊，或 JJ 說了「靜音」。小幫手重新連上的時候用。 */
     @Volatile var wantEar: () -> Boolean = { GlassesLink.parked }
+    /** 0.79.0：小幫手聽到其他口令（0.31.0 起）：mute、show、hide、pocket、leave。 */
+    @Volatile var onCmd: ((String) -> Unit)? = null
+    fun canHearCmd() = out != null && helperAtLeast(0, 31)
     fun canHearRec() = out != null && helperAtLeast(0, 27)
     @Volatile private var earOn = false
 
@@ -250,6 +253,7 @@ object HelperLink {
     private fun gotEar(l: String) {
         DiagLog.add("聽一句", l.take(160))
         if (l.startsWith("hit") && earOn) try { onEar?.invoke() } catch (_: Throwable) {}
+        if (l.startsWith("cmd ") && earOn) try { onCmd?.invoke(l.substring(4).substringBefore(' ')) } catch (_: Throwable) {}
         if (l.startsWith("rec") && earOn) try { onRec?.invoke() } catch (_: Throwable) {}
     }
 

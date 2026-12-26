@@ -253,6 +253,11 @@ object Prefs {
         get() = sp.getBoolean("mic_hold", false)
         set(v) = sp.edit().putBoolean("mic_hold", v).apply()
 
+    /** 0.79.0：停在別的 App 的時候說「靜音」，是從手機系統把麥克風關掉的。GlassTalk 被重啟也要記得開回來。 */
+    var sysMuted: Boolean
+        get() = sp.getBoolean("sys_muted", false)
+        set(v) = sp.edit().putBoolean("sys_muted", v).apply()
+
     /** 用 root 讀 Hi Rokid 寫在系統紀錄裡的眼鏡電量和充電狀態（比藍牙的數字準）。 */
     var rootBattery: Boolean
         get() = sp.getBoolean("root_battery", true)
