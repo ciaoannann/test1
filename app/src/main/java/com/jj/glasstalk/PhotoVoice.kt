@@ -25,7 +25,6 @@ object PhotoVoice {
 
     private var matchedText = ""
     private var matchedAt = 0L
-    private var used = false          // 這一句已經處理過了，要等 JJ 講了別的話才會再認
     private var first = true
     private var lastGiven = ""        // 已經帶進去過的那張，不重複帶
     private var waitUntil = 0L
@@ -45,35 +44,76 @@ object PhotoVoice {
         return PHRASE.matches(t)
     }
 
-    /** MirrorService 每讀一次畫面就把「JJ 正在講或最後講的那句」交過來。 */
-    fun heard(text: String, speaking: Boolean, screenChanged: Boolean, inCall: Boolean) {
+    // 0.69.1：自己看畫面，不看字幕那份對話紀錄。
+    // 12-26 09:25 JJ 連說兩次那句都沒反應：字幕那邊有一條規矩，最近 20 筆裡有一模一樣的使用者句子就當成「釘在最下面的副本」不收
+    //（Claude 在忙的時候真的會釘一份）。他早上說過同一句，後來再說就一直被丟掉。那條規矩對字幕是對的，不動它。
+    //
+    // 兩條路，哪一條先到都算：
+    //  1. 正在講的那一行，字剛好是整句，停住 0.6 秒、或話講完那一行消失了。
+    //  2. 畫面最下面多了一顆那句話的泡泡。用「它上面那一段是什麼」認是不是同一顆，捲動不會認錯。
+    private val seen = HashMap<String, Long>()      // 看過的泡泡 → 最後一次看到的時間
+    private val users = LinkedHashSet<String>()     // 看過的使用者句子，用來知道 JJ 是不是講了別的
+    private var pinned = false                      // 同一句同時有兩顆＝有一顆是釘著的副本，這段時間只信第 1 條路
+    private var lastFireAt = 0L
+    private var lastRunAt = 0L
+
+    /** MirrorService 每讀一次畫面叫一次。live＝JJ 正在講的那一行，blocks＝畫面上的對話，由上往下。 */
+    fun heard(live: String, blocks: List<Transcript.Block>, screenChanged: Boolean, inCall: Boolean) {
         val now = System.currentTimeMillis()
-        if (text.isBlank()) return
-        val hit = matches(text)
-        // 剛啟動、或換了對話時，畫面上本來就有的那句是舊的，不算剛講的
-        val old = (first || screenChanged) && !speaking
+        val old = first || screenChanged || now - lastRunAt > 5_000L    // 剛啟動、換了對話、離開一陣子才回來：畫面上原有的都算舊的
         first = false
-        if (hit && old) { used = true; matchedAt = 0L; return }
-        if (!hit) {
+        lastRunAt = now
+
+        // 1. 正在講的那一行
+        if (live.isNotBlank()) {
+            if (matches(live)) {
+                if (matchedAt == 0L || live != matchedText) { matchedText = live; matchedAt = now; if (inCall) main.postDelayed(settle, SETTLE_MS) }
+            } else {
+                matchedAt = 0L
+                otherWords()
+            }
+        } else if (matchedAt != 0L) {
             matchedAt = 0L
-            used = false
-            // JJ 開口問別的了，照片跟著送出去，提示就收掉
-            if (note.isNotEmpty() && !PhotoAttach.running && waitUntil == 0L) show("")
-            return
+            if (inCall) { remember(blocks, now); fire("講完那一行"); return }
         }
-        if (used || !inCall) return
-        if (matchedAt == 0L || text != matchedText) { matchedText = text; matchedAt = now; main.postDelayed(settle, SETTLE_MS); return }
-        if (now - matchedAt >= SETTLE_MS) fire()
+
+        // 2. 畫面上的泡泡
+        val at = blocks.indices.filter { blocks[it].user && matches(blocks[it].text) }
+        if (at.isEmpty()) pinned = false else if (at.size > 1) pinned = true
+        var fresh = false
+        if (at.size == 1 && !pinned && !old && inCall) {
+            val i = at[0]
+            if (i >= 1 && blocks.size - i <= 3 && key(blocks, i) !in seen) fresh = true
+        }
+        remember(blocks, now)
+        var other = false
+        for (b in blocks) if (b.user && users.add(b.text) && !old && !matches(b.text)) other = true
+        while (users.size > 60) users.remove(users.first())
+        if (other) otherWords()
+        if (fresh) fire("泡泡")
     }
 
-    private val settle = Runnable { if (!used && matchedAt != 0L && System.currentTimeMillis() - matchedAt >= SETTLE_MS) fire() }
+    private fun key(blocks: List<Transcript.Block>, i: Int) = blocks[i - 1].text + "\u0001" + blocks[i].text
 
-    private fun fire() {
-        used = true
-        matchedAt = 0L
+    private fun remember(blocks: List<Transcript.Block>, now: Long) {
+        for (i in 1 until blocks.size) if (blocks[i].user && matches(blocks[i].text)) seen[key(blocks, i)] = now
+        seen.entries.removeAll { now - it.value > 60_000L }
+    }
+
+    /** JJ 講了別的話，照片會跟著送出去，提示就收掉。 */
+    private fun otherWords() { if (note.isNotEmpty() && !PhotoAttach.running && waitUntil == 0L) show("") }
+
+    private val settle = Runnable {
+        if (matchedAt != 0L && System.currentTimeMillis() - matchedAt >= SETTLE_MS) { matchedAt = 0L; fire("正在講的那一行") }
+    }
+
+    private fun fire(how: String) {
+        // 同一句話兩條路都會到，差不到幾秒；八秒內只算一次
+        if (System.currentTimeMillis() - lastFireAt < 8_000L) return
+        lastFireAt = System.currentTimeMillis()
         val s = PhotoAttach.service ?: return
         if (PhotoAttach.running || waitUntil != 0L || GlassCamera.on) return
-        DiagLog.add("照片", "聽到「我現在看到的這是什麼」，口袋=" + GlassesLink.pocketOn)
+        DiagLog.add("照片", "聽到「我現在看到的這是什麼」（$how），口袋=" + GlassesLink.pocketOn)
         if (!RokidPhoto.allowed(s)) { DiagLog.add("照片", "還沒有讀照片的許可"); show("要先在手機允許讀照片"); return }
         if (GlassCamera.ready()) {
             // 0.69.0：直接打開 Rokid 的拍照預覽，拍好再去拿那一張

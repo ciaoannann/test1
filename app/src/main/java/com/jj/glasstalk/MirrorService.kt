@@ -1337,10 +1337,7 @@ class MirrorService : AccessibilityService() {
         transcriptLive = live
         transcriptStep = step
         // 0.68.0：只是旁聽，不改字幕。聽到指定那句就去帶照片（見 PhotoVoice）
-        PhotoVoice.heard(
-            if (live.isNotEmpty()) live else transcript.entries.lastOrNull { it.user }?.text.orEmpty(),
-            live.isNotEmpty(), transcript.lastSyncReset, callActive()
-        )
+        PhotoVoice.heard(live, blocks, transcript.lastSyncReset, callActive())
         if (now - transcriptLogAt > 10_000L) {
             transcriptLogAt = now
             logSnapshot(shape)
