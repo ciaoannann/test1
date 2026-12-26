@@ -335,6 +335,34 @@ object Temple {
         }
     }
 
+    // 0.69.2：在眼鏡上跑幾條「只看」的指令，把結果拿回來。指令都是程式裡寫死的（見 GlassBoot），不接受外面給的字。
+    // 連線的做法跟 screencap 一樣：鏡腿那條線沒在用無線偵錯時才自己連，看完就放掉。不要在主執行緒叫。連不上就回 null。
+    fun look(ctx: Context, cmds: List<String>): List<String>? = synchronized(capLock) {
+        try {
+            if (!importKey(ctx)) return@synchronized null
+            val d = adb ?: TempleAdb.get(ctx).also { adb = it }
+            val mine = !adbUp
+            if (mine) {
+                val t = Prefs.templeHost.takeIf { it.contains(':') } ?: Prefs.templeLast.takeIf { it.contains(':') } ?: return@synchronized null
+                val host = t.substringBeforeLast(':').trim()
+                val port = t.substringAfterLast(':').trim().toIntOrNull() ?: return@synchronized null
+                if (!isLocal(host)) return@synchronized null
+                try { d.disconnect() } catch (_: Throwable) {}
+                val ok = try { d.connect(host, port) } catch (_: Throwable) { false }
+                if (!ok) { DiagLog.add("重開機", "連不上眼鏡的無線偵錯，看不到原因"); return@synchronized null }
+            }
+            try {
+                val brand = ask(d, "getprop ro.product.brand; getprop ro.product.model", 6_000L)
+                if (!brand.contains("rokid", ignoreCase = true)) { DiagLog.add("重開機", "連到的不是 Rokid 眼鏡，不看"); return@synchronized null }
+                cmds.map { c -> String(ask(d, c, 15_000L).toByteArray(Charsets.ISO_8859_1), Charsets.UTF_8) }
+            } finally {
+                if (mine) try { d.disconnect() } catch (_: Throwable) {}
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     private val reKey = Regex("EV_KEY\\s+(KEY_[A-Z0-9_]+)\\s+DOWN")
 
     // 0.64.0：更新眼鏡上的小幫手，不用 JJ 動手（以前要他裝探測、再按「更新眼鏡上的小幫手」）。

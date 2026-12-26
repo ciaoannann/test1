@@ -243,6 +243,11 @@ object Prefs {
         get() = sp.getString("temple_last", "") ?: ""
         set(v) = sp.edit().putString("temple_last", v.trim()).apply()
 
+    /** 眼鏡上一次的開機編號。不一樣就是重開過機，見 GlassBoot。 */
+    var glassBootId: String
+        get() = sp.getString("glass_boot_id", "") ?: ""
+        set(v) = sp.edit().putString("glass_boot_id", v).apply()
+
     /** 用 root 讀 Hi Rokid 寫在系統紀錄裡的眼鏡電量和充電狀態（比藍牙的數字準）。 */
     var rootBattery: Boolean
         get() = sp.getBoolean("root_battery", true)
