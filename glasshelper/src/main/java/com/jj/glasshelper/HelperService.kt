@@ -177,6 +177,7 @@ class HelperService : AccessibilityService() {
                     if (sendQ.size < 50) sendQ.offer(name)
                     // 鏡片連線連著的時候，同一個鍵也走那條線送一份（原本那條廣播照舊，不受影響）
                     l?.send("KEY $name ${event.eventTime} pass")
+                    l?.cam?.key(name)
                 }
             }
         } catch (_: Exception) {
@@ -229,7 +230,8 @@ class HelperService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onAccessibilityEvent(e: AccessibilityEvent?) {
-        // 實際動作由 ticker 定時做，這裡不用處理
+        // 設定頁的動作由 ticker 定時做，這裡不用處理；拍照頁開著的時候要知道它開了沒、收了沒
+        if (e != null) try { lens?.cam?.event(e) } catch (_: Throwable) {}
     }
 
     private fun find(root: AccessibilityNodeInfo, words: List<String>): AccessibilityNodeInfo? {

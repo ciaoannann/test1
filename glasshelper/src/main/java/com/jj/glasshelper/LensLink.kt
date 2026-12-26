@@ -38,7 +38,7 @@ class LensLink(private val svc: HelperService) {
 
     companion object {
         const val PORT = 47820
-        const val VERSION = "0.22.0"
+        const val VERSION = "0.23.0"
         const val GREEN = 0xFF40FF5E.toInt()
         const val DIM = 0xFF1E8A32.toInt()
     }
@@ -49,6 +49,8 @@ class LensLink(private val svc: HelperService) {
     private val ui = Handler(Looper.getMainLooper())
     private var view: LensView? = null
     private val hider = Runnable { hide("timeout") }
+    /** 0.23.0：替手機打開／關掉 Rokid 自己的拍照頁 */
+    val cam = RokidCam(svc) { send(it) }
 
     fun start() {
         if (running) return
@@ -167,6 +169,10 @@ class LensLink(private val svc: HelperService) {
                 "PING" -> send("PONG " + w.getOrElse(1) { "" })
                 "STAT" -> send("STAT " + stat())
                 "HIDE" -> ui.post { hide("asked") }
+                "CAM" -> when (w.getOrNull(1)) {
+                    "OPEN" -> ui.post { hide("camera"); cam.open() }
+                    "CLOSE" -> ui.post { cam.close("asked") }
+                }
                 "SNAP" -> ui.post {
                     // 0.17.0：把小幫手自己現在畫在鏡片上的那張畫面，原樣畫一份成圖傳回手機。
                     // 不是截整個眼鏡的螢幕（那要多一項權限），只有小幫手自己畫的東西；

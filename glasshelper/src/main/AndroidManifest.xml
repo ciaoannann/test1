@@ -20,6 +20,8 @@
         tools:ignore="ProtectedPermissions" />
     <queries>
         <package android:name="com.rokid.os.sprite.record" />
+        <!-- 請眼鏡系統打開它自己的拍照頁 -->
+        <package android:name="com.rokid.os.sprite.assistserver" />
     </queries>
 
     <application
