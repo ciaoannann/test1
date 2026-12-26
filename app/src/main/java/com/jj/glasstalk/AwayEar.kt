@@ -24,10 +24,22 @@ object AwayEar {
     private var blindSince = 0L
     private var clearSince = 0L
 
-    fun sawClaudeMic() { voice = true; commGone = 0L }
+    // 0.84.0：最後一次在 Claude 畫面上看到麥克風鈕的時間。
+    // 12-26 20:14 JJ 說「去 Rokid 那邊」沒反應：Claude 自己把聲音出口換到「Glasses」那條，手機的聲音模式就從「通話」變回「一般」，
+    // 語音明明還開著，這裡卻以為語音停了，所有口令都不做。所以「語音開著沒」不能只看聲音模式，麥克風鈕還在就是開著。
+    private var seenAt = 0L
 
-    /** 每秒問一次。why＝為什麼讀不到字幕，讀得到就是 null。回傳：現在要不要小幫手聽。 */
-    fun tick(now: Long, comm: Boolean, phone: Boolean, blocked: Boolean, why: () -> String?): Boolean {
+    fun sawClaudeMic(now: Long = System.currentTimeMillis()) { voice = true; commGone = 0L; seenAt = now }
+
+    /** Claude 就在畫面上，可是沒有麥克風鈕。聲音模式也不是通話，那就是語音真的關了（換畫面閃一下的不算）。 */
+    fun noClaudeMic(now: Long, comm: Boolean) { if (!comm && voice && now - seenAt > 3_000L) voice = false }
+
+    /**
+     * 每秒問一次。why＝為什麼讀不到字幕，讀得到就是 null。回傳：現在要不要小幫手聽。
+     * sound＝語音的聲音還在走（聲音模式是通話，或 Claude 還在收音），由 MirrorService 判斷。
+     */
+    fun tick(now: Long, sound: Boolean, phone: Boolean, blocked: Boolean, why: () -> String?): Boolean {
+        val comm = sound || now - seenAt < 3_000L
         if (phone) voice = false
         if (comm) commGone = 0L
         else {

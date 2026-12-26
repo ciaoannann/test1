@@ -978,10 +978,14 @@ object GlassesLink {
         if (changed) main.post { if (helperActive()) pushHelper() }
     }
 
+    /** 0.84.0：語音開著，可是聲音模式不是通話（見 MirrorService.talking）。 */
+    @Volatile private var voiceOn = false
+    fun setVoice(on: Boolean) { if (on != voiceOn) { voiceOn = on; main.post { if (helperActive()) pushHelper() } } }
+
     /** 語音通話是不是進行中（聲音模式是通話）。 */
     private fun inVoiceCall(): Boolean = try {
         val am = appContext?.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
-        am != null && (am.mode == android.media.AudioManager.MODE_IN_COMMUNICATION)
+        voiceOn || (am != null && am.mode == android.media.AudioManager.MODE_IN_COMMUNICATION)
     } catch (_: Throwable) { false }
 
     /** 聲音模式變了（通話開始／結束）：狀態那一排要不要留跟著重算。 */

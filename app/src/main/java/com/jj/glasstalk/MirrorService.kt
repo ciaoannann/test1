@@ -188,7 +188,7 @@ class MirrorService : AccessibilityService() {
             lastPollAt = nowPoll
             val recent = System.currentTimeMillis() - lastClaudeEventAt < POLL_ACTIVE_WINDOW_MS
             // 剛啟動時還沒收過 Claude 的動靜，但只要手機正在語音通話中，也要去看
-            if (screenOn && (recent || callActive()) && !scanPosted) {
+            if (screenOn && (recent || talking()) && !scanPosted) {
                 quietScan = true
                 try {
                     scan()
@@ -281,7 +281,7 @@ class MirrorService : AccessibilityService() {
         }
         phoneHoldNoted = false
         val pkg = try { rootInActiveWindow?.packageName?.toString().orEmpty() } catch (_: Throwable) { "" }
-        if (pkg != "com.android.systemui" || !callActive()) { sysCoverSince = 0L; return false }
+        if (pkg != "com.android.systemui" || !talking()) { sysCoverSince = 0L; return false }
         val now = System.currentTimeMillis()
         if (sysCoverSince == 0L) {
             sysCoverSince = now
@@ -308,6 +308,21 @@ class MirrorService : AccessibilityService() {
     }
 
     /**
+     * 跟 Claude 的語音開著沒（0.84.0）。以前只看聲音模式是不是「通話」，可是 Claude 的聲音出口走「Glasses」那條的時候，
+     * 聲音模式是「一般」，語音照樣開著。所以再加一條：Claude 畫面上看得到麥克風鈕，之後聲音一直沒斷。
+     */
+    private fun talking(): Boolean = callActive() || AwayEar.voice
+
+    /** 有沒有 App 正在收音（只看有沒有，聽不到內容）。Claude 的聲音走「Glasses」那條時，靠這個知道語音還沒停。 */
+    private fun someoneRecording(): Boolean = try {
+        (getSystemService(Context.AUDIO_SERVICE) as AudioManager).activeRecordingConfigurations.any {
+            it.clientAudioSource == android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION ||
+                it.clientAudioSource == android.media.MediaRecorder.AudioSource.VOICE_COMMUNICATION ||
+                it.clientAudioSource == android.media.MediaRecorder.AudioSource.MIC
+        }
+    } catch (_: Throwable) { false }
+
+    /**
      * 語音對話在進行，但手機畫面不在 Claude App：這時讀不到字。
      * 與其讓鏡片停在舊的字，不如直接在鏡片上說清楚要做什麼。
      */
@@ -315,7 +330,7 @@ class MirrorService : AccessibilityService() {
         val now = System.currentTimeMillis()
         if (offScreenSince == 0L) offScreenSince = now
         if (hintShown || now - offScreenSince < OFF_SCREEN_HINT_MS) return
-        val talking = callActive() || now - lastClaudeEventAt < 20_000L
+        val talking = talking() || now - lastClaudeEventAt < 20_000L
         if (!talking || !screenOn || TalkState.running) return
         hintShown = true
         // 使用者說這個提示不用了：離開 Claude App 就把鏡片清空，回來自動接上
@@ -1362,15 +1377,15 @@ class MirrorService : AccessibilityService() {
         // 0.69.3：對話沒停在最底時，清單最下面那一段會比「正在講的那一行」還低，上面切清單的規矩就把那一行切掉了，等於沒聽到。
         // 這裡只給旁聽跟捲動用，另外找一次；字幕用的 live 不動。
         val spoken = live.ifEmpty { spokenLine(texts, tops, lefts, listEnd, screen, width) }
-        PhotoVoice.heard(spoken, blocks, transcript.lastSyncReset, callActive(), wasAtEnd)
+        PhotoVoice.heard(spoken, blocks, transcript.lastSyncReset, talking(), wasAtEnd)
         // 0.76.0：「正在做事」那一排右半邊的字（跟左半邊同一個高度）不是對話，聽口令的時候拿掉。字幕照舊
         val flow = flowAll.filter { (top, b) -> b.user || stepTops.none { kotlin.math.abs(it - top) <= 4 } }.map { it.second }
-        LensVoice.heard(spoken, blocks, transcript.lastSyncReset, callActive(), pocketView != null, flow, wasAtEnd)
+        LensVoice.heard(spoken, blocks, transcript.lastSyncReset, talking(), pocketView != null, flow, wasAtEnd)
         // 0.78.0：不在口袋模式的時候，記住這次對話是不是停在最底，下次多出一句口令時用得到。畫面有變才去看
         // 0.80.0：在口袋模式的時候把上次的記號也清掉。12-26 19:02 他剛離開口袋模式，畫面沒變，就一直沿用「不在最底」，
         // 說「顯示鏡片」明明看到了卻不做，要說第二次。還不在最底的時候每次都重看，不再沿用舊的
         if (pocketView != null) { wasAtEnd = false; endMark = "" }
-        else if (callActive()) {
+        else if (talking()) {
             val mark = flowAll.joinToString("|") { "${it.first}:${it.second.text.length}" }
             if (mark != endMark || !wasAtEnd) { endMark = mark; wasAtEnd = conversationAtEnd() }
         }
@@ -1425,7 +1440,7 @@ class MirrorService : AccessibilityService() {
 
     private fun followSpeech(line: String) {
         val now = System.currentTimeMillis()
-        if (line.isNotEmpty() && line != speechLast && callActive()) {
+        if (line.isNotEmpty() && line != speechLast && talking()) {
             if (now > speechUntil) { speechFrom = now; speechPages = 0 }
             speechUntil = now + 4_000L
         }
@@ -1667,6 +1682,7 @@ class MirrorService : AccessibilityService() {
         }
         walk(root, 0)
         val n = hit ?: run {   // 畫面上沒有那顆鈕＝沒在語音通話
+            AwayEar.noClaudeMic(System.currentTimeMillis(), callActive() || someoneRecording())
             try { noteBottom(root) } catch (_: Throwable) {}
             GlassesLink.setStatusIcons(mic = false)
             if (micHold) {
@@ -1818,7 +1834,8 @@ class MirrorService : AccessibilityService() {
     private fun awayTick() {
         val now = System.currentTimeMillis()
         val mode = audioMode()
-        val comm = mode == AudioManager.MODE_IN_COMMUNICATION
+        // 0.84.0：聲音走「Glasses」那條時聲音模式是「一般」，改看 Claude 還有沒有在收音
+        val comm = mode == AudioManager.MODE_IN_COMMUNICATION || (mode == AudioManager.MODE_NORMAL && AwayEar.voice && someoneRecording())
         val phone = mode == AudioManager.MODE_RINGTONE || mode == AudioManager.MODE_IN_CALL || GlassesLink.callShowing()
         val was = AwayEar.on
         var why = ""
@@ -1835,6 +1852,15 @@ class MirrorService : AccessibilityService() {
                 DiagLog.add("聽一句", "字幕讀得到了（或語音停了），小幫手不用再聽口令" + (if (micHold) "（還在靜音，繼續等「收音」）" else ""))
             }
         }
+        // 語音開著、可是聲音模式不是通話：記一行，也讓鏡片下面那排照「語音開著」畫
+        // 語音剛關掉的那幾秒也是「一般」，所以要連續 5 秒才算
+        if (AwayEar.voice && mode == AudioManager.MODE_NORMAL) { if (byBtnSince == 0L) byBtnSince = now } else byBtnSince = 0L
+        val byBtn = byBtnSince != 0L && now - byBtnSince >= 5_000L
+        if (byBtn != voiceByBtn) {
+            voiceByBtn = byBtn
+            DiagLog.add("麥克風", if (byBtn) "語音還開著，只是聲音模式不是通話（Claude 的聲音走「Glasses」那條，用手機的麥克風收音）：口令照樣聽" else "聲音模式跟語音又對上了（或語音停了）")
+        }
+        GlassesLink.setVoice(byBtn)
         restTick(now, mode)
         if (!sysMuted) return
         // 系統麥克風關著的時候，下面這幾種一定要開回來，不能一直關著
@@ -1853,12 +1879,14 @@ class MirrorService : AccessibilityService() {
         }
     }
 
+    private var voiceByBtn = false
+    private var byBtnSince = 0L
     private var restAskAt = 0L
 
     /** 語音沒開的時候要不要請小幫手聽「Hey Claude」（條件見 RestEar）。 */
     private fun restTick(now: Long, mode: Int) {
         val was = RestEar.on
-        val on = RestEar.tick(now, Prefs.restEar && HelperLink.canRestEar(), mode == AudioManager.MODE_NORMAL && !GlassesLink.callShowing(),
+        val on = RestEar.tick(now, Prefs.restEar && HelperLink.canRestEar(), mode == AudioManager.MODE_NORMAL && !AwayEar.voice && !GlassesLink.callShowing(),
             GlassesLink.parked || TalkState.running || Prefs.glassesOff || !Prefs.mirrorTranscript || GlassCamera.on || PhotoAttach.running || micHold || AwayEar.on,
             GlassesLink.battLevel())
         if (on != was) {
