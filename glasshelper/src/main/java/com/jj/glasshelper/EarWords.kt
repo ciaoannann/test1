@@ -3,7 +3,7 @@ package com.jj.glasshelper
 import java.text.Normalizer
 
 /**
- * 「回 Claude」「Hey Claude」認不認得。輸入是小模型聽到的音（拼音跟英文音標，用空白隔開），不是文字。
+ * 「回 Claude」「Hey Claude」跟其他口令認不認得。輸入是小模型聽到的音（拼音跟英文音標，用空白隔開），不是文字。
  *
  * 12-26 用 100 種合成人聲量過：在中文句子裡講 Claude，小模型多半聽成「k è d e」「k ào d e」「K L AW1 D」「k è l áo d é」這幾種，
  * 不是固定一種，所以用樣子去對，不是對一串固定的音。一定要整句就是這一句（前後有停頓）才算，句子中間提到不算。
@@ -62,6 +62,55 @@ object EarWords {
     private val REC2 = Regex("^$FILL(?:d a )?(?:k|t) ai (?:y i x ia )?m [ae]i [kc] e f eng(?: (?:y i|b a|a|l e|y i x ia))?$")
     private val REC3 = Regex("^$FILL(?:(?:q|x) u x iao|b u y ao|j ie ch u|g uan d iao) j ing y in(?: (?:l e|a|b a))?$")
 
+    // ── 0.31.0：手機讀不到字幕的時候，平常看字幕認的口令改由這裡聽（JJ 12-26 18:37「字幕没有出来的时候，口令就交给小帮手」） ──
+    // 用合成人聲唸過再訂的樣子，數字見踩坑紀錄。一樣要整句就是這一句才算。
+    private const val PRE = "(?:(?:h ao|a|en|e|o|ei|n a|n a g e|w o y ao|w o x iang|b ang w o|q ing|n i|x ian|j ian|t a|zh e|n a) )*"
+    private const val YX = "(?: y (?:i|in|ing) x (?:ia|iao|iang))?"
+    private const val END = "$YX(?: (?:l e|l a|l uo|l ou|l ao|a|b a|b ao|b an|b ang|b ai|o|ou|y e|y a|e|h e|r e|d e)){0,2}(?: w(?: ang| u| o)?)?$"
+    private const val PIAN = "(?:j|q|x) (?:ing|in) p (?:ian|in)(?: d e)?(?: h ua m ian)?"
+    private const val ZIMU = "z i m (?:u|o|ou)"
+    private val SHOW = Regex("^$PRE(?:(?:x|j|t) (?:ian|iang) sh (?:i|e)|(?:d|b) a k ai|k ai q i)$YX (?:$PIAN|$ZIMU)$END")
+    private val HIDE = Regex("^$PRE(?:g uan(?: d iao| b i)?|(?:sh|zh|s) ou (?:q i l ai|q i|j i|d iao)|y in c ang)$YX (?:$PIAN|$ZIMU)$END")
+    private val POCKET = Regex("^$PRE(?:(?:j in|x in|j ing|x ing|h ui)(?: r u| d ao| q u)? k ou d ai|(?:(?:j in|j in r u|k ai|d a k ai|k ai q i|q ie d ao|h ui d ao|y ong) )?(?:k|h|t) ou d ai m o (?:sh|x) i)(?: l i(?: m ian)?)?$END")
+    // Rokid 這個字，小模型會聽成 R AA K IY、w a k e、r uo k e、l uo j i 這幾種。後面一定要有「那邊／那裡」
+    private const val ROKID = "(?:(?:R|L) [A-Z]{2} K(?: [A-Z]{1,2}){0,3}|(?:l|r|w) (?:uo|ou|ao|a|u) (?:k (?:e|en|i)(?: (?:y i|d e|d i))?|(?:j|q) i)|(?:r (?:ang|ao|ong)|w ang) (?:t|n|k|y) i)"
+    private val LEAVE = Regex("^$PRE(?:(?:q|j|x|ch) (?:u|ue)|SH IY|T UW|h ui d ao|q ie d ao|t ui d ao|d ao) $ROKID (?:d e )?(?:n a (?:b ian|l i)|(?:N )?(?:AA|AH)(?: V)? B [A-Z]{2}(?: N)?)(?: q u)?(?: h e)?$END")
+    // 「靜音」要看聲調：第一聲開頭的是經營、金銀；後面不是第一、二聲的多半是精英、經驗
+    private val MUTE2 = Regex("^$PRE(?:j|x|q) (?:ing|iang|in|ian) y (?:in|ing|un|an)$END")
+    private val MUTE_AT = Regex("(?:^| )((?:j|x|q) (?:ing|iang|in|ian) y (?:in|ing|un|an))(?= |$)")
+    private val MUTE_TONE = Regex("^(?:(?:j|x) (?:\u00ecng|\u01d0ng|i\u00e0ng) y (?:\u012bn|\u00edn|\u01d0n|\u00f9n)|j (?:\u00ecn|\u01d0n|i\u00e0n) y \u012bn|j (?:\u00ecng|i\u00e0ng) y \u012bng)$")
+    private val MUTE_TONE_MORE = Regex("^(?:(?:j|x|q) (?:\u00ecng|\u01d0ng|i\u00e0ng|\u00ecn|\u01d0n|i\u00e0n) y (?:\u012bn|\u00edn|\u01d0n|\u012bng|\u00e1n|\u0101n|\u00fan|\u00f9n))$")
+    private val MICOFF = Regex("^$PRE(?:g uan(?: d iao| b i)?$YX m [ae]i [kc] e f eng|m [ae]i [kc] e f eng (?:g uan(?: d iao| b i| q i l ai| sh ang)?))$END")
+
+    private fun mute(t: String, f: String): Boolean {
+        if (MICOFF.matches(f)) return true
+        if (!MUTE2.matches(f)) return false
+        val m = MUTE_AT.findAll(f).lastOrNull() ?: return false
+        val skip = f.substring(0, m.groups[1]!!.range.first).trim().let { if (it.isEmpty()) 0 else it.split(' ').size }
+        val all = Normalizer.normalize(t, Normalizer.Form.NFC).trim().split(Regex("\\s+"))
+        val core = all.drop(skip).take(4).joinToString(" ")
+        // 「先靜音」「靜音嘍」這種前後多了字的，不會是別的話，聲調放寬一點
+        val more = Regex("^(?:l (?:ou|uo|ao)|b (?:a|ao|an|ang)|y i x)").containsMatchIn(f.split(' ').drop(skip + 4).joinToString(" ")) ||
+            Regex("(?:x ian|j ian|b ang w o) $").containsMatchIn(f.substring(0, m.groups[1]!!.range.first))
+        return MUTE_TONE.matches(core) || (more && MUTE_TONE_MORE.matches(core))
+    }
+
+    /** 是哪一句口令：mute、show、hide、pocket、leave；都不是就 null。「取消靜音」那種先由 rec() 認掉。 */
+    fun cmd(t: String): String? {
+        val f = fold(t)
+        return when {
+            mute(t, f) -> "mute"
+            SHOW.matches(f) -> "show"
+            HIDE.matches(f) -> "hide"
+            POCKET.matches(f) -> "pocket"
+            LEAVE.matches(f) -> "leave"
+            else -> null
+        }
+    }
+
+    // 很像口令、又沒認到的短句：只把聽到的音寫進紀錄，之後照他真正的唸法調
+    private val NEAR4 = Regex("^$PRE(?:(?:j|x|q|zh) (?:ing|iang|in|ian) y (?:in|ing|un|an|ang)(?: \\S+){0,2}|(?:x ian sh i|d a k ai|g uan)(?: \\S+){1,4} p (?:ian|in|iang)|k ou d ai m \\S+ .*|q u (?:R|L|r uo|l uo|w a|l ou) .*)$")
+
     private val NEAR3 = Regex("^(?:sh|s|zh|z) (?:ou|ao|u|ong) (?:y |i)")
 
     fun rec(t: String): Boolean { val f = fold(t); return REC.matches(f) || REC2.matches(f) || REC3.matches(f) }
@@ -70,7 +119,7 @@ object EarWords {
     fun near(t: String): Boolean {
         if (t.trim().split(' ').size !in 3..10) return false
         val f = fold(t)
-        if (NEAR3.containsMatchIn(f) || f.contains("m ai k e f")) return true
+        if (NEAR4.matches(f) || NEAR3.containsMatchIn(f) || f.contains("m ai k e f")) return true
         return NEAR.matches(f) || (NEAR2.matches(f) && !f.contains("k e y i"))
     }
 }
