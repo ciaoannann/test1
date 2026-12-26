@@ -567,6 +567,7 @@ class MirrorService : AccessibilityService() {
         PhotoAttach.service = this
         PhotoVoice.onNote = { main.post { try { showTranscript() } catch (_: Throwable) {} } }
         PhotoVoice.claudeReady = { screenOn && claudeOnScreen() }
+        LensVoice.onLeave = { main.post { voiceLeave() } }
         LensVoice.onChange = { main.post { try { showTranscript() } catch (_: Throwable) {} } }
         DiagLog.add("鏡像", "無障礙服務已啟動")
         keepAlive()
@@ -1906,6 +1907,17 @@ class MirrorService : AccessibilityService() {
         lastToggleAt = now
         tapTimes.clear()
         DiagLog.add("鏡腿", "連點三下（小幫手認到的，手機這邊沒湊滿三下）：退出鏡片，交還給 Rokid")
+        doTripleToggle(true, now)
+    }
+
+    /** 0.71.0：說「去 Rokid 那邊」。跟連點三下退出走同一段，差別只在是用講的。 */
+    private fun voiceLeave() {
+        val now = System.currentTimeMillis()
+        if (TalkState.running || Prefs.glassesOff || GlassesLink.parked) return
+        if (GlassesLink.callShowing() || GlassCamera.on || now - lastToggleAt < 1500L) return
+        lastToggleAt = now
+        tapTimes.clear()
+        DiagLog.add("鏡腿", "用講的退出鏡片，交還給 Rokid（跟連點三下一樣，回來要連點三下）")
         doTripleToggle(true, now)
     }
 
