@@ -15,7 +15,7 @@ object EarWords {
     private const val V = "(?:e|i|ian|ie|a|ei|iu|uo|ao|ou|ang|en|in|u)"
     private const val EN = "(?:K|G) L [A-Z]{2}(?: [A-Z]{1,2}){0,3}"
     private const val ZH = "(?:k (?:e|uo|a|ao|ou|ua|uang|an|ang|en)|g e(?= l ))(?: (?:er|ai|ao|a))?(?: [dtljzqn](?: $V)?)?(?: [dtln](?: (?:e|i|a|ie|ei))?)?"
-    private const val TAIL = "(?: (?:n|zh)(?: (?:a|e|ei))? b ian| N A[AE] B .{1,8})?(?: (?:l e|b a|a|l a|y e|h ao l e|y i x ia))?"
+    private const val TAIL = "(?: (?:n|zh)(?: (?:a|e|ei))? b ian| N A[AE] B .{1,8})?(?: (?:l e|b a|a|l a|l uo|l ou|o|ou|y e|h ao l e|y i x ia))?"
     private val RX = Regex("^$FILL(?:h (?:ui|ue|uei) (?:$TO)?|w ei d ao )(?:$EN|$ZH)$TAIL$")
     private val RX2 = Regex("^${FILL}w ei k (?:e|uo) l (?:ao|ou|uo)(?: d (?:e|i))?$")
     // 真的會講的別的話：課本、客廳、客人、考卷、看…
@@ -31,6 +31,8 @@ object EarWords {
     private const val BACK = "(?: (?:w o )?h ui l ai)?"
     private val RX3 = Regex("^$FILL(?:$HEI|$HAI|k e y i) (?:$EN|(?:K|K [A-Z]{2}) l ao d e|$LAO)$BACK$TAIL$")
     private val RX4 = Regex("^$FILL(?:$HEI $KD$BACK|$HAI k (?:e|uo|ao|ou) d (?:e|i|ie|ian)$BACK|(?:$HEI|$HAI) k (?:e|uo|ao|u|uang)(?: [dn] (?:e|i))? (?:w o )?h ui l ai)$TAIL$")
+    // 0.30.0：JJ 在診所、車上真的講過、沒認到的兩種：[ài k è ěr d]（13:57）、[HH EY1 K AW1 T]（16:01，少了 L 的音）
+    private val RX5 = Regex("^$FILL(?:$HAI|$HEI) (?:k (?:e|uo) er [dt]|K AW [DT](?: [A-Z]{1,2})?)$TAIL$")
     private val NEAR2 = Regex("^$FILL(?:$HEI|$HAI) [kKg] .*$")
 
     private val NEAR = Regex("^$FILL(?:h (?:ui|ue|uei)|w ei d ao) .*$")
@@ -43,7 +45,7 @@ object EarWords {
 
     fun hit(t: String): Boolean {
         val f = fold(t)
-        if (RX2.matches(f) || RX3.matches(f)) return true
+        if (RX2.matches(f) || RX3.matches(f) || RX5.matches(f)) return true
         if (RX4.matches(f) && !DENY.containsMatchIn(f)) return true
         if (!RX.matches(f) || DENY.containsMatchIn(f)) return false
         // 「會…的」是第四聲，「回」是第二聲：後半是中文腔的時候，要「回」才算（會考的、會靠的不算）
@@ -56,7 +58,7 @@ object EarWords {
     // 0.28.0：台灣口音常把「收」唸成「搜」，小模型會聽成 s ou、s ao、z ou、s ong。12-26 12:59 JJ 說了沒認到，13:04 唸捲舌的就認到。
     // 「所以」「左營」「噪音」不算
     private const val SHOU = "(?:(?:sh|s) (?:ou|ao|u|ong|uo)|(?:zh|z) ou) y (?:in|ing)"
-    private val REC = Regex("^$FILL(?:(?:k|p|t) ai sh i |k ai m ai |h ui f u )?$SHOU(?: $SHOU)?(?: (?:g e|l e|a|e|er|ai|an|b a|b an|b ao|b ang|n i|n e|n ian|y i|y i x ia))?$")
+    private val REC = Regex("^$FILL(?:(?:k|p|t) ai sh i |k ai m ai |h ui f u )?$SHOU(?: $SHOU)?(?: (?:g e|l e|l a|l uo|l ou|o|ou|a|e|er|ai|an|b a|b an|b ao|b ang|n i|n e|n ian|y i|y i x ia))?$")
     private val REC2 = Regex("^$FILL(?:d a )?(?:k|t) ai (?:y i x ia )?m [ae]i [kc] e f eng(?: (?:y i|b a|a|l e|y i x ia))?$")
     private val REC3 = Regex("^$FILL(?:(?:q|x) u x iao|b u y ao|j ie ch u|g uan d iao) j ing y in(?: (?:l e|a|b a))?$")
 
