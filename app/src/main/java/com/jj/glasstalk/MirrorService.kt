@@ -1272,6 +1272,7 @@ class MirrorService : AccessibilityService() {
     // ───────────── 字幕模式：自己記一份對話，鏡片上的字由這裡排 ─────────────
 
     private val transcript = Transcript()
+    private val stuckGuard = StuckGuard()
     private var transcriptBack = 0
     private var transcriptLive = ""
     private var transcriptStep = ""
@@ -1340,7 +1341,13 @@ class MirrorService : AccessibilityService() {
         }
         if (!lowestIsStep) step = ""
         val countBefore = transcript.entries.size
-        val changed = transcript.sync(blocks, captionsOn())
+        var changed = transcript.sync(blocks, captionsOn())
+        if (stuckGuard.stuck(System.currentTimeMillis(), pocketView != null, transcript.entries, blocks)) {
+            DiagLog.add("鏡像", "字幕卡住了：新的話一直排到舊話前面（共 ${transcript.entries.size} 筆）。重新接上")
+            transcript.entries.clear()
+            transcript.sync(blocks, captionsOn())
+            changed = true
+        }
         if (transcript.lastSyncAboveFresh > 0) {
             DiagLog.add("鏡像", "字幕：有 ${transcript.lastSyncAboveFresh} 段新的字長在卡片上面，當成剛講的話慢慢放，不跳過")
         }
