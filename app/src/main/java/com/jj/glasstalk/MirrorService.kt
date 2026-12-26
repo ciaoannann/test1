@@ -1358,7 +1358,13 @@ class MirrorService : AccessibilityService() {
         PhotoVoice.heard(spoken, blocks, transcript.lastSyncReset, callActive())
         // 0.76.0：「正在做事」那一排右半邊的字（跟左半邊同一個高度）不是對話，聽口令的時候拿掉。字幕照舊
         val flow = flowAll.filter { (top, b) -> b.user || stepTops.none { kotlin.math.abs(it - top) <= 4 } }.map { it.second }
-        LensVoice.heard(spoken, blocks, transcript.lastSyncReset, callActive(), pocketView != null, flow)
+        LensVoice.heard(spoken, blocks, transcript.lastSyncReset, callActive(), pocketView != null, flow, wasAtEnd)
+        // 0.78.0：不在口袋模式的時候，記住這次對話是不是停在最底，下次多出一句口令時用得到。畫面有變才去看
+        if (pocketView != null) wasAtEnd = false
+        else if (callActive()) {
+            val mark = flowAll.joinToString("|") { "${it.first}:${it.second.text.length}" }
+            if (mark != endMark) { endMark = mark; wasAtEnd = conversationAtEnd() }
+        }
         if (now - transcriptLogAt > 10_000L) {
             transcriptLogAt = now
             logSnapshot(shape)
@@ -1390,6 +1396,16 @@ class MirrorService : AccessibilityService() {
 
     // 0.69.3：不在口袋模式、通話中，JJ 一開口就把對話捲到最底（12-26 09:42 他決定的：「因为讲那一句话就是需要了」）。
     // 只在他開口的那段時間捲：從那一行出現，到他停下來 4 秒，最多 15 秒。平常他往上看舊的字不去動它。
+    private var wasAtEnd = false
+    private var endMark = ""
+
+    /** 對話清單已經不能再往下捲，就是停在最底。找不到清單就當作不是。 */
+    private fun conversationAtEnd(): Boolean = try {
+        val best = arrayOfNulls<AccessibilityNodeInfo>(1)
+        findClaudeRoot()?.let { findScroller(it, best, 0) }
+        best[0]?.let { s -> s.actionList.none { it.id == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD } } ?: false
+    } catch (_: Throwable) { false }
+
     private var speechLast = ""
     private var speechFrom = 0L
     private var speechUntil = 0L

@@ -69,8 +69,12 @@ object LensVoice {
     private val lineDone = HashMap<Cmd, Long>()
     private val bubbleDone = HashMap<Cmd, Long>()
 
-    /** flow＝拿掉「正在做事」那一排字之後的對話，由上往下。 */
-    fun heard(live: String, blocks: List<Transcript.Block>, screenChanged: Boolean, inCall: Boolean, pocket: Boolean, flow: List<Transcript.Block> = blocks) {
+    /**
+     * flow＝拿掉「正在做事」那一排字之後的對話，由上往下。
+     * atEnd＝上一次看的時候，對話就停在最底（0.78.0）。本來就在最底，後面又多出來的就一定是剛講的，不用再管有沒有看到他在講話。
+     * 12-26 18:20 JJ 不在口袋模式，說了兩次「靜音」都看到了卻不做，就是少了這個。手指往下捲看到舊的那種，上一次一定不在最底。
+     */
+    fun heard(live: String, blocks: List<Transcript.Block>, screenChanged: Boolean, inCall: Boolean, pocket: Boolean, flow: List<Transcript.Block> = blocks, atEnd: Boolean = false) {
         val now = System.currentTimeMillis()
         val gap = now - lastRunAt
         val old = first || screenChanged || gap > 5_000L
@@ -101,7 +105,7 @@ object LensVoice {
                 val why = when {
                     !inCall -> "不在跟 Claude 的語音裡"
                     gap > 15_000L -> "中間 ${gap / 1000} 秒沒看到畫面，可能是之前講的"
-                    !pocket && now - spokeAt > 20_000L -> "不在口袋模式，最近也沒看到你在講話"
+                    !pocket && !atEnd && now - spokeAt > 20_000L -> "不在口袋模式，對話沒停在最底，最近也沒看到你在講話"
                     c == Cmd.MUTE && r.fresh.drop(k + 1).any { it.text.contains("收音") } -> "後面又說了收音"
                     else -> null
                 }
