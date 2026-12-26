@@ -566,6 +566,8 @@ class MirrorService : AccessibilityService() {
         MirrorState.active = true
         PhotoAttach.service = this
         PhotoVoice.onNote = { main.post { try { showTranscript() } catch (_: Throwable) {} } }
+        PhotoVoice.claudeReady = { screenOn && claudeOnScreen() }
+        LensVoice.onChange = { main.post { try { showTranscript() } catch (_: Throwable) {} } }
         DiagLog.add("鏡像", "無障礙服務已啟動")
         keepAlive()
         // 0.62.2：重啟前是退下的（12 小時內），就繼續退下：鏡片不搶回來，聲音、麥克風也維持退下時的樣子。
@@ -1303,7 +1305,7 @@ class MirrorService : AccessibilityService() {
         }
         if (!lowestIsStep) step = ""
         val countBefore = transcript.entries.size
-        val changed = transcript.sync(blocks, pocketView != null)
+        val changed = transcript.sync(blocks, captionsOn())
         if (transcript.lastSyncAboveFresh > 0) {
             DiagLog.add("鏡像", "字幕：有 ${transcript.lastSyncAboveFresh} 段新的字長在卡片上面，當成剛講的話慢慢放，不跳過")
         }
@@ -1341,6 +1343,7 @@ class MirrorService : AccessibilityService() {
         // 這裡只給旁聽跟捲動用，另外找一次；字幕用的 live 不動。
         val spoken = live.ifEmpty { spokenLine(texts, tops, lefts, listEnd, screen, width) }
         PhotoVoice.heard(spoken, blocks, transcript.lastSyncReset, callActive())
+        LensVoice.heard(spoken, blocks, transcript.lastSyncReset, callActive(), pocketView != null)
         if (now - transcriptLogAt > 10_000L) {
             transcriptLogAt = now
             logSnapshot(shape)
@@ -1352,8 +1355,11 @@ class MirrorService : AccessibilityService() {
             )
         }
         if (transcript.pending() && !revealWaiting) revealStep() else showTranscript()
-        if (pocketView != null) followBottom() else followSpeech(spoken)
+        if (captionsOn()) followBottom() else followSpeech(spoken)
     }
+
+    /** 鏡片現在要不要放字幕：口袋模式，或 JJ 說了「顯示鏡片」（0.70.0）。 */
+    private fun captionsOn() = pocketView != null || LensVoice.showing
 
     /** 「正在講的那一行」左右兩邊留的空一樣寬（像 84 跟 1356），浮在麥克風上面，不跟著對話捲。清單以外的那些裡面找。 */
     private fun spokenLine(texts: List<String>, tops: List<Int>, lefts: List<Int>, from: Int, screen: Int, width: Int): String {
@@ -1406,7 +1412,8 @@ class MirrorService : AccessibilityService() {
      * GlassTalk 讀不到，鏡片就卡在舊的那幾句。手機在口袋裡沒有人會去滑，所以由 GlassTalk 幫忙捲。
      */
     private fun followBottom() {
-        if (pocketView == null || transcriptBack != 0) return
+        if (!captionsOn() || transcriptBack != 0) return
+        if (pocketView == null && (PhotoAttach.holding() || GlassCamera.on)) return
         val now = System.currentTimeMillis()
         if (now - lastFollowAt < 700L) return
         lastFollowAt = now
@@ -1459,7 +1466,7 @@ class MirrorService : AccessibilityService() {
         main.removeCallbacks(pageRunnable)
         val now = System.currentTimeMillis()
         val peek = now < batteryPeekUntil
-        if (Prefs.mirrorPocketOnly && pocketView == null && !peek) {
+        if (Prefs.mirrorPocketOnly && !captionsOn() && !peek) {
             // 0.69.5：不在口袋模式，鏡片照舊空白、右下角那排暗暗的圖示照舊，只多一句照片的提示（等照片傳過來／照片好了，問吧）。
             // 12-26 10:05 JJ：「不是在口袋模式的时候，照片传好了，我没有办法知道。」對話的字一樣不放。
             val only = PhotoVoice.freshLine()

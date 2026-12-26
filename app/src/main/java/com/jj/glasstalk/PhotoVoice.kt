@@ -45,6 +45,7 @@ object PhotoVoice {
     // 0.69.3：正在講的那一行，多半只看得到前幾個字（「我現在看」），整句是直接變成泡泡出來的。
     // 幾秒前才看到那句的開頭，接著最下面出現整句的泡泡，就一定是剛講的，不管畫面是不是剛捲過、上面有沒有同一句。
     private var lineAt = 0L
+    private var spokeAt = 0L
     private val HEAD = Regex("^(嗯|呃|啊|欸|誒|喔|哦|噢|好|那個|那|要問你|想問你|問你|請問|你看)*我?現在看.*$")
     fun begins(text: String): Boolean = HEAD.matches(plain(text))
 
@@ -70,6 +71,7 @@ object PhotoVoice {
 
         // 1. 正在講的那一行
         if (live.isNotBlank()) {
+            spokeAt = now
             if (begins(live)) lineAt = now
             if (matches(live)) {
                 if (matchedAt == 0L || live != matchedText) { matchedText = live; matchedAt = now; if (inCall) main.postDelayed(settle, SETTLE_MS) }
@@ -93,6 +95,11 @@ object PhotoVoice {
         if (!fresh && at.isNotEmpty() && inCall && now - lineAt < 8_000L) {
             val i = at.last()
             if (i >= 1 && blocks.size - i <= 3 && key(blocks, i) !in seen) fresh = true
+        }
+        // 0.70.0：不在口袋模式，手指可以捲對話，會捲到以前講過的那句。剛剛 10 秒內沒看到 JJ 在講話，就不是現在講的
+        if (fresh && !GlassesLink.pocketOn && now - spokeAt > 10_000L) {
+            fresh = false
+            DiagLog.add("照片", "看到那句，可是剛剛沒看到你在講話，當成以前講的，不開相機")
         }
         remember(blocks, now)
         var other = false
@@ -151,6 +158,22 @@ object PhotoVoice {
         val now = System.currentTimeMillis()
         val p = try { RokidPhoto.newest(s, quiet = !firstLook) } catch (t: Throwable) { DiagLog.error("照片", "找照片出錯", t); null }
         if (p != null && now - p.takenAt <= FRESH_MS && p.takenAt >= notBefore && p.name != lastGiven) {
+            // 0.70.0：12-26 10:20 照片到的時候手機剛好鎖著，看不到 Claude，按不到加號，就放棄了。改成等：解鎖回到 Claude 再帶進去
+            if (!claudeReady()) {
+                if (!waitingClaude) {
+                    waitingClaude = true
+                    waitUntil = now + CLAUDE_WAIT_MS
+                    DiagLog.add("照片", "照片到了，可是現在看不到 Claude（鎖住或在別的畫面），等它回來，最多 ${CLAUDE_WAIT_MS / 1000} 秒")
+                    show("照片到了，解鎖手機就帶進去")
+                }
+                if (now < waitUntil) { main.postDelayed({ look(s, false) }, 1000L); return }
+                waitingClaude = false
+                waitUntil = 0L
+                DiagLog.add("照片", "等不到 Claude 回來，這張不帶")
+                show("照片沒帶進來")
+                return
+            }
+            waitingClaude = false
             waitUntil = 0L
             DiagLog.add("照片", "用這張：${p.name}，進手機到現在 ${(now - p.takenAt) / 1000} 秒" + p.delayText())
             show("")
@@ -169,6 +192,10 @@ object PhotoVoice {
         main.postDelayed({ look(s, false) }, 1000L)
     }
 
+    /** 現在看得到 Claude 的畫面嗎（手機鎖著、在別的 App 就看不到）。由 MirrorService 接上。 */
+    var claudeReady: () -> Boolean = { true }
+    private var waitingClaude = false
+    private const val CLAUDE_WAIT_MS = 120_000L
     private var noteAt = 0L
 
     private fun show(text: String) {
