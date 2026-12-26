@@ -38,9 +38,13 @@ object LensVoice {
 
     private fun plain(t: String) = buildString { for (c in t.lowercase()) if (c.isLetterOrDigit()) append(MAP[c] ?: c) }
 
+    // 「静音，我看一下，」這種：先說靜音、停一下、再接別的。只有「靜音」後面真的有停頓才算
+    private val MUTE_FIRST = Regex("^[\\s，,。]*(嗯|好|那)?[\\s，,。]*(静音|靜音)[，,。.！!]")
+
     /** 是哪一句；都不是就 null。 */
     fun parse(text: String): Cmd? {
         val t = plain(text)
+        if (t.length in 3..10 && MUTE_FIRST.containsMatchIn(text) && !t.contains("收音")) return Cmd.MUTE
         if (t.length > 24) return null
         return if (ON.matches(t)) Cmd.SHOW else if (OFF.matches(t)) Cmd.HIDE else if (LEAVE.matches(t)) Cmd.LEAVE else if (MUTE.matches(t)) Cmd.MUTE else null
     }
@@ -53,6 +57,29 @@ object LensVoice {
     private var otherAt = 0L          // 那一行講的是別的話
     private var pending: Cmd? = null
     private var callGoneAt = 0L
+
+    // 0.76.0：短的口令（像「靜音」兩個字）常常看不到「正在講的那一行」，泡泡就直接出來了，
+    // 原本的規矩（要剛剛看到 JJ 在講話、而且沒講別的）就把它當成以前講過的，不理。12-26 13:05 到 13:07 JJ 連說好幾次靜音都沒關。
+    // 所以多聽一條：對話紀錄在最後面接上了使用者新的一句。同一句只做一次：正在講的那一行做過了，它的泡泡就不再做。
+    private val lineDone = HashMap<Cmd, Long>()
+    private val bubbleDone = HashMap<Cmd, Long>()
+
+    fun added(text: String, inCall: Boolean, pocket: Boolean) {
+        val c = parse(text) ?: return
+        val now = System.currentTimeMillis()
+        if (!inCall) return
+        // 不在口袋模式，手指捲對話也會接上以前講過的，所以還是要最近有看到他在講話
+        if (!pocket && now - spokeAt > 20_000L) { DiagLog.add("鏡像", "看到口令，可是最近沒看到你在講話，當成以前講的"); return }
+        bubble(c, "對話紀錄", pocket)
+    }
+
+    private fun bubble(c: Cmd, how: String, pocket: Boolean) {
+        val now = System.currentTimeMillis()
+        if (now - (bubbleDone[c] ?: 0L) < 800L) return              // 同一顆泡泡，兩條路在同一次讀畫面都看到
+        bubbleDone[c] = now
+        if (now - (lineDone.remove(c) ?: 0L) < 15_000L) return       // 這句剛剛已經做過了
+        act(c, how, pocket)
+    }
 
     fun heard(live: String, blocks: List<Transcript.Block>, screenChanged: Boolean, inCall: Boolean, pocket: Boolean) {
         val now = System.currentTimeMillis()
@@ -71,7 +98,7 @@ object LensVoice {
             pending = parse(live)
         } else pending?.let { c ->
             pending = null
-            if (inCall) { remember(blocks, now); act(c, "講完那一行", pocket); return }
+            if (inCall) { remember(blocks, now); lineDone[c] = now; act(c, "講完那一行", pocket); return }
         }
         // 最下面多出來的那顆泡泡。手指往回捲也會看到以前講過的，所以剛剛要真的看到 JJ 在講話才算；
         // 而且他剛剛講的不能是別的話（Claude 在忙的時候，畫面最下面會一直釘著他前一句的副本，不能又做一次）
@@ -79,7 +106,7 @@ object LensVoice {
         val fresh = i >= 0 && inCall && blocks.size - i <= 3 && key(blocks, i) !in seen &&
             (now - headAt < 8_000L || (!old && now - spokeAt < 10_000L && now - otherAt > 10_000L))
         remember(blocks, now)
-        if (fresh) parse(blocks[i].text)?.let { act(it, "泡泡", pocket) }
+        if (fresh) parse(blocks[i].text)?.let { bubble(it, "泡泡", pocket) }
     }
 
     private fun key(b: List<Transcript.Block>, i: Int) = (if (i > 0) b[i - 1].text else "") + "\u0001" + b[i].text
@@ -96,14 +123,14 @@ object LensVoice {
         when (c) {
             Cmd.LEAVE -> {
                 val now = System.currentTimeMillis()
-                if (now - leftAt < 5_000L) return       // 同一句兩條路都會到
+                if (now - leftAt < 1_500L) return
                 leftAt = now
                 DiagLog.add("鏡像", "聽到「去 Rokid 那邊」（$how）")
                 onLeave?.invoke()
             }
             Cmd.MUTE -> {
                 val now = System.currentTimeMillis()
-                if (now - muteAt < 5_000L) return
+                if (now - muteAt < 1_500L) return
                 muteAt = now
                 DiagLog.add("麥克風", "聽到「靜音」（$how）")
                 onMute?.invoke()

@@ -25,6 +25,9 @@ class Transcript(private val maxEntries: Int = 400) {
     var lastSyncNewUser = false
         private set
 
+    /** 最近一次 sync 在最後面接上了使用者新講的哪幾句（0.76.0，給口令用，字幕不看這個）。 */
+    val lastSyncNewUsers = ArrayList<String>()
+
     private fun commonPrefix(a: String, b: String): Int {
         val n = minOf(a.length, b.length)
         var i = 0
@@ -88,6 +91,7 @@ class Transcript(private val maxEntries: Int = 400) {
     private fun syncInner(screen: List<Block>, following: Boolean): Boolean {
         lastSyncReset = false
         lastSyncNewUser = false
+        lastSyncNewUsers.clear()
         lastSyncFresh = false
         lastSyncAboveFresh = 0
         val nowMs = System.currentTimeMillis()
@@ -248,7 +252,7 @@ class Transcript(private val maxEntries: Int = 400) {
                     credit -= shown0
                 }
                 entries.add(lower + 1, Entry(b.user, b.text, b.card, shown0))
-                if (atEnd && b.user) lastSyncNewUser = true
+                if (atEnd && b.user) { lastSyncNewUser = true; lastSyncNewUsers.add(b.text) }
                 lower++
                 changed = true
             }

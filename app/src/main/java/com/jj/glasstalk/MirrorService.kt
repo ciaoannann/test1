@@ -1352,6 +1352,7 @@ class MirrorService : AccessibilityService() {
         val spoken = live.ifEmpty { spokenLine(texts, tops, lefts, listEnd, screen, width) }
         PhotoVoice.heard(spoken, blocks, transcript.lastSyncReset, callActive())
         LensVoice.heard(spoken, blocks, transcript.lastSyncReset, callActive(), pocketView != null)
+        if (!transcript.lastSyncReset) for (t in transcript.lastSyncNewUsers) LensVoice.added(t, callActive(), pocketView != null)
         if (now - transcriptLogAt > 10_000L) {
             transcriptLogAt = now
             logSnapshot(shape)
