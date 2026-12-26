@@ -2388,6 +2388,8 @@ class MirrorService : AccessibilityService() {
                         }
                     }
                 }
+                // 等的時候他自己離開 Claude 去用別的，就不要再等，免得等一下忽然跳出來
+                if (busy && !pressed && root == null) { DiagLog.add("口袋", "等的時候離開 Claude 了，這次不做"); return }
                 if (System.currentTimeMillis() < until) main.postDelayed(this, 500L)
                 else DiagLog.add("口袋", (if (pressed) "按了，可是 14 秒內語音沒開起來" else if (busy) "等了三分鐘，Claude 還在回答" else "找不到開語音的鈕") + "。最下面那排：" + names.joinToString("、").ifEmpty { "（沒有）" })
             }
