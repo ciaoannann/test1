@@ -1362,7 +1362,7 @@ class MirrorService : AccessibilityService() {
         // 0.69.3：對話沒停在最底時，清單最下面那一段會比「正在講的那一行」還低，上面切清單的規矩就把那一行切掉了，等於沒聽到。
         // 這裡只給旁聽跟捲動用，另外找一次；字幕用的 live 不動。
         val spoken = live.ifEmpty { spokenLine(texts, tops, lefts, listEnd, screen, width) }
-        PhotoVoice.heard(spoken, blocks, transcript.lastSyncReset, callActive())
+        PhotoVoice.heard(spoken, blocks, transcript.lastSyncReset, callActive(), wasAtEnd)
         // 0.76.0：「正在做事」那一排右半邊的字（跟左半邊同一個高度）不是對話，聽口令的時候拿掉。字幕照舊
         val flow = flowAll.filter { (top, b) -> b.user || stepTops.none { kotlin.math.abs(it - top) <= 4 } }.map { it.second }
         LensVoice.heard(spoken, blocks, transcript.lastSyncReset, callActive(), pocketView != null, flow, wasAtEnd)

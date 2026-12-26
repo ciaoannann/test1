@@ -63,7 +63,7 @@ object PhotoVoice {
     private var lastRunAt = 0L
 
     /** MirrorService 每讀一次畫面叫一次。live＝JJ 正在講的那一行，blocks＝畫面上的對話，由上往下。 */
-    fun heard(live: String, blocks: List<Transcript.Block>, screenChanged: Boolean, inCall: Boolean) {
+    fun heard(live: String, blocks: List<Transcript.Block>, screenChanged: Boolean, inCall: Boolean, atEnd: Boolean = false) {
         val now = System.currentTimeMillis()
         val old = first || screenChanged || now - lastRunAt > 5_000L    // 剛啟動、換了對話、離開一陣子才回來：畫面上原有的都算舊的
         first = false
@@ -97,7 +97,8 @@ object PhotoVoice {
             if (i >= 1 && blocks.size - i <= 3 && key(blocks, i) !in seen) fresh = true
         }
         // 0.70.0：不在口袋模式，手指可以捲對話，會捲到以前講過的那句。剛剛 10 秒內沒看到 JJ 在講話，就不是現在講的
-        if (fresh && !GlassesLink.pocketOn && now - spokeAt > 10_000L) {
+        // 0.80.2：上一次看就停在最底，後面又多出來的一定是剛講的，不用管有沒有看到他在講話（跟「靜音」0.78.0 同一個漏洞，JJ 12-26 19:08 問到才去查）
+        if (fresh && !GlassesLink.pocketOn && !atEnd && now - spokeAt > 10_000L) {
             fresh = false
             DiagLog.add("照片", "看到那句，可是剛剛沒看到你在講話，當成以前講的，不開相機")
         }
