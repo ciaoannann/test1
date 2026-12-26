@@ -38,7 +38,7 @@ class LensLink(private val svc: HelperService) {
 
     companion object {
         const val PORT = 47820
-        const val VERSION = "0.31.0"
+        const val VERSION = "0.32.0"
         const val GREEN = 0xFF40FF5E.toInt()
         const val DIM = 0xFF1E8A32.toInt()
     }
@@ -58,6 +58,8 @@ class LensLink(private val svc: HelperService) {
         if (running) return
         running = true
         try { svc.registerReceiver(screenRx, android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF)); rxOn = true } catch (_: Throwable) {}
+        worn = try { Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, "vendor.rkd.glasses.is_take_on") as? String != "0" } catch (_: Throwable) { true }
+        try { svc.registerReceiver(wearRx, android.content.IntentFilter("com.rokid.sprite.ACTION_TAKE_STATUS_CHANGED")); wearOn = true } catch (_: Throwable) {}
         Thread { loop() }.apply { isDaemon = true; name = "lens-link" }.start()
     }
 
@@ -65,6 +67,7 @@ class LensLink(private val svc: HelperService) {
         running = false
         ear.stop()
         if (rxOn) { rxOn = false; try { svc.unregisterReceiver(screenRx) } catch (_: Throwable) {} }
+        if (wearOn) { wearOn = false; try { svc.unregisterReceiver(wearRx) } catch (_: Throwable) {} }
         try { out?.close() } catch (_: Exception) {}
         ui.post { hide("stop") }
     }
@@ -258,7 +261,8 @@ class LensLink(private val svc: HelperService) {
         try {
             val wm = svc.getSystemService(Context.WINDOW_SERVICE) as WindowManager
             // 畫面上有東西要看的時候才不讓鏡片睡著；內容是空的（全黑）就照眼鏡平常的規矩讓它睡
-            val wantKeep = cap?.optBoolean("keepOn", true) ?: true
+            soft = cap?.optBoolean("rest") ?: false
+            val wantKeep = (cap?.optBoolean("keepOn", true) ?: true) && (!soft || worn)
             var v = view
             var added = false
             if (v != null && wantKeep != keepOn) {
@@ -297,6 +301,35 @@ class LensLink(private val svc: HelperService) {
     }
 
     @Volatile private var keepOn = false
+    /** 0.32.0：現在只留眼鏡電量。鏡片亮著就讓它亮，眼鏡自己要熄（拿下來了）就由它，不叫醒。 */
+    @Volatile private var soft = false
+
+    // 眼鏡系統的規矩（12-26 讀 sysconfig 的 PsensorObserver）：戴上會自己把鏡片叫醒，拿下來卻不會去關，只等時間到自己熄。
+    // 所以只留電量的時候，一拿下來就不能再撐著，不然放在桌上會一直亮。戴回來再撐著。
+    @Volatile private var worn = true
+    private var wearOn = false
+    private val wearRx = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: android.content.Intent?) {
+            val on = i?.getStringExtra("glasses_take_state") ?: return
+            worn = on != "0"
+            if (!soft) return
+            send(if (worn) "NOTE put on, battery stays up" else "NOTE taken off, letting the lens sleep")
+            keepFlag(worn)
+        }
+    }
+
+    /** 主執行緒叫。 */
+    private fun keepFlag(on: Boolean) {
+        val v = view ?: return
+        if (on == keepOn) return
+        keepOn = on
+        try {
+            val cur = v.layoutParams as WindowManager.LayoutParams
+            cur.flags = if (on) cur.flags or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON else cur.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON.inv()
+            (svc.getSystemService(Context.WINDOW_SERVICE) as WindowManager).updateViewLayout(v, cur)
+        } catch (_: Throwable) {
+        }
+    }
 
     private fun wakeLens() {
         try {
@@ -317,6 +350,7 @@ class LensLink(private val svc: HelperService) {
             if (i?.action != android.content.Intent.ACTION_SCREEN_OFF) return
             if (view == null) return
             if (!keepOn) { send("NOTE lens went off while our blank screen was up (left alone)"); return }
+            if (soft) { send("NOTE lens went off while only the battery was up (left alone)"); return }
             val now = android.os.SystemClock.uptimeMillis()
             wakes.removeAll { now - it > 20_000L }
             if (wakes.size >= 4) { send("NOTE lens went off while captions were up; already woke it ${wakes.size} times in 20s, leaving it"); return }
@@ -571,7 +605,9 @@ class LensLink(private val svc: HelperService) {
             // 0.18.0：字幕清掉之後（idle），整片全黑、只留右下角這一排，亮度八分之三——
             // 使用者看一眼就知道「現在是我們的字幕模式」；整片都沒有＝在 Rokid 那邊。
             val idle = c.optBoolean("idle")
-            val SC = if (idle) 0xFF005F00.toInt() else CG
+            // 0.32.0：rest＝不在口袋模式、也沒開語音，只畫眼鏡電量。手機電量只拿來空出位置，這樣電量跟平常那一排同一格，不會跳。
+            val rest = c.optBoolean("rest")
+            val SC = if (idle || rest) 0xFF005F00.toInt() else CG
             val lNum = lay(batt, 14f, SC, cw)
             val total = lUser.height + dp(6f) + lBody.height + lCard.height + dp(4f) + lStep.height + lClock.height
             var y = h - padB - total
@@ -618,10 +654,10 @@ class LensLink(private val svc: HelperService) {
             if (pbatt.isNotEmpty()) {
                 val lP = lay(pbatt, 14f, SC, cw)
                 x -= widest(lP)
-                cv.save(); cv.translate(x.toFloat(), y.toFloat()); lP.draw(cv); cv.restore()
+                if (!rest) { cv.save(); cv.translate(x.toFloat(), y.toFloat()); lP.draw(cv); cv.restore() }
                 x -= dp(2f)
                 x -= 9
-                fill.color = SC
+                fill.color = if (rest) Color.BLACK else SC
                 fun p(l: Int, t: Int, rw: Int, rh: Int) = cv.drawRect((x + l).toFloat(), (iy + t).toFloat(), (x + l + rw).toFloat(), (iy + t + rh).toFloat(), fill)
                 p(0, 0, 9, 1); p(0, 15, 9, 1)       // 上下邊
                 p(0, 0, 1, 16); p(8, 0, 1, 16)      // 左右邊
@@ -661,7 +697,7 @@ class LensLink(private val svc: HelperService) {
             }
             // 0.18.0 狀態圖示（照 JJ 12-24 手繪的順序：扇形、麥克風、口袋、眼鏡電量、手機電量）。都跟數字一樣高（16）。
             // 口袋：pk=1 在口袋模式；pk=0 不在→加一條斜線；沒有 pk 這一欄（舊版 GlassTalk）就不畫。
-            val pk = c.optInt("pk", -1)
+            val pk = if (rest) -1 else c.optInt("pk", -1)
             if (pk >= 0) {
                 x -= 4          // 0.21.0：口袋到電池收緊（畫面上 4 格→3 格）
                 x -= 13
