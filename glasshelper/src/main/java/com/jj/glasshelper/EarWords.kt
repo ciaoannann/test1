@@ -119,14 +119,20 @@ object EarWords {
     // 0.34.1：12-26 19:49 他停在桌面說了幾次「進口袋」，小幫手試了四次都沒認到，紀錄裡也看不出聽成什麼
     private val NEAR5 = Regex("^(?:\\S+ ){0,3}(?:k|h|t) ou (?:d|t) ai(?: \\S+){0,5}$|^(?:\\S+ ){0,2}(?:j|x|q) (?:in|ing) (?:k|h) ou(?: \\S+){0,4}$")
 
+    // 0.35.2：12-26 20:34 他叫醒 Rokid 再說「Hey Claude」，小幫手聽到兩小段、都沒認到，紀錄裡也看不出來。
+    // 開頭的「Hey」可能被 Rokid 的提示音蓋掉，所以短句裡面只要有像「Claude」的音就記下來（還是只記音，不算聽到）
+    private val NEAR6 = Regex("(?:^| )(?:(?:K|G) (?:(?:AH|IH|EH|ER|UH) )?(?:L|R) (?:AW|AO|OW)|K AW|k (?:e|uo) l (?:ao|ou|uo)|k (?:e|uo) er d)(?: |$)")
+
     private val NEAR3 = Regex("^(?:sh|s|zh|z) (?:ou|ao|u|ong) (?:y |i)")
 
     fun rec(t: String): Boolean { val f = fold(t); return REC.matches(f) || REC2.matches(f) || REC3.matches(f) }
 
     /** 沒認到，但開頭像「回…」「Hey…」、又很短：把聽到的音記下來，之後照 JJ 真正的唸法調。其他的話一律不記。 */
     fun near(t: String): Boolean {
-        if (t.trim().split(' ').size !in 3..10) return false
+        val n = t.trim().split(' ').size
         val f = fold(t)
+        if (n in 2..7 && NEAR6.containsMatchIn(f)) return true
+        if (n !in 3..10) return false
         if (NEAR4.matches(f) || NEAR5.matches(f) || NEAR3.containsMatchIn(f) || f.contains("m ai k e f")) return true
         return NEAR.matches(f) || (NEAR2.matches(f) && !f.contains("k e y i"))
     }

@@ -126,6 +126,9 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
             wake = try { pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "glasshelper:ear").apply { setReferenceCounted(false); acquire(LIMIT_MS + 60_000L) } } catch (_: Throwable) { null }
             say("EAR on load=${loadMs}ms fgs=$fgs batt=$b0 awake=${wake != null}")
             var lensWas = lens(); var lensAt = 0L
+            // 0.35.2（JJ 12-26 20:37 問的：「眼鏡的麥克風是不是也讓給 Rokid 了？」）：系統有沒有把我們這邊的收音消成沒聲音，直接問系統，有變就說一聲
+            var hush: Boolean? = null
+            var topDb = -120.0; var topAt = t0
 
             val buf = ShortArray(FRAME)
             var have = 0
@@ -148,10 +151,17 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
                 if (have < FRAME) continue
                 have = 0
                 frames++
-                if (now - lensAt > 1000L) { lensAt = now; val l = lens(); if (l != lensWas) { lensWas = l; say("EAR lens $l") } }
+                if (now - lensAt > 1000L) {
+                    lensAt = now; val l = lens(); if (l != lensWas) { lensWas = l; say("EAR lens $l") }
+                    val q = try { rec.activeRecordingConfiguration?.isClientSilenced } catch (_: Throwable) { null }
+                    if (q != hush) { hush = q; say("EAR mic at=${(now - t0) / 1000}s silenced=${q ?: "?"} others=${others()}") }
+                    // 前半分鐘每五秒報一次最大聲多大：一直是 -120 就是完全沒聲音
+                    if (now - t0 < 31_000L && now - topAt > 5_000L) { say("EAR level at=${(now - t0) / 1000}s top=${topDb.toInt()} floor=${floor.toInt()}"); topAt = now; topDb = -120.0 }
+                }
                 val f = FloatArray(FRAME); var sum = 0.0
                 for (i in 0 until FRAME) { val v = buf[i] / 32768f; f[i] = v; sum += v * v }
                 val db = 20 * log10(max(1e-6, sqrt(sum / FRAME)))
+                topDb = max(topDb, db)
                 floor = if (db < floor) floor * 0.7 + db * 0.3 else min(floor + 0.15, db)
                 val gate = max(-58.0, floor + 12)
                 if (!talking) {
@@ -178,6 +188,8 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
                 else if (EarWords.rec(heard)) { hits++; say("EAR rec ms=${SystemClock.elapsedRealtime() - c0} lens=$lensWas db=${peak.toInt()} [$heard]") }
                 else if (EarWords.cmd(heard) != null) { hits++; say("EAR cmd ${EarWords.cmd(heard)} ms=${SystemClock.elapsedRealtime() - c0} lens=$lensWas db=${peak.toInt()} [$heard]") }
                 else if (EarWords.near(heard)) say("EAR near lens=$lensWas db=${peak.toInt()} [$heard]")
+                // 別的話：內容不送，只說有一段、多長、多大聲、第幾秒，才分得出是沒聽到還是沒認出來
+                else say("EAR other at=${(c0 - t0) / 1000}s tokens=${if (heard.isBlank()) 0 else heard.trim().split(' ').size} db=${peak.toInt()}")
             }
         } catch (t: Throwable) {
             say("EAR ERR ${t.javaClass.simpleName} ${(t.message ?: "").take(80)}")
@@ -191,6 +203,12 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
             stat("off")
         }
     }
+
+    /** 眼鏡上現在誰在收音：只看用途的代號跟有沒有被消音，看不到內容。 */
+    private fun others(): String = try {
+        (svc.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager).activeRecordingConfigurations
+            .joinToString(",") { "src" + it.clientAudioSource + (if (it.isClientSilenced) "(off)" else "") }.ifEmpty { "none" }
+    } catch (_: Throwable) { "?" }
 
     private fun decode(asr: OnlineRecognizer, frames: List<FloatArray>): String {
         val s = asr.createStream()
