@@ -53,9 +53,14 @@ object EarWords {
     }
 
     // 0.27.0：JJ 說了「靜音」之後，要聽到「收音」把 Claude 的麥克風開回來。「收音機」「收銀台」「收音很差」這種後面還有字的不算
-    private val REC = Regex("^$FILL(?:k ai sh i |h ui f u )?(?:sh|zh) ou y ing?(?: (?:g e|l e|a|b a|b an|b ang|y i x ia))?$")
+    // 0.28.0：台灣口音常把「收」唸成「搜」，小模型會聽成 s ou、s ao、z ou、s ong。12-26 12:59 JJ 說了沒認到，13:04 唸捲舌的就認到。
+    // 「所以」「左營」「噪音」不算
+    private const val SHOU = "(?:(?:sh|s) (?:ou|ao|u|ong|uo)|(?:zh|z) ou) y (?:in|ing)"
+    private val REC = Regex("^$FILL(?:(?:k|p|t) ai sh i |k ai m ai |h ui f u )?$SHOU(?: $SHOU)?(?: (?:g e|l e|a|e|er|ai|an|b a|b an|b ao|b ang|n i|n e|n ian|y i|y i x ia))?$")
     private val REC2 = Regex("^$FILL(?:d a )?(?:k|t) ai (?:y i x ia )?m [ae]i [kc] e f eng(?: (?:y i|b a|a|l e|y i x ia))?$")
     private val REC3 = Regex("^$FILL(?:(?:q|x) u x iao|b u y ao|j ie ch u|g uan d iao) j ing y in(?: (?:l e|a|b a))?$")
+
+    private val NEAR3 = Regex("^(?:sh|s|zh|z) (?:ou|ao|u|ong) (?:y |i)")
 
     fun rec(t: String): Boolean { val f = fold(t); return REC.matches(f) || REC2.matches(f) || REC3.matches(f) }
 
@@ -63,7 +68,7 @@ object EarWords {
     fun near(t: String): Boolean {
         if (t.trim().split(' ').size !in 3..10) return false
         val f = fold(t)
-        if (f.startsWith("sh ou y") || f.contains("m ai k e f")) return true
+        if (NEAR3.containsMatchIn(f) || f.contains("m ai k e f")) return true
         return NEAR.matches(f) || (NEAR2.matches(f) && !f.contains("k e y i"))
     }
 }
