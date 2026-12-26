@@ -569,6 +569,9 @@ class MirrorService : AccessibilityService() {
         PhotoVoice.claudeReady = { screenOn && claudeOnScreen() }
         LensVoice.onLeave = { main.post { voiceLeave() } }
         HelperLink.onEar = { main.post { voiceBack() } }
+        RokidTurn.leave = { rokidLeave() }
+        RokidTurn.back = { rokidBack() }
+        RokidTurn.onPhone = { val m = audioMode(); m == AudioManager.MODE_IN_CALL || m == AudioManager.MODE_RINGTONE }
         LensVoice.onChange = { main.post { try { showTranscript() } catch (_: Throwable) {} } }
         DiagLog.add("鏡像", "無障礙服務已啟動")
         keepAlive()
@@ -1878,7 +1881,8 @@ class MirrorService : AccessibilityService() {
         }
     }
 
-    private fun doTripleToggle(park: Boolean, now: Long) {
+    private fun doTripleToggle(park: Boolean, now: Long, auto: Boolean = false) {
+        if (!auto) RokidTurn.handsOff()
         GlassesLink.setParked(park)
         HelperLink.ear(park)
         DiagLog.add("鏡腿", "Claude 通話麥克風：" + setCallMute(park))
@@ -1921,6 +1925,39 @@ class MirrorService : AccessibilityService() {
         tapTimes.clear()
         DiagLog.add("鏡腿", "用講的退出鏡片，交還給 Rokid（回來：說「回 Claude」或連點三下）")
         doTripleToggle(true, now)
+    }
+
+    private var claudeWasFront = false
+
+    /** 0.74.0：在 Claude 這邊把 Rokid 助理叫醒了，鏡片讓給它（見 RokidTurn）。 */
+    private fun rokidLeave(): Boolean {
+        val now = System.currentTimeMillis()
+        if (!Prefs.mirrorTranscript || TalkState.running || Prefs.glassesOff || GlassesLink.parked) return false
+        if (GlassesLink.callShowing() || GlassCamera.on || PhotoAttach.running || now - lastToggleAt < 1500L) return false
+        lastToggleAt = now
+        tapTimes.clear()
+        claudeWasFront = try { claudeOnScreen() } catch (_: Throwable) { false }
+        doTripleToggle(true, now, auto = true)
+        return true
+    }
+
+    private fun rokidBack(): Boolean {
+        if (!GlassesLink.parked) return false
+        val now = System.currentTimeMillis()
+        lastToggleAt = now
+        tapTimes.clear()
+        doTripleToggle(false, now, auto = true)
+        // 叫 Rokid 打電話的話，手機上會停在通話畫面或桌面。讓出去之前 Claude 在最前面，就把它叫回來，麥克風才開得回去（fixMuteIfCrossed 會補開）
+        if (claudeWasFront) main.postDelayed({
+            try {
+                if (!GlassesLink.parked && !claudeOnScreen()) packageManager.getLaunchIntentForPackage("com.anthropic.claude")?.let {
+                    it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                    startActivity(it)
+                    DiagLog.add("Rokid 助理", "Claude 不在最前面，叫它回來")
+                }
+            } catch (_: Throwable) {}
+        }, 1000L)
+        return true
     }
 
     /** 0.73.0：人在 Rokid 那邊，小幫手聽到「回 Claude」。跟連點三下回來走同一段。 */

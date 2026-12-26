@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.util.Log
+import com.rokid.sprite.aiapp.externalapp.IAiEventCallback
 import com.rokid.sprite.aiapp.externalapp.ICustomViewCallback
 import com.rokid.sprite.aiapp.externalapp.IDeviceStatusCallback
 import com.rokid.sprite.aiapp.externalapp.IMediaStreamService
@@ -314,7 +315,17 @@ object GlassesLink {
 
         override fun onCurrentScenesNotify(scenesJson: String?) {
             DiagLog.add("眼鏡", "眼鏡目前的功能：${(scenesJson ?: "").take(240)}")
+            main.post { RokidTurn.scenes(scenesJson ?: "") }
         }
+    }
+
+    // 0.74.0：Rokid 自己的助理醒了、結束了（官方連線本來就有的通知，只聽，不去攔它）
+    private val aiCallback = object : IAiEventCallback.Stub() {
+        override fun onAiKeyDown() { DiagLog.add("Rokid 助理", "通知：醒了"); main.post { RokidTurn.woke() } }
+        override fun onAiKeyUp() { DiagLog.add("Rokid 助理", "通知：聽完了") }
+        override fun onAiExit() { DiagLog.add("Rokid 助理", "通知：結束"); main.post { RokidTurn.exited() } }
+        override fun onInterruptAiWake(interrupted: Boolean) { DiagLog.add("Rokid 助理", "通知：喚醒被攔=$interrupted") }
+        override fun onGlassAppResumeChange(from: String?, to: String?) { DiagLog.add("眼鏡", "眼鏡最前面的程式：${(from ?: "").take(60)} → ${(to ?: "").take(60)}") }
     }
 
     private val viewCallback = object : ICustomViewCallback.Stub() {
@@ -373,6 +384,11 @@ object GlassesLink {
                 svc.registerCustomViewCallback(viewCallback)
             } catch (t: Throwable) {
                 note("註冊鏡片畫面通知失敗：${t.message ?: t.javaClass.simpleName}")
+            }
+            try {
+                svc.registAiEventCallback(aiCallback)
+            } catch (t: Throwable) {
+                note("註冊 Rokid 助理通知失敗：${t.message ?: t.javaClass.simpleName}")
             }
             val glass = queryDeviceConnected()
             note("Hi Rokid 服務已連上，眼鏡連線=$glass")
