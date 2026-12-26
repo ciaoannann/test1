@@ -52,10 +52,18 @@ object EarWords {
         return true
     }
 
+    // 0.27.0：JJ 說了「靜音」之後，要聽到「收音」把 Claude 的麥克風開回來。「收音機」「收銀台」「收音很差」這種後面還有字的不算
+    private val REC = Regex("^$FILL(?:k ai sh i |h ui f u )?(?:sh|zh) ou y ing?(?: (?:g e|l e|a|b a|b an|b ang|y i x ia))?$")
+    private val REC2 = Regex("^$FILL(?:d a )?(?:k|t) ai (?:y i x ia )?m [ae]i [kc] e f eng(?: (?:y i|b a|a|l e|y i x ia))?$")
+    private val REC3 = Regex("^$FILL(?:(?:q|x) u x iao|b u y ao|j ie ch u|g uan d iao) j ing y in(?: (?:l e|a|b a))?$")
+
+    fun rec(t: String): Boolean { val f = fold(t); return REC.matches(f) || REC2.matches(f) || REC3.matches(f) }
+
     /** 沒認到，但開頭像「回…」「Hey…」、又很短：把聽到的音記下來，之後照 JJ 真正的唸法調。其他的話一律不記。 */
     fun near(t: String): Boolean {
         if (t.trim().split(' ').size !in 3..10) return false
         val f = fold(t)
+        if (f.startsWith("sh ou y") || f.contains("m ai k e f")) return true
         return NEAR.matches(f) || (NEAR2.matches(f) && !f.contains("k e y i"))
     }
 }
