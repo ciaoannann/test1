@@ -56,6 +56,25 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
     @Volatile private var gen = 0
     @Volatile private var live = false
 
+    // 0.29.0：小模型每次要 2.5 秒才準備好，這段時間說的聽不到（JJ：「上次很久就有了」）。
+    // 用完先留著十分鐘，下次馬上就能聽；十分鐘都沒用到才放掉，不一直佔記憶體。留著的時候麥克風是關的。
+    private val hold = Any()
+    private var kept: OnlineRecognizer? = null
+    private var keptAt = 0L
+
+    private fun take(): OnlineRecognizer = synchronized(hold) { val k = kept; kept = null; k } ?: load()
+
+    private fun keep(a: OnlineRecognizer) {
+        val at = SystemClock.elapsedRealtime()
+        val old = synchronized(hold) { val o = kept; kept = a; keptAt = at; o }
+        try { old?.release() } catch (_: Throwable) {}
+        Thread {
+            try { Thread.sleep(600_000L) } catch (_: Throwable) {}
+            val gone = synchronized(hold) { if (kept === a && keptAt == at) { kept = null; a } else null }
+            try { gone?.release() } catch (_: Throwable) {}
+        }.apply { isDaemon = true; name = "ear-keep" }.start()
+    }
+
     fun start() {
         if (svc.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { say("EAR ERR no RECORD_AUDIO permission"); return }
         val my = ++gen
@@ -94,7 +113,7 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
         fun stat(tag: String) = say("EAR $tag mins=${(SystemClock.elapsedRealtime() - t0) / 60_000} tried=$tried long=$tooLong hits=$hits ms=$cpuMs batt=$b0>${batt()} lost=${if (recAt == 0L) 0 else SystemClock.elapsedRealtime() - recAt - frames * 100} lens=${lens()}")
         var wake: PowerManager.WakeLock? = null
         try {
-            asr = load()
+            asr = take()
             val loadMs = SystemClock.elapsedRealtime() - t0
             if (my != gen) return
             val fgs = MicService.up(svc)
@@ -164,7 +183,7 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
             try { rec?.release() } catch (_: Throwable) {}
             MicService.down(svc)
             try { wake?.release() } catch (_: Throwable) {}
-            try { asr?.release() } catch (_: Throwable) {}
+            asr?.let { keep(it) }
             live = false
             stat("off")
         }
