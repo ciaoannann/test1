@@ -38,6 +38,9 @@ object EarWords {
     private val RX6 = Regex("^$FILL(?:$HEI|$HAI) K (?:AH|IH|EH|ER|UH) (?:L|N(?: [DLTN])?) (?:AW|AO|OW|AA|AH)(?: (?:D|T|DH|N|L|R)(?: (?:AH|IH|ER))?)?$BACK$TAIL$")
     // 0.35.1：JJ 12-26 20:29:23 在桌面說的，L 聽成 R：[HH EY1 K R AW1 D]
     private val RX7 = Regex("^$FILL(?:$HEI|$HAI) (?:K|G) R (?:AW|AO|OW)(?: (?:D|T|DH))?$BACK$TAIL$")
+    // 0.35.3：前面黏了別的聲音也算，只要最後是清楚的「Hey Claude」。12-26 21:11 他叫醒 Rokid 之後說，前面多了兩個音，整句就不算了。
+    // 只收很清楚的那幾種唸法（K L AW、k e l ao），前面最多八個音，免得聊天講到就跑回來
+    private val RX8 = Regex("^(?:\\S+ ){1,8}(?:HH (?:EY|AY|EH)|h ei) (?:(?:K|G) (?:(?:AH|IH|ER) )?L (?:AW|AO|OW)(?: (?:D|T|DH))?|k (?:e|uo) l ao(?: d(?: (?:e|i))?)?)$TAIL$")
     private val NEAR2 = Regex("^$FILL(?:$HEI|$HAI) [kKg] .*$")
 
     private val NEAR = Regex("^$FILL(?:h (?:ui|ue|uei)|w ei d ao) .*$")
@@ -50,7 +53,7 @@ object EarWords {
 
     fun hit(t: String): Boolean {
         val f = fold(t)
-        if (RX2.matches(f) || RX3.matches(f) || RX5.matches(f) || RX6.matches(f) || RX7.matches(f)) return true
+        if (RX2.matches(f) || RX3.matches(f) || RX5.matches(f) || RX6.matches(f) || RX7.matches(f) || RX8.matches(f)) return true
         if (RX4.matches(f) && !DENY.containsMatchIn(f)) return true
         if (!RX.matches(f) || DENY.containsMatchIn(f)) return false
         // 「會…的」是第四聲，「回」是第二聲：後半是中文腔的時候，要「回」才算（會考的、會靠的不算）
@@ -123,6 +126,9 @@ object EarWords {
     // 開頭的「Hey」可能被 Rokid 的提示音蓋掉，所以短句裡面只要有像「Claude」的音就記下來（還是只記音，不算聽到）
     private val NEAR6 = Regex("(?:^| )(?:(?:K|G) (?:(?:AH|IH|EH|ER|UH) )?(?:L|R) (?:AW|AO|OW)|K AW|k (?:e|uo) l (?:ao|ou|uo)|k (?:e|uo) er d)(?: |$)")
 
+    // 0.35.3：長一點的，要「Hey」跟像「Claude」的音連在一起才記
+    private val NEAR7 = Regex("(?:EY|AY|IY|ei|ai) (?:(?:K|G) (?:(?:AH|IH|EH|ER|UH) )?(?:L|R|N D) (?:AW|AO|OW|AA|AH)|K AW|k (?:e|uo) (?:l (?:ao|ou|uo)|er d|d e))(?: |$)")
+
     private val NEAR3 = Regex("^(?:sh|s|zh|z) (?:ou|ao|u|ong) (?:y |i)")
 
     fun rec(t: String): Boolean { val f = fold(t); return REC.matches(f) || REC2.matches(f) || REC3.matches(f) }
@@ -132,6 +138,7 @@ object EarWords {
         val n = t.trim().split(' ').size
         val f = fold(t)
         if (n in 2..7 && NEAR6.containsMatchIn(f)) return true
+        if (n in 8..14 && NEAR7.containsMatchIn(f)) return true
         if (n !in 3..10) return false
         if (NEAR4.matches(f) || NEAR5.matches(f) || NEAR3.containsMatchIn(f) || f.contains("m ai k e f")) return true
         return NEAR.matches(f) || (NEAR2.matches(f) && !f.contains("k e y i"))
