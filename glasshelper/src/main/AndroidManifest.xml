@@ -12,6 +12,8 @@
     <!-- 只為了看得到眼鏡自己的錄影服務，才能請它錄鏡片畫面 -->
     <!-- 錄影那幾十秒要以「前景服務」的身分跑，眼鏡才不會把它當成背景程式擋掉 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- 0.24.0：量「跟 Claude 通話時小幫手聽不聽得到聲音」。只換算成大小聲的數字，不存、不傳聲音 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- 眼鏡開機後自己起來 -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- 把無線偵錯和自己的無障礙開回來要用。一般 App 拿不到，要由手機上的 Rokid 探測用無線偵錯給一次 -->
@@ -57,6 +59,11 @@
         <service
             android:name=".RecService"
             android:exported="true" />
+        <!-- 量麥克風那幾十秒的前景服務 -->
+        <service
+            android:name=".MicService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
         <!-- 開機後顧著無線偵錯，把新的連線埠報給手機 -->
         <service
             android:name=".BootService"
