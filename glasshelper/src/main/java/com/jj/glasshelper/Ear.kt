@@ -113,16 +113,18 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
         fun stat(tag: String) = say("EAR $tag mins=${(SystemClock.elapsedRealtime() - t0) / 60_000} tried=$tried long=$tooLong hits=$hits ms=$cpuMs batt=$b0>${batt()} lost=${if (recAt == 0L) 0 else SystemClock.elapsedRealtime() - recAt - frames * 100} lens=${lens()}")
         var wake: PowerManager.WakeLock? = null
         try {
-            asr = take()
-            val loadMs = SystemClock.elapsedRealtime() - t0
-            if (my != gen) return
+            // 0.33.0：先開麥克風、再準備小模型。模型第一次要兩三秒，這段時間說的先留在收音的暫存裡，準備好馬上補認。
+            // JJ 12-26 19:35 要的「Hi Rokid」接著「Hey Claude」，兩句靠得很近，以前那兩三秒講的整句會不見。
             val fgs = MicService.up(svc)
             rec = open()
             if (rec == null) { say("EAR ERR microphone did not open"); return }
+            recAt = SystemClock.elapsedRealtime()
+            asr = take()
+            val loadMs = SystemClock.elapsedRealtime() - t0
+            if (my != gen) return
             // 鏡片暗掉之後也要繼續聽：不讓眼鏡睡著（鏡片照樣會暗，只是處理器醒著）
             wake = try { pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "glasshelper:ear").apply { setReferenceCounted(false); acquire(LIMIT_MS + 60_000L) } } catch (_: Throwable) { null }
             say("EAR on load=${loadMs}ms fgs=$fgs batt=$b0 awake=${wake != null}")
-            recAt = SystemClock.elapsedRealtime()
             var lensWas = lens(); var lensAt = 0L
 
             val buf = ShortArray(FRAME)
@@ -207,7 +209,7 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
         val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         // 12-26 11:24 量到：Claude 的語音還連著的時候，「語音辨識用」的來源完全沒聲音，「一般麥克風」有
         @Suppress("MissingPermission")
-        val r = AudioRecord(MediaRecorder.AudioSource.MIC, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, max(min, RATE * 4))
+        val r = AudioRecord(MediaRecorder.AudioSource.MIC, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, max(min, RATE * 2 * 8))
         if (r.state != AudioRecord.STATE_INITIALIZED) { r.release(); null } else { r.startRecording(); if (r.recordingState == AudioRecord.RECORDSTATE_RECORDING) r else { r.release(); null } }
     } catch (t: Throwable) { say("EAR ERR open ${t.javaClass.simpleName}"); null }
 }
