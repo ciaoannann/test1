@@ -1900,11 +1900,22 @@ class MirrorService : AccessibilityService() {
         if (on && !HelperLink.earOn && now - restAskAt > 5_000L) { restAskAt = now; HelperLink.ear(true) }
     }
 
+    /**
+     * 只看不改：小米自己多管的一個權限「背景彈出介面」（代號 10021）有沒有開。
+     * 沒開的時候，GlassTalk 不在畫面上就叫不出別的 App，而且系統不會說出錯（12-26 20:24 兩次「Hey Claude」都聽到了，Claude 卻沒出來）。
+     */
+    private fun popAllowed(): String = try {
+        val ops = getSystemService(Context.APP_OPS_SERVICE)
+        val m = android.app.AppOpsManager::class.java.getMethod("checkOpNoThrow", Integer.TYPE, Integer.TYPE, String::class.java)
+        when (val r = m.invoke(ops, 10021, android.os.Process.myUid(), packageName) as Int) { 0 -> "有開"; 1 -> "沒開"; else -> "沒開（$r）" }
+    } catch (t: Throwable) { "問不到（" + t.javaClass.simpleName + "）" }
+
     /** 把 Claude 叫回最前面。pocket＝順便進口袋模式（JJ 12-26 16:25 要的）。then＝Claude 出來之後要做的事。 */
     private fun bringClaude(pocket: Boolean, then: (() -> Unit)? = null) {
         try {
             val it = packageManager.getLaunchIntentForPackage("com.anthropic.claude") ?: return
             it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+            DiagLog.add("口袋", "叫 Claude 出來（小米的「背景彈出介面」權限：" + popAllowed() + "）")
             startActivity(it)
         } catch (t: Throwable) { DiagLog.error("口袋", "叫不回 Claude", t); return }
         if (!pocket && then == null) return
@@ -1914,7 +1925,7 @@ class MirrorService : AccessibilityService() {
                 if (pocket && pocketView != null) return
                 if (claudeOnScreen()) { main.postDelayed({ if (claudeOnScreen()) { if (then != null) then() else enterPocket() } }, 700L); return }
                 if (System.currentTimeMillis() < until) main.postDelayed(this, 400L)
-                else DiagLog.add("口袋", "叫了 Claude，8 秒內沒出現（手機鎖著就叫不回來）")
+                else DiagLog.add("口袋", "叫了 Claude，8 秒內沒出現。鎖著=" + (getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked + "，小米的「背景彈出介面」權限：" + popAllowed())
             }
         }, 600L)
     }
