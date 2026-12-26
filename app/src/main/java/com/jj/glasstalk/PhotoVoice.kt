@@ -37,12 +37,15 @@ object PhotoVoice {
     /** 畫面要不要重排：提示有變的時候由 MirrorService 重畫字幕。 */
     var onNote: (() -> Unit)? = null
 
-    fun matches(text: String): Boolean {
-        val t = buildString {
-            for (c in text) if (c.isLetterOrDigit()) append(SIMPLE[c] ?: c)
-        }
-        return PHRASE.matches(t)
-    }
+    fun matches(text: String): Boolean = PHRASE.matches(plain(text))
+
+    private fun plain(text: String) = buildString { for (c in text) if (c.isLetterOrDigit()) append(SIMPLE[c] ?: c) }
+
+    // 0.69.3：正在講的那一行，多半只看得到前幾個字（「我現在看」），整句是直接變成泡泡出來的。
+    // 幾秒前才看到那句的開頭，接著最下面出現整句的泡泡，就一定是剛講的，不管畫面是不是剛捲過、上面有沒有同一句。
+    private var lineAt = 0L
+    private val HEAD = Regex("^(嗯|呃|啊|欸|誒|喔|哦|噢|好|那個|那|要問你|想問你|問你|請問|你看)*我?現在看.*$")
+    fun begins(text: String): Boolean = HEAD.matches(plain(text))
 
     // 0.69.1：自己看畫面，不看字幕那份對話紀錄。
     // 12-26 09:25 JJ 連說兩次那句都沒反應：字幕那邊有一條規矩，最近 20 筆裡有一模一樣的使用者句子就當成「釘在最下面的副本」不收
@@ -66,6 +69,7 @@ object PhotoVoice {
 
         // 1. 正在講的那一行
         if (live.isNotBlank()) {
+            if (begins(live)) lineAt = now
             if (matches(live)) {
                 if (matchedAt == 0L || live != matchedText) { matchedText = live; matchedAt = now; if (inCall) main.postDelayed(settle, SETTLE_MS) }
             } else {
@@ -83,6 +87,10 @@ object PhotoVoice {
         var fresh = false
         if (at.size == 1 && !pinned && !old && inCall) {
             val i = at[0]
+            if (i >= 1 && blocks.size - i <= 3 && key(blocks, i) !in seen) fresh = true
+        }
+        if (!fresh && at.isNotEmpty() && inCall && now - lineAt < 8_000L) {
+            val i = at.last()
             if (i >= 1 && blocks.size - i <= 3 && key(blocks, i) !in seen) fresh = true
         }
         remember(blocks, now)

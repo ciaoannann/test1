@@ -1337,7 +1337,10 @@ class MirrorService : AccessibilityService() {
         transcriptLive = live
         transcriptStep = step
         // 0.68.0：只是旁聽，不改字幕。聽到指定那句就去帶照片（見 PhotoVoice）
-        PhotoVoice.heard(live, blocks, transcript.lastSyncReset, callActive())
+        // 0.69.3：對話沒停在最底時，清單最下面那一段會比「正在講的那一行」還低，上面切清單的規矩就把那一行切掉了，等於沒聽到。
+        // 這裡只給旁聽跟捲動用，另外找一次；字幕用的 live 不動。
+        val spoken = live.ifEmpty { spokenLine(texts, tops, lefts, listEnd, screen, width) }
+        PhotoVoice.heard(spoken, blocks, transcript.lastSyncReset, callActive())
         if (now - transcriptLogAt > 10_000L) {
             transcriptLogAt = now
             logSnapshot(shape)
@@ -1349,7 +1352,49 @@ class MirrorService : AccessibilityService() {
             )
         }
         if (transcript.pending() && !revealWaiting) revealStep() else showTranscript()
-        followBottom()
+        if (pocketView != null) followBottom() else followSpeech(spoken)
+    }
+
+    /** 「正在講的那一行」左右兩邊留的空一樣寬（像 84 跟 1356），浮在麥克風上面，不跟著對話捲。清單以外的那些裡面找。 */
+    private fun spokenLine(texts: List<String>, tops: List<Int>, lefts: List<Int>, from: Int, screen: Int, width: Int): String {
+        val near = width * 52 / 1000..width * 65 / 1000
+        for (i in from until texts.size) {
+            if (tops[i] <= screen * 60 / 100 || lefts[i] !in near) continue
+            if (width - (rights.getOrNull(i) ?: width) !in near) continue
+            val t = TextChunker.clean(texts[i]).trim()
+            if (t.isNotEmpty()) return t
+        }
+        return ""
+    }
+
+    // 0.69.3：不在口袋模式、通話中，JJ 一開口就把對話捲到最底（12-26 09:42 他決定的：「因为讲那一句话就是需要了」）。
+    // 只在他開口的那段時間捲：從那一行出現，到他停下來 4 秒，最多 15 秒。平常他往上看舊的字不去動它。
+    private var speechLast = ""
+    private var speechFrom = 0L
+    private var speechUntil = 0L
+    private var speechPages = 0
+
+    private fun followSpeech(line: String) {
+        val now = System.currentTimeMillis()
+        if (line.isNotEmpty() && line != speechLast && callActive()) {
+            if (now > speechUntil) { speechFrom = now; speechPages = 0 }
+            speechUntil = now + 4_000L
+        }
+        speechLast = line
+        if (now > speechUntil || now - speechFrom > 15_000L || now - lastFollowAt < 300L) return
+        if (PhotoAttach.holding() || GlassCamera.on) return
+        lastFollowAt = now
+        try {
+            val root = findClaudeRoot() ?: return
+            val best = arrayOfNulls<AccessibilityNodeInfo>(1)
+            findScroller(root, best, 0)
+            val scroller = best[0] ?: return
+            if (scroller.actionList.none { it.id == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD }) return
+            val ok = scroller.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+            if (speechPages++ == 0) DiagLog.add("鏡像", "你開口了，對話不在最底，幫忙往下捲（成功=$ok）")
+            if (ok) main.postDelayed({ scan() }, 350L)
+        } catch (_: Throwable) {
+        }
     }
 
     private var lastFollowAt = 0L

@@ -22,12 +22,14 @@ object GlassBoot {
         "重開原因" to "getprop | grep -i -E 'boot.?reason|reboot|shutdown'",
         "電池現在" to "dumpsys battery | grep -i -E 'level|voltage|temperature|status|health|powered'",
         "溫度" to "dumpsys thermalservice | grep -i -E 'Status|Temperature' | head -14",
-        "系統存的事故" to "dumpsys dropbox | grep -E '^2' | tail -16",
+        "系統存的事故" to "dumpsys dropbox | grep -E '^2' | grep -v _wtf | tail -16",
         "重開前的核心" to "cat /sys/fs/pstore/console-ramoops* 2>&1 | tail -22 | cut -c1-170",
         "重開前的系統" to "logcat -L -d -b all 2>&1 | grep -E $WORDS | tail -45 | cut -c1-190",
-        "上次系統當掉" to "dumpsys dropbox --print system_server_crash 2>&1 | tail -14 | cut -c1-170",
-        "上次系統卡死" to "dumpsys dropbox --print system_server_watchdog 2>&1 | head -14 | cut -c1-170",
-        "電壓經過" to "dumpsys batterystats --history 2>/dev/null | grep -E 'volt=|START|SHUTDOWN|camera' | tail -26 | cut -c1-170"
+        "上次系統當掉" to "dumpsys dropbox --print system_server_crash 2>&1 | grep -v -E '^(Drop box|Max entries|Low priority|Searching)' | tail -14 | cut -c1-170",
+        "上次系統卡死" to "dumpsys dropbox --print system_server_watchdog 2>&1 | grep -v -E '^(Drop box|Max entries|Low priority|Searching)' | head -14 | cut -c1-170",
+        "當掉的程式" to "dumpsys dropbox --print SYSTEM_TOMBSTONE 2>&1 | grep -E '^20|^Cmdline|^pid:|^signal|^Abort' | tail -24 | cut -c1-170",
+        "開機前後的電壓" to "dumpsys batterystats --history 2>/dev/null | grep -B 16 ' START' | grep -E 'volt=|START|SHUTDOWN|TIME' | tail -26 | cut -c1-170",
+        "電壓經過" to "dumpsys batterystats --history 2>/dev/null | grep -E 'volt=|START|SHUTDOWN|camera' | tail -12 | cut -c1-170"
     )
 
     /** 小幫手一連上就叫。不在主執行緒做事。 */
