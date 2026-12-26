@@ -6,3 +6,7 @@ local.properties
 .DS_Store
 captures/
 signing.p12
+glasshelper/libs/
+glasshelper/src/main/jniLibs/
+glasshelper/src/main/assets/kws/
+ear/dl/

@@ -12,7 +12,7 @@
     <!-- 只為了看得到眼鏡自己的錄影服務，才能請它錄鏡片畫面 -->
     <!-- 錄影那幾十秒要以「前景服務」的身分跑，眼鏡才不會把它當成背景程式擋掉 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <!-- 0.24.0：量「跟 Claude 通話時小幫手聽不聽得到聲音」。只換算成大小聲的數字，不存、不傳聲音 -->
+    <!-- 0.25.0：人在 Rokid 那邊時，聽「回 Claude」這一句。只在眼鏡裡認，不存、不傳聲音 -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- 眼鏡開機後自己起來 -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -59,7 +59,7 @@
         <service
             android:name=".RecService"
             android:exported="true" />
-        <!-- 量麥克風那幾十秒的前景服務 -->
+        <!-- 聽那一句的時候的前景服務 -->
         <service
             android:name=".MicService"
             android:exported="false"

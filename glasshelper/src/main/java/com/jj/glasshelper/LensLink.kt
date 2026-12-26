@@ -38,7 +38,7 @@ class LensLink(private val svc: HelperService) {
 
     companion object {
         const val PORT = 47820
-        const val VERSION = "0.24.0"
+        const val VERSION = "0.25.0"
         const val GREEN = 0xFF40FF5E.toInt()
         const val DIM = 0xFF1E8A32.toInt()
     }
@@ -51,8 +51,8 @@ class LensLink(private val svc: HelperService) {
     private val hider = Runnable { hide("timeout") }
     /** 0.23.0：替手機打開／關掉 Rokid 自己的拍照頁 */
     val cam = RokidCam(svc) { send(it) }
-    /** 0.24.0：量麥克風有沒有聲音（只回數字） */
-    private val mic = MicTest(svc) { send(it) }
+    /** 0.25.0：人在 Rokid 那邊時，聽「回 Claude」這一句 */
+    private val ear = Ear(svc) { send(it) }
 
     fun start() {
         if (running) return
@@ -63,7 +63,7 @@ class LensLink(private val svc: HelperService) {
 
     fun stop() {
         running = false
-        mic.stop()
+        ear.stop()
         if (rxOn) { rxOn = false; try { svc.unregisterReceiver(screenRx) } catch (_: Throwable) {} }
         try { out?.close() } catch (_: Exception) {}
         ui.post { hide("stop") }
@@ -137,7 +137,7 @@ class LensLink(private val svc: HelperService) {
                 } catch (_: Exception) {
                 } finally {
                     out = null
-                    mic.stop()
+                    ear.stop()
                     try { s?.close() } catch (_: Exception) {}
                 }
             }
@@ -177,9 +177,9 @@ class LensLink(private val svc: HelperService) {
                     "OPEN" -> ui.post { hide("camera"); cam.open() }
                     "CLOSE" -> ui.post { cam.close("asked") }
                 }
-                "MIC" -> when (w.getOrNull(1)) {
-                    "TEST" -> mic.start(w.getOrNull(2)?.toIntOrNull() ?: 30)
-                    "STOP" -> mic.stop()
+                "EAR" -> when (w.getOrNull(1)) {
+                    "ON" -> ear.start()
+                    "OFF" -> ear.stop()
                 }
                 "SNAP" -> ui.post {
                     // 0.17.0：把小幫手自己現在畫在鏡片上的那張畫面，原樣畫一份成圖傳回手機。
