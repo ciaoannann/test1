@@ -1367,10 +1367,12 @@ class MirrorService : AccessibilityService() {
         val flow = flowAll.filter { (top, b) -> b.user || stepTops.none { kotlin.math.abs(it - top) <= 4 } }.map { it.second }
         LensVoice.heard(spoken, blocks, transcript.lastSyncReset, callActive(), pocketView != null, flow, wasAtEnd)
         // 0.78.0：不在口袋模式的時候，記住這次對話是不是停在最底，下次多出一句口令時用得到。畫面有變才去看
-        if (pocketView != null) wasAtEnd = false
+        // 0.80.0：在口袋模式的時候把上次的記號也清掉。12-26 19:02 他剛離開口袋模式，畫面沒變，就一直沿用「不在最底」，
+        // 說「顯示鏡片」明明看到了卻不做，要說第二次。還不在最底的時候每次都重看，不再沿用舊的
+        if (pocketView != null) { wasAtEnd = false; endMark = "" }
         else if (callActive()) {
             val mark = flowAll.joinToString("|") { "${it.first}:${it.second.text.length}" }
-            if (mark != endMark) { endMark = mark; wasAtEnd = conversationAtEnd() }
+            if (mark != endMark || !wasAtEnd) { endMark = mark; wasAtEnd = conversationAtEnd() }
         }
         if (now - transcriptLogAt > 10_000L) {
             transcriptLogAt = now
