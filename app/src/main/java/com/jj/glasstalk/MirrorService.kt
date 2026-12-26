@@ -569,6 +569,9 @@ class MirrorService : AccessibilityService() {
         PhotoVoice.claudeReady = { screenOn && claudeOnScreen() }
         LensVoice.onLeave = { main.post { voiceLeave() } }
         HelperLink.onEar = { main.post { voiceBack() } }
+        HelperLink.onRec = { main.post { voiceUnmute("收音") } }
+        HelperLink.wantEar = { GlassesLink.parked || Prefs.micHold }
+        LensVoice.onMute = { main.post { voiceMute() } }
         RokidTurn.leave = { rokidLeave() }
         RokidTurn.back = { rokidBack() }
         RokidTurn.onPhone = { val m = audioMode(); m == AudioManager.MODE_IN_CALL || m == AudioManager.MODE_RINGTONE }
@@ -1628,8 +1631,17 @@ class MirrorService : AccessibilityService() {
             for (i in 0 until n.childCount) walk(try { n.getChild(i) } catch (_: Throwable) { null }, depth + 1)
         }
         walk(root, 0)
-        val n = hit ?: run { GlassesLink.setStatusIcons(mic = false); return }   // 畫面上沒有那顆鈕＝沒在語音通話
+        val n = hit ?: run {   // 畫面上沒有那顆鈕＝沒在語音通話
+            GlassesLink.setStatusIcons(mic = false)
+            if (micHold) {
+                if (micGoneAt == 0L) micGoneAt = System.currentTimeMillis()
+                else if (System.currentTimeMillis() - micGoneAt > 20_000L) releaseHold("語音已經結束", stillMuted = false)
+            }
+            return
+        }
+        micGoneAt = 0L
         GlassesLink.setStatusIcons(mic = n.isChecked)
+        if (micHold && n.isChecked && mutedByUs && System.currentTimeMillis() - micHoldAt > 3_000L) releaseHold("你自己在手機上打開了", stillMuted = false)
         val seen = (if (n.isChecked) "開著" else "關著") + "（狀態=" +
             (try { n.stateDescription?.toString() } catch (_: Throwable) { null } ?: "無") + " 可按=" + n.isEnabled + "）"
         if (seen != lastMicSeen) {
@@ -1638,10 +1650,55 @@ class MirrorService : AccessibilityService() {
         }
     }
 
+    // ── 0.75.0：說「靜音」只關麥克風，鏡片留在 Claude 這邊；說「收音」（或 Hey Claude）開回來 ──
+    // JJ 12-26 12:20：「如果我想现在不收音的话，我可不可以讲静音？」
+    // 麥克風關了 Claude 就聽不到，所以「收音」由眼鏡上的小幫手聽，跟「回 Claude」同一招。
+    private var micHold: Boolean
+        get() = Prefs.micHold
+        set(v) { if (Prefs.micHold != v) Prefs.micHold = v }
+    private var micHoldAt = 0L
+    private var micGoneAt = 0L
+
+    private fun voiceMute() {
+        if (TalkState.running || GlassesLink.parked || micHold || GlassesLink.callShowing()) return
+        if (!HelperLink.canHearRec()) {
+            DiagLog.add("麥克風", "小幫手沒連上或太舊，關了就不能用講的開回來，所以這次不關")
+            return
+        }
+        micHold = true
+        micHoldAt = System.currentTimeMillis()
+        micGoneAt = 0L
+        DiagLog.add("麥克風", "你說「靜音」：" + setCallMute(true) + "。說「收音」或「Hey Claude」開回來")
+        HelperLink.ear(true)
+        main.removeCallbacks(muteWatch)
+        if (!mutedByUs) {
+            muteWatchUntil = micHoldAt + 40_000L
+            main.postDelayed(muteWatch, 1000L)
+        }
+    }
+
+    private fun voiceUnmute(how: String) {
+        if (!micHold) return
+        micHold = false
+        main.removeCallbacks(muteWatch)
+        mutedByUs = true      // 是我們關的，才肯開
+        DiagLog.add("麥克風", "聽到「$how」：" + setCallMute(false))
+        if (!GlassesLink.parked) HelperLink.ear(false)
+    }
+
+    private fun releaseHold(why: String, stillMuted: Boolean) {
+        if (!micHold) return
+        micHold = false
+        mutedByUs = stillMuted
+        main.removeCallbacks(muteWatch)
+        DiagLog.add("麥克風", "不用再等「收音」了：$why")
+        if (!GlassesLink.parked) HelperLink.ear(false)
+    }
+
     /** 退出鏡片那一下沒靜到音（Claude 正在講話、或畫面一時讀不到）：接下來 40 秒每秒再看一次，麥克風一開就按掉。 */
     private val muteWatch = object : Runnable {
         override fun run() {
-            if (!GlassesLink.parked || mutedByUs) return
+            if ((!GlassesLink.parked && !micHold) || mutedByUs) return
             if (System.currentTimeMillis() > muteWatchUntil) {
                 DiagLog.add("鏡腿", "退出後 40 秒內麥克風都沒有變成開著，不再盯（可能本來就是你自己關的）")
                 return
@@ -1662,7 +1719,7 @@ class MirrorService : AccessibilityService() {
      * 會發生在 GlassTalk 中途被關掉重開、或回來那一下剛好讀不到 Claude 畫面。看得到 Claude 畫面時就把它開回去。
      */
     private fun fixMuteIfCrossed() {
-        if (!mutedByUs || GlassesLink.parked) return
+        if (!mutedByUs || GlassesLink.parked || micHold) return
         val now = System.currentTimeMillis()
         if (now - lastMuteFixAt < 3000L) return
         lastMuteFixAt = now
@@ -1884,8 +1941,16 @@ class MirrorService : AccessibilityService() {
     private fun doTripleToggle(park: Boolean, now: Long, auto: Boolean = false) {
         if (!auto) RokidTurn.handsOff()
         GlassesLink.setParked(park)
-        HelperLink.ear(park)
-        DiagLog.add("鏡腿", "Claude 通話麥克風：" + setCallMute(park))
+        // JJ 說過「靜音」、又是 Rokid 助理自己醒來那種自動讓開：麥克風照他說的一直關著，回來也不開
+        if (auto && micHold) {
+            HelperLink.ear(true)
+            DiagLog.add("鏡腿", "Claude 通話麥克風：你說了靜音，不動")
+        } else {
+            HelperLink.ear(park)
+            val held = micHold
+            if (held) { micHold = false; mutedByUs = true }
+            DiagLog.add("鏡腿", "Claude 通話麥克風：" + (if (held && park) "本來就關著（你說的靜音）" else setCallMute(park)))
+        }
         DiagLog.add("鏡腿", "Claude 的聲音：" + hushClaude(park))
         main.removeCallbacks(muteWatch)
         if (park && !mutedByUs) {
@@ -1963,6 +2028,7 @@ class MirrorService : AccessibilityService() {
     /** 0.73.0：人在 Rokid 那邊，小幫手聽到「回 Claude」。跟連點三下回來走同一段。 */
     private fun voiceBack() {
         val now = System.currentTimeMillis()
+        if (!GlassesLink.parked && micHold) { voiceUnmute("Hey Claude"); return }
         if (!GlassesLink.parked || TalkState.running || Prefs.glassesOff || now - lastToggleAt < 1500L) return
         val mode = audioMode()
         if (GlassesLink.callShowing() || mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_RINGTONE) {

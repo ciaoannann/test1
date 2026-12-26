@@ -223,6 +223,11 @@ object HelperLink {
     // 0.72.0 量過：Claude 的語音還連著（靜音），小幫手一樣收得到他的聲音。
     // 聽跟認都在眼鏡裡，聲音不存、不送過來；送過來的只有「聽到了」。一回來就叫它關掉麥克風。
     @Volatile var onEar: (() -> Unit)? = null
+    /** 0.75.0：小幫手聽到「收音」（0.27.0 起）。 */
+    @Volatile var onRec: (() -> Unit)? = null
+    /** 現在要不要小幫手聽：人在 Rokid 那邊，或 JJ 說了「靜音」。小幫手重新連上的時候用。 */
+    @Volatile var wantEar: () -> Boolean = { GlassesLink.parked }
+    fun canHearRec() = out != null && helperAtLeast(0, 27)
     @Volatile private var earOn = false
 
     private fun helperAtLeast(major: Int, minor: Int): Boolean {
@@ -245,6 +250,7 @@ object HelperLink {
     private fun gotEar(l: String) {
         DiagLog.add("聽一句", l.take(160))
         if (l.startsWith("hit") && earOn) try { onEar?.invoke() } catch (_: Throwable) {}
+        if (l.startsWith("rec") && earOn) try { onRec?.invoke() } catch (_: Throwable) {}
     }
 
     /** 顯示字幕畫面。json 是小幫手看得懂的那幾個欄位。內容沒變就不重送。 */
@@ -339,7 +345,7 @@ object HelperLink {
                         if (key != lastStat) { lastStat = key; DiagLog.add("小幫手畫面", "眼鏡的狀態：${l.substring(5).take(90)}") }
                     }
                     l.startsWith("NOTE ") -> DiagLog.add("小幫手畫面", "小幫手回報：${l.substring(5).take(140)}")
-                    l.startsWith("HELLO ") -> { helperInfo = l.substring(6).take(60); DiagLog.add("小幫手畫面", "小幫手：$helperInfo"); appCtx?.let { GlassBoot.check(it) }; if (GlassesLink.parked) ear(true) }
+                    l.startsWith("HELLO ") -> { helperInfo = l.substring(6).take(60); DiagLog.add("小幫手畫面", "小幫手：$helperInfo"); appCtx?.let { GlassBoot.check(it) }; if (wantEar()) ear(true) }
                     l.startsWith("SNAP ") -> gotSnap(l)
                     l.startsWith("EAR ") -> gotEar(l.substring(4))
                     l.startsWith("CAM ") -> try { onCam?.invoke(l.substring(4)) } catch (_: Throwable) {}

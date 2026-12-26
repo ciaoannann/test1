@@ -248,6 +248,11 @@ object Prefs {
         get() = sp.getString("glass_boot_id2", "") ?: ""
         set(v) = sp.edit().putString("glass_boot_id2", v).apply()
 
+    /** 0.75.0：JJ 說了「靜音」，麥克風要一直關著，直到他說「收音」。GlassTalk 被重啟也要記得。 */
+    var micHold: Boolean
+        get() = sp.getBoolean("mic_hold", false)
+        set(v) = sp.edit().putBoolean("mic_hold", v).apply()
+
     /** 用 root 讀 Hi Rokid 寫在系統紀錄裡的眼鏡電量和充電狀態（比藍牙的數字準）。 */
     var rootBattery: Boolean
         get() = sp.getBoolean("root_battery", true)

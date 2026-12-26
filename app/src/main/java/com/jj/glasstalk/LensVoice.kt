@@ -16,12 +16,14 @@ object LensVoice {
         private set
     var onChange: (() -> Unit)? = null
     var onLeave: (() -> Unit)? = null
+    /** 0.75.0：說「靜音」，只關 Claude 的麥克風，鏡片留在這邊（JJ 12-26 12:20）。開回來由小幫手聽「收音」。 */
+    var onMute: (() -> Unit)? = null
 
-    enum class Cmd { SHOW, HIDE, LEAVE }
+    enum class Cmd { SHOW, HIDE, LEAVE, MUTE }
 
     private val MAP = mapOf('显' to '顯', '镜' to '鏡', '关' to '關', '闭' to '閉', '画' to '畫', '开' to '開', '启' to '啟', '帮' to '幫',
         '请' to '請', '进' to '進', '净' to '淨', '静' to '靜', '经' to '經', '隐' to '隱', '烦' to '煩', '诶' to '誒', '个' to '個', '来' to '來',
-        '边' to '邊', '换' to '換', '带' to '帶', '乐' to '樂', '罗' to '羅', '这' to '這', '变' to '變')
+        '边' to '邊', '换' to '換', '带' to '帶', '乐' to '樂', '罗' to '羅', '这' to '這', '变' to '變', '麦' to '麥', '风' to '風', '别' to '別', '听' to '聽')
     private const val PRE = "^(嗯|呃|啊|欸|誒|喔|哦|噢|好|那個|那|我要|我想|幫我|帶我|請|麻煩|你)*"
     // 語音常把「鏡片」聽成同音的字，一起收
     private const val WHAT = "(鏡片|晶片|進片|竟片|淨片|靜片|經片|景片|鏡面|字幕)(的)?(畫面|字幕)?"
@@ -31,7 +33,8 @@ object LensVoice {
     private const val ROKID = "([rl]o{1,2}c?k{1,2}[a-z]{0,4}|洛基|洛奇|洛克|落基|羅奇|羅基|樂奇|若琪)"
     private val LEAVE = Regex(PRE + "(去|取|趣|到|回|回到|切到|切回|切回到|切換到|退到|退回|退回到|換到)" + ROKID +
         "(的)?(那邊|那里|那裡|那裏|那兒|哪邊|那遍|那變|這邊|畫面)?(去)?" + END)
-    private val HEAD = Regex(PRE + "(顯示|打開|開啟|關|收|隱藏|去|取|趣|到|回|切|退|換).*$")
+    private val MUTE = Regex(PRE + "(先)?(靜音|禁音|淨音|竟音|敬音|關(掉|閉)?(一下)?麥克風|(把)?麥克風(先)?(關掉|關閉|關起來|關上|關)|(不要|不用|停止|別|暫停)收音)(一下)?" + END)
+    private val HEAD = Regex(PRE + "(顯示|打開|開啟|關|收|隱藏|去|取|趣|到|回|切|退|換|先|靜|禁|淨|竟|敬|把|麥|不要|不用|停|別|暫).*$")
 
     private fun plain(t: String) = buildString { for (c in t.lowercase()) if (c.isLetterOrDigit()) append(MAP[c] ?: c) }
 
@@ -39,7 +42,7 @@ object LensVoice {
     fun parse(text: String): Cmd? {
         val t = plain(text)
         if (t.length > 24) return null
-        return if (ON.matches(t)) Cmd.SHOW else if (OFF.matches(t)) Cmd.HIDE else if (LEAVE.matches(t)) Cmd.LEAVE else null
+        return if (ON.matches(t)) Cmd.SHOW else if (OFF.matches(t)) Cmd.HIDE else if (LEAVE.matches(t)) Cmd.LEAVE else if (MUTE.matches(t)) Cmd.MUTE else null
     }
 
     private val seen = HashMap<String, Long>()
@@ -87,6 +90,7 @@ object LensVoice {
     }
 
     private var leftAt = 0L
+    private var muteAt = 0L
 
     private fun act(c: Cmd, how: String, pocket: Boolean) {
         when (c) {
@@ -96,6 +100,13 @@ object LensVoice {
                 leftAt = now
                 DiagLog.add("鏡像", "聽到「去 Rokid 那邊」（$how）")
                 onLeave?.invoke()
+            }
+            Cmd.MUTE -> {
+                val now = System.currentTimeMillis()
+                if (now - muteAt < 5_000L) return
+                muteAt = now
+                DiagLog.add("麥克風", "聽到「靜音」（$how）")
+                onMute?.invoke()
             }
             Cmd.SHOW -> {
                 if (pocket) { DiagLog.add("鏡像", "聽到「顯示鏡片」（$how）：口袋模式本來就有字幕，不用動"); return }
