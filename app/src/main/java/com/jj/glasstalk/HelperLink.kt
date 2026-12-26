@@ -219,13 +219,11 @@ object HelperLink {
     /** 0.69.0：請小幫手打開（OPEN）／關掉（CLOSE）Rokid 自己的拍照頁。 */
     fun camera(what: String) = send("CAM $what")
 
-    // 0.72.0 小測試：退到 Rokid 那邊之後，請小幫手量一下「聽不聽得到聲音」。
-    // JJ 12-26 要的「說一句『回到 Claude』就回來」，得先知道 Claude 的通話用著眼鏡麥克風時，小幫手拿不拿得到聲音。
-    // 小幫手只回大小聲的數字，不存、不傳聲音。只測前幾次退出，量到就不再開麥克風；一回來就叫它停。
-    private const val MIC_TESTS = 3
-    private const val MIC_SECS = 40
-    @Volatile private var micSeq = 0
-    @Volatile private var micOn = false
+    // 0.73.0：人退到 Rokid 那邊的時候，請小幫手自己聽「回 Claude」這一句（JJ 12-26 10:49 想到的）。
+    // 0.72.0 量過：Claude 的語音還連著（靜音），小幫手一樣收得到他的聲音。
+    // 聽跟認都在眼鏡裡，聲音不存、不送過來；送過來的只有「聽到了」。一回來就叫它關掉麥克風。
+    @Volatile var onEar: (() -> Unit)? = null
+    @Volatile private var earOn = false
 
     private fun helperAtLeast(major: Int, minor: Int): Boolean {
         val m = Regex("helper (\\d+)\\.(\\d+)").find(helperInfo) ?: return false
@@ -233,35 +231,20 @@ object HelperLink {
         return a > major || (a == major && b >= minor)
     }
 
-    fun micTestSoon() {
-        val my = ++micSeq
-        if (Prefs.micTests >= MIC_TESTS || !helperAtLeast(0, 24)) return
-        timer.schedule({
-            try {
-                if (my == micSeq && GlassesLink.parked && !GlassCamera.on) {
-                    if (out == null) DiagLog.add("麥克風測試", "小幫手沒連上，這次不測")
-                    else {
-                        micOn = true
-                        DiagLog.add("麥克風測試", "開始：請小幫手聽 $MIC_SECS 秒，只量大小聲（第 ${Prefs.micTests + 1} 次，最多 $MIC_TESTS 次）")
-                        send("MIC TEST $MIC_SECS")
-                    }
-                }
-            } catch (_: Throwable) {}
-        }, 2500L, java.util.concurrent.TimeUnit.MILLISECONDS)
-    }
-
-    fun micStop() {
-        micSeq++
-        if (micOn) { micOn = false; send("MIC STOP") }
-    }
-
-    private fun gotMic(s: String) {
-        DiagLog.add("麥克風測試", s.take(200))
-        if (s.startsWith("end ")) {
-            micOn = false
-            val secs = Regex("secs=(\\d+)").find(s)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-            if (secs >= 6) Prefs.micTests = Prefs.micTests + 1
+    fun ear(on: Boolean) {
+        if (on) {
+            if (out == null || !helperAtLeast(0, 25)) { DiagLog.add("聽一句", "小幫手沒連上或太舊，這次只能連點三下回來"); return }
+            earOn = true
+            send("EAR ON")
+        } else if (earOn) {
+            earOn = false
+            send("EAR OFF")
         }
+    }
+
+    private fun gotEar(l: String) {
+        DiagLog.add("聽一句", l.take(160))
+        if (l.startsWith("hit") && earOn) try { onEar?.invoke() } catch (_: Throwable) {}
     }
 
     /** 顯示字幕畫面。json 是小幫手看得懂的那幾個欄位。內容沒變就不重送。 */
@@ -356,9 +339,9 @@ object HelperLink {
                         if (key != lastStat) { lastStat = key; DiagLog.add("小幫手畫面", "眼鏡的狀態：${l.substring(5).take(90)}") }
                     }
                     l.startsWith("NOTE ") -> DiagLog.add("小幫手畫面", "小幫手回報：${l.substring(5).take(140)}")
-                    l.startsWith("HELLO ") -> { helperInfo = l.substring(6).take(60); DiagLog.add("小幫手畫面", "小幫手：$helperInfo"); appCtx?.let { GlassBoot.check(it) } }
+                    l.startsWith("HELLO ") -> { helperInfo = l.substring(6).take(60); DiagLog.add("小幫手畫面", "小幫手：$helperInfo"); appCtx?.let { GlassBoot.check(it) }; if (GlassesLink.parked) ear(true) }
                     l.startsWith("SNAP ") -> gotSnap(l)
-                    l.startsWith("MIC ") -> gotMic(l.substring(4))
+                    l.startsWith("EAR ") -> gotEar(l.substring(4))
                     l.startsWith("CAM ") -> try { onCam?.invoke(l.substring(4)) } catch (_: Throwable) {}
                     l.startsWith("GOTIMG ") -> DiagLog.add("小幫手畫面", "小幫手收到圖了：${l.substring(7).take(80)}")
                     l.startsWith("SHOWN image") -> DiagLog.add("小幫手畫面", "小幫手把圖畫上鏡片了：${l.substring(6).take(110)}")

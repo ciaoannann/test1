@@ -568,6 +568,7 @@ class MirrorService : AccessibilityService() {
         PhotoVoice.onNote = { main.post { try { showTranscript() } catch (_: Throwable) {} } }
         PhotoVoice.claudeReady = { screenOn && claudeOnScreen() }
         LensVoice.onLeave = { main.post { voiceLeave() } }
+        HelperLink.onEar = { main.post { voiceBack() } }
         LensVoice.onChange = { main.post { try { showTranscript() } catch (_: Throwable) {} } }
         DiagLog.add("鏡像", "無障礙服務已啟動")
         keepAlive()
@@ -1879,7 +1880,7 @@ class MirrorService : AccessibilityService() {
 
     private fun doTripleToggle(park: Boolean, now: Long) {
         GlassesLink.setParked(park)
-        if (park) HelperLink.micTestSoon() else HelperLink.micStop()
+        HelperLink.ear(park)
         DiagLog.add("鏡腿", "Claude 通話麥克風：" + setCallMute(park))
         DiagLog.add("鏡腿", "Claude 的聲音：" + hushClaude(park))
         main.removeCallbacks(muteWatch)
@@ -1918,8 +1919,23 @@ class MirrorService : AccessibilityService() {
         if (GlassesLink.callShowing() || GlassCamera.on || now - lastToggleAt < 1500L) return
         lastToggleAt = now
         tapTimes.clear()
-        DiagLog.add("鏡腿", "用講的退出鏡片，交還給 Rokid（跟連點三下一樣，回來要連點三下）")
+        DiagLog.add("鏡腿", "用講的退出鏡片，交還給 Rokid（回來：說「回 Claude」或連點三下）")
         doTripleToggle(true, now)
+    }
+
+    /** 0.73.0：人在 Rokid 那邊，小幫手聽到「回 Claude」。跟連點三下回來走同一段。 */
+    private fun voiceBack() {
+        val now = System.currentTimeMillis()
+        if (!GlassesLink.parked || TalkState.running || Prefs.glassesOff || now - lastToggleAt < 1500L) return
+        val mode = audioMode()
+        if (GlassesLink.callShowing() || mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_RINGTONE) {
+            DiagLog.add("鏡腿", "聽到「回 Claude」，可是正在講電話或響鈴，不動")
+            return
+        }
+        lastToggleAt = now
+        tapTimes.clear()
+        DiagLog.add("鏡腿", "用講的回來：小幫手聽到「回 Claude」（跟連點三下回來一樣）")
+        doTripleToggle(false, now)
     }
 
     // 量你實際怎麼點鏡腿：每碰一下都記「距上一下隔多久」。先量再訂規則，不用猜。

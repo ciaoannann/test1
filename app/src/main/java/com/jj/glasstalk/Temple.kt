@@ -421,7 +421,7 @@ object Temple {
                     }
                 } catch (e: Throwable) { sendErr = e.javaClass.simpleName }
             }
-            th.start(); th.join(60_000L)
+            th.start(); th.join(180_000L)
             if (th.isAlive || sendErr.isNotEmpty()) throw RuntimeException("送檔案沒送完（$sendErr）")
             try { Thread.sleep(800) } catch (_: Throwable) {}
             if (!reconnect()) throw RuntimeException("送完檔案後連不回眼鏡")
@@ -464,7 +464,7 @@ object Temple {
                     val k = ins.read(buf)
                     if (k < 0) break
                     out.write(buf, 0, k)
-                    if (out.size() > 8_000_000) return null
+                    if (out.size() > 40_000_000) return null      // 0.25.0 起小幫手裡面有辨識用的小模型，約 16 MB
                 }
             }
             val b = out.toByteArray()
