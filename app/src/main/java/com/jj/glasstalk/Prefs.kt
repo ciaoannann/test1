@@ -253,6 +253,11 @@ object Prefs {
         get() = sp.getBoolean("mic_hold", false)
         set(v) = sp.edit().putBoolean("mic_hold", v).apply()
 
+    /** 0.82.0：語音沒開的時候，也請小幫手聽「Hey Claude」。設定裡可以關。 */
+    var restEar: Boolean
+        get() = sp.getBoolean("rest_ear", true)
+        set(v) = sp.edit().putBoolean("rest_ear", v).apply()
+
     /** 0.79.0：停在別的 App 的時候說「靜音」，是從手機系統把麥克風關掉的。GlassTalk 被重啟也要記得開回來。 */
     var sysMuted: Boolean
         get() = sp.getBoolean("sys_muted", false)

@@ -233,7 +233,9 @@ object HelperLink {
     /** 0.80.0：小幫手會畫「只留眼鏡電量」那一種（0.32.0 起）。 */
     fun canRest() = helperAtLeast(0, 32)
     fun canHearRec() = out != null && helperAtLeast(0, 27)
-    @Volatile private var earOn = false
+    @Volatile var earOn = false
+        private set
+    fun canRestEar() = out != null && helperAtLeast(0, 34)
 
     private fun helperAtLeast(major: Int, minor: Int): Boolean {
         val m = Regex("helper (\\d+)\\.(\\d+)").find(helperInfo) ?: return false
@@ -254,6 +256,8 @@ object HelperLink {
 
     private fun gotEar(l: String) {
         DiagLog.add("聽一句", l.take(160))
+        // 小幫手自己停了（聽滿一小時、或麥克風出錯）：記下來，還需要聽的話 awayTick 會再叫它
+        if (l.startsWith("limit") || l.startsWith("ERR")) earOn = false
         if (l.startsWith("hit") && earOn) try { onEar?.invoke() } catch (_: Throwable) {}
         if (l.startsWith("cmd ") && earOn) try { onCmd?.invoke(l.substring(4).substringBefore(' ')) } catch (_: Throwable) {}
         if (l.startsWith("rec") && earOn) try { onRec?.invoke() } catch (_: Throwable) {}
@@ -354,6 +358,10 @@ object HelperLink {
                     l.startsWith("HELLO ") -> { helperInfo = l.substring(6).take(60); DiagLog.add("小幫手畫面", "小幫手：$helperInfo"); appCtx?.let { GlassBoot.check(it) }; if (wantEar()) ear(true) }
                     l.startsWith("SNAP ") -> gotSnap(l)
                     l.startsWith("EAR ") -> gotEar(l.substring(4))
+                    l.startsWith("WEAR ") -> {
+                        val w = !l.startsWith("WEAR 0")
+                        if (w != RestEar.worn) { RestEar.worn = w; DiagLog.add("小幫手畫面", if (w) "眼鏡戴上了" else "眼鏡拿下來了") }
+                    }
                     l.startsWith("CAM ") -> try { onCam?.invoke(l.substring(4)) } catch (_: Throwable) {}
                     l.startsWith("GOTIMG ") -> DiagLog.add("小幫手畫面", "小幫手收到圖了：${l.substring(7).take(80)}")
                     l.startsWith("SHOWN image") -> DiagLog.add("小幫手畫面", "小幫手把圖畫上鏡片了：${l.substring(6).take(110)}")

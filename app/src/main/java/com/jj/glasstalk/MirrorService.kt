@@ -570,7 +570,7 @@ class MirrorService : AccessibilityService() {
         LensVoice.onLeave = { main.post { voiceLeave() } }
         HelperLink.onEar = { main.post { voiceBack() } }
         HelperLink.onRec = { main.post { voiceUnmute("收音") } }
-        HelperLink.wantEar = { GlassesLink.parked || Prefs.micHold || AwayEar.on }
+        HelperLink.wantEar = { GlassesLink.parked || Prefs.micHold || AwayEar.on || RestEar.on }
         HelperLink.onCmd = { c -> main.post { helperCmd(c) } }
         main.removeCallbacks(awayWatch)
         main.postDelayed(awayWatch, 1500L)
@@ -1760,7 +1760,7 @@ class MirrorService : AccessibilityService() {
     /** 小幫手聽到的口令。只有字幕沒出來、或說了「靜音」（Claude 聽不到，字幕也不會有）的時候才照做。 */
     private fun helperCmd(c: String) {
         // 0.81.0：在 Rokid 那邊（或剛叫醒 Rokid 助理）說「進口袋」：一路做到底，見 allIn
-        if (c == "pocket" && GlassesLink.parked) { allIn("進口袋"); return }
+        if (c == "pocket" && (GlassesLink.parked || RestEar.on)) { allIn("進口袋"); return }
         if (!AwayEar.on && !micHold) return
         if (GlassesLink.parked || GlassesLink.callShowing() || TalkState.running || Prefs.glassesOff) return
         val front = screenOn && claudeOnScreen()
@@ -1835,6 +1835,7 @@ class MirrorService : AccessibilityService() {
                 DiagLog.add("聽一句", "字幕讀得到了（或語音停了），小幫手不用再聽口令" + (if (micHold) "（還在靜音，繼續等「收音」）" else ""))
             }
         }
+        restTick(now, mode)
         if (!sysMuted) return
         // 系統麥克風關著的時候，下面這幾種一定要開回來，不能一直關著
         if (phone) { micHold = false; sysMute(false, "電話來了"); return }
@@ -1850,6 +1851,25 @@ class MirrorService : AccessibilityService() {
             val r = setCallMute(true)
             if (mutedByUs) { micHoldAt = now; sysMute(false, "回到 Claude 了，換成按 Claude 的麥克風鈕（$r）") }
         }
+    }
+
+    private var restAskAt = 0L
+
+    /** 語音沒開的時候要不要請小幫手聽「Hey Claude」（條件見 RestEar）。 */
+    private fun restTick(now: Long, mode: Int) {
+        val was = RestEar.on
+        val on = RestEar.tick(now, Prefs.restEar && HelperLink.canRestEar(), mode == AudioManager.MODE_NORMAL && !GlassesLink.callShowing(),
+            GlassesLink.parked || TalkState.running || Prefs.glassesOff || !Prefs.mirrorTranscript || GlassCamera.on || PhotoAttach.running || micHold || AwayEar.on,
+            GlassesLink.battLevel())
+        if (on != was) {
+            if (on) DiagLog.add("聽一句", "語音沒開：請小幫手等「Hey Claude」或「進口袋」")
+            else {
+                DiagLog.add("聽一句", "先不等「Hey Claude」了：${RestEar.why}")
+                if (!GlassesLink.parked && !micHold && !AwayEar.on) HelperLink.ear(false)
+            }
+        }
+        // 剛開始、聽滿一小時、或中間被別的流程關掉：再叫它聽。最多五秒叫一次
+        if (on && !HelperLink.earOn && now - restAskAt > 5_000L) { restAskAt = now; HelperLink.ear(true) }
     }
 
     /** 把 Claude 叫回最前面。pocket＝順便進口袋模式（JJ 12-26 16:25 要的）。then＝Claude 出來之後要做的事。 */
@@ -2214,6 +2234,8 @@ class MirrorService : AccessibilityService() {
     /** 0.73.0：人在 Rokid 那邊，小幫手聽到「回 Claude」。跟連點三下回來走同一段。 */
     private fun voiceBack() {
         val now = System.currentTimeMillis()
+        // 0.82.0：語音沒開、小幫手在等這一句：一路做到底
+        if (RestEar.on && !GlassesLink.parked) { allIn("Hey Claude"); return }
         // 0.79.0：手機停在別的 App 的時候說「回 Claude」：把 Claude 叫回最前面，順便進口袋模式
         if (!GlassesLink.parked && screenOn && !claudeOnScreen() && (AwayEar.on || micHold)) {
             DiagLog.add("口袋", "聽到「回 Claude」：手機停在別的 App，把 Claude 叫回最前面，進口袋模式")

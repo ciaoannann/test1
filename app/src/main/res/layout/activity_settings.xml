@@ -297,6 +297,13 @@
             android:text="Claude 鏡像：只顯示 Claude 講的話，不顯示我自己講的（實驗性，分錯的話 Claude 的話會不見，那時請關掉）" />
 
         <CheckBox
+            android:id="@+id/cb_rest_ear"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="語音沒開的時候，也聽「Hey Claude」：聽到就叫回 Claude、開語音、進口袋模式。戴著眼鏡的時候麥克風會一直開著（聲音只在眼鏡裡認，不存、不送出去），比較耗電；拿下眼鏡、或電量剩 15% 以下會自己停" />
+
+        <CheckBox
             android:id="@+id/cb_pocket"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

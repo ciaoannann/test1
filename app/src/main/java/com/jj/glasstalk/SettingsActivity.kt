@@ -24,6 +24,7 @@ class SettingsActivity : Activity() {
     private lateinit var cbPocket: CheckBox
     private lateinit var cbRegion: CheckBox
     private lateinit var cbPocketOnly: CheckBox
+    private lateinit var cbRestEar: CheckBox
     private lateinit var cbTranscript: CheckBox
     private lateinit var cbAutoRate: CheckBox
     private lateinit var cbClock: CheckBox
@@ -65,6 +66,7 @@ class SettingsActivity : Activity() {
         cbPocket = findViewById(R.id.cb_pocket)
         cbRegion = findViewById(R.id.cb_region)
         cbPocketOnly = findViewById(R.id.cb_pocket_only)
+        cbRestEar = findViewById(R.id.cb_rest_ear)
         cbTranscript = findViewById(R.id.cb_transcript)
         cbAutoRate = findViewById(R.id.cb_auto_rate)
         cbClock = findViewById(R.id.cb_clock)
@@ -100,6 +102,7 @@ class SettingsActivity : Activity() {
         cbPocket.isChecked = Prefs.pocketButton
         cbRegion.isChecked = Prefs.mirrorRegion
         cbPocketOnly.isChecked = Prefs.mirrorPocketOnly
+        cbRestEar.isChecked = Prefs.restEar
         cbTranscript.isChecked = Prefs.mirrorTranscript
         cbAutoRate.isChecked = Prefs.mirrorAutoRate
         cbClock.isChecked = Prefs.mirrorClock
@@ -166,6 +169,7 @@ class SettingsActivity : Activity() {
         Prefs.pocketButton = cbPocket.isChecked
         Prefs.mirrorRegion = cbRegion.isChecked
         Prefs.mirrorPocketOnly = cbPocketOnly.isChecked
+        Prefs.restEar = cbRestEar.isChecked
         Prefs.mirrorTranscript = cbTranscript.isChecked
         Prefs.mirrorAutoRate = cbAutoRate.isChecked
         Prefs.mirrorClock = cbClock.isChecked

@@ -1132,6 +1132,8 @@ object GlassesLink {
     // ───────── 電池小圖 ─────────
     private var battNum = ""
     private var lastBattNum = ""
+    /** 最後一次知道的眼鏡電量；不知道就 null。 */
+    fun battLevel(): Int? = lastBattNum.filter { it.isDigit() }.toIntOrNull()
     private var lastBattCharging = false
     private var battCharging = false
     private var sentBatt = ""
