@@ -562,6 +562,7 @@ class MirrorService : AccessibilityService() {
         startSoundWatch()
         super.onServiceConnected()
         MirrorState.active = true
+        PhotoAttach.service = this
         DiagLog.add("鏡像", "無障礙服務已啟動")
         keepAlive()
         // 0.62.2：重啟前是退下的（12 小時內），就繼續退下：鏡片不搶回來，聲音、麥克風也維持退下時的樣子。
@@ -661,6 +662,7 @@ class MirrorService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        if (PhotoAttach.service === this) PhotoAttach.service = null
         main.removeCallbacks(scanRunnable)
         main.removeCallbacks(pageRunnable)
         main.removeCallbacks(revealRunnable)

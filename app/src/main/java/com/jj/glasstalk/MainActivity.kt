@@ -27,6 +27,7 @@ class MainActivity : Activity() {
 
     private companion object {
         const val REQ_PERMISSIONS = 2001
+        const val REQ_PHOTO = 2003
     }
 
     private lateinit var tvGlasses: TextView
@@ -77,6 +78,7 @@ class MainActivity : Activity() {
             ).show()
         }
         findViewById<Button>(R.id.btn_teach).setOnClickListener { tapped("讓 Claude 看懂畫面"); onTeachClicked() }
+        findViewById<Button>(R.id.btn_photo).setOnClickListener { tapped("把最新的 Rokid 照片帶進通話"); onPhotoClicked() }
         btnTalk.setOnClickListener { onTalkClicked() }
         btnSkip.setOnClickListener {
             if (TalkState.running) startService(TalkService.intent(this, TalkService.ACTION_SKIP))
@@ -340,6 +342,17 @@ class MainActivity : Activity() {
         }
     }
 
+    /** 測試鈕：把最新一張 Rokid 照片帶進 Claude 的通話，帶進去之後等 JJ 開口，不會自己送出。 */
+    private fun onPhotoClicked() {
+        if (PhotoAttach.running) return
+        if (PhotoAttach.service == null) { toast("Claude 鏡像沒有開，請先打開"); return }
+        if (!RokidPhoto.allowed(this)) { requestPermissions(arrayOf(RokidPhoto.permission()), REQ_PHOTO); return }
+        val found = try { RokidPhoto.newest(this) } catch (t: Throwable) { DiagLog.error("照片", "找照片出錯", t); null }
+        if (found == null) { toast("手機裡找不到 Rokid 拍的照片"); return }
+        openClaude()
+        PhotoAttach.start()
+    }
+
     private fun openAccessibilitySettings() {
         try {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -566,6 +579,11 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_PHOTO) {
+            if (RokidPhoto.allowed(this)) onPhotoClicked()
+            else { DiagLog.add("照片", "沒有拿到讀照片的許可"); toast("要按「全部允許」，才找得到 Rokid 的照片") }
+            return
+        }
         if (requestCode != REQ_PERMISSIONS || !wantStartAfterPermission) return
         wantStartAfterPermission = false
         val text = pendingStartText

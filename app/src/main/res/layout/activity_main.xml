@@ -91,6 +91,12 @@
         android:text="回到 Claude App" />
 
     <Button
+        android:id="@+id/btn_photo"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="測試：把最新的 Rokid 照片帶進通話" />
+
+    <Button
         android:id="@+id/btn_mirror"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

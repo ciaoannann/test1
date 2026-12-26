@@ -17,6 +17,11 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- 只用來找最新一張 Rokid 眼鏡拍的照片，按了按鈕才會去找 -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
     <!-- 讀眼鏡（藍牙耳機）的電量用 -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <!-- 天氣跟著人走：只要大概位置（差一兩公里沒關係）。背景那個是選用的，給了才會在口袋裡自己更新位置 -->
@@ -61,6 +66,27 @@
             android:exported="false"
             android:label="@string/settings"
             android:windowSoftInputMode="adjustResize" />
+
+        <!-- 系統選檔案畫面左邊清單裡的一項。沒有自己的畫面；不是從按鈕來的一律不交出照片 -->
+        <activity
+            android:name=".RokidPhotoActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="Rokid 最新照片"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter android:label="Rokid 最新照片">
+                <action android:name="android.intent.action.GET_CONTENT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.OPENABLE" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity>
+
+        <provider
+            android:name=".RokidPhotoProvider"
+            android:authorities="com.jj.glasstalk.rokidphoto"
+            android:exported="false"
+            android:grantUriPermissions="true" />
 
         <service
             android:name=".TalkService"
