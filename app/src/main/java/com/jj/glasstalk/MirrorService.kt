@@ -2264,8 +2264,9 @@ class MirrorService : AccessibilityService() {
         tapTimes.clear()
         DiagLog.add("鏡腿", "用講的回來：小幫手聽到「回 Claude」（跟連點三下回來一樣）")
         doTripleToggle(false, now)
-        // 0.81.0：語音沒開的話，順便幫他開（語音本來就開著的，跟以前一樣只是回來）
-        if (mode != AudioManager.MODE_IN_COMMUNICATION) openVoice("回 Claude")
+        // 0.82.2（JJ 12-26 19:56「统一这样子，就不用再管我这边是不是语音模式啊」）：
+        // 不管語音本來有沒有開，說了這句最後都一樣：Claude 在最前面、語音開著、口袋模式。已經好的那幾步 openVoice 會自己跳過
+        openVoice("Hey Claude")
     }
 
     // ── 0.81.0：一句話從頭做到底：叫回 Claude、開語音、進口袋模式 ──
