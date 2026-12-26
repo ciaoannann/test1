@@ -111,6 +111,9 @@ object EarWords {
     // 很像口令、又沒認到的短句：只把聽到的音寫進紀錄，之後照他真正的唸法調
     private val NEAR4 = Regex("^$PRE(?:(?:j|x|q|zh) (?:ing|iang|in|ian) y (?:in|ing|un|an|ang)(?: \\S+){0,2}|(?:x ian sh i|d a k ai|g uan)(?: \\S+){1,4} p (?:ian|in|iang)|k ou d ai m \\S+ .*|q u (?:R|L|r uo|l uo|w a|l ou) .*)$")
 
+    // 0.34.1：12-26 19:49 他停在桌面說了幾次「進口袋」，小幫手試了四次都沒認到，紀錄裡也看不出聽成什麼
+    private val NEAR5 = Regex("^(?:\\S+ ){0,3}(?:k|h|t) ou (?:d|t) ai(?: \\S+){0,5}$|^(?:\\S+ ){0,2}(?:j|x|q) (?:in|ing) (?:k|h) ou(?: \\S+){0,4}$")
+
     private val NEAR3 = Regex("^(?:sh|s|zh|z) (?:ou|ao|u|ong) (?:y |i)")
 
     fun rec(t: String): Boolean { val f = fold(t); return REC.matches(f) || REC2.matches(f) || REC3.matches(f) }
@@ -119,7 +122,7 @@ object EarWords {
     fun near(t: String): Boolean {
         if (t.trim().split(' ').size !in 3..10) return false
         val f = fold(t)
-        if (NEAR4.matches(f) || NEAR3.containsMatchIn(f) || f.contains("m ai k e f")) return true
+        if (NEAR4.matches(f) || NEAR5.matches(f) || NEAR3.containsMatchIn(f) || f.contains("m ai k e f")) return true
         return NEAR.matches(f) || (NEAR2.matches(f) && !f.contains("k e y i"))
     }
 }
