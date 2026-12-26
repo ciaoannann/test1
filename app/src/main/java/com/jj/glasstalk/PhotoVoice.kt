@@ -168,11 +168,17 @@ object PhotoVoice {
         main.postDelayed({ look(s, false) }, 1000L)
     }
 
+    private var noteAt = 0L
+
     private fun show(text: String) {
         note = text
+        noteAt = System.currentTimeMillis()
         onNote?.invoke()
     }
 
     /** 接在回答最後的那一行。提示留到 JJ 下次開口才收（字幕本來就會自己清掉，不用另外計時）。 */
     fun line(): String = if (note.isEmpty()) "" else "▶ $note"
+
+    /** 不在口袋模式時用：一分鐘內的提示才算，舊的不要突然冒出來。 */
+    fun freshLine(): String = if (System.currentTimeMillis() - noteAt < 60_000L) line() else ""
 }
