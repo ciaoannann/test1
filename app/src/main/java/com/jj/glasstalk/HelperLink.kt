@@ -230,6 +230,8 @@ object HelperLink {
     /** 0.79.0：小幫手聽到其他口令（0.31.0 起）：mute、show、hide、pocket、leave。 */
     @Volatile var onCmd: ((String) -> Unit)? = null
     fun canHearCmd() = out != null && helperAtLeast(0, 31)
+    /** 0.80.0：小幫手會畫「只留眼鏡電量」那一種（0.32.0 起）。 */
+    fun canRest() = helperAtLeast(0, 32)
     fun canHearRec() = out != null && helperAtLeast(0, 27)
     @Volatile private var earOn = false
 

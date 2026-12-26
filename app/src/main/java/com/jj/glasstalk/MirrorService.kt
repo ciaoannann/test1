@@ -1737,6 +1737,7 @@ class MirrorService : AccessibilityService() {
         get() = Prefs.sysMuted
         set(v) { if (Prefs.sysMuted != v) Prefs.sysMuted = v }
     private var sysMuteAt = 0L
+    private var battAskAt = 0L
     private var deafSince = 0L
     private var quietSince = 0L
     private var backTryAt = 0L
@@ -1797,6 +1798,14 @@ class MirrorService : AccessibilityService() {
     private val awayWatch = object : Runnable {
         override fun run() {
             try { awayTick() } catch (t: Throwable) { DiagLog.error("麥克風", "看要不要小幫手聽的時候出錯", t) }
+            // 0.80.0：右下角暗暗的眼鏡電量，不管手機停在哪裡都要是現在的。以前只有口袋模式會更新
+            try {
+                val t = System.currentTimeMillis()
+                if (t - battAskAt > 20_000L && Prefs.mirrorTranscript && !Prefs.glassesOff) {
+                    battAskAt = t
+                    GlassesBattery.state()?.let { GlassesLink.setLiveBattery(it.num, it.charging) }
+                }
+            } catch (t: Throwable) { DiagLog.error("電量", "更新眼鏡電量的時候出錯", t) }
             main.postDelayed(this, 1000L)
         }
     }

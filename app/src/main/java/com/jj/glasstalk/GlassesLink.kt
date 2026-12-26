@@ -933,6 +933,10 @@ object GlassesLink {
         // 只有在口袋模式、或語音通話進行中才留；兩個都不是（平常沒在用）就照舊全黑、讓鏡片自己熄，不然眼鏡會整天亮著。
         // 0.69.5：不在口袋模式只放一句照片提示時，下面那排也照這個暗的畫，樣子不變。
         val idleRow = (empty || promptOnly) && !cardLive && (pocketOn || inVoiceCall())
+        // 0.80.0（JJ 12-26 18:52 要的，18:56 看圖同意）：不在口袋模式、也沒開語音，右下角只留眼鏡電量，一樣暗、同一個位置。
+        // 要看得到鏡片就得亮著，可是眼鏡自己要熄（例如拿下來）的時候不去叫醒它，見小幫手的 rest。
+        val restRow = empty && !cardLive && !idleRow && Prefs.mirrorTranscript && lastBattNum.isNotEmpty() && HelperLink.canRest()
+        val dim = idleRow || restRow
         HelperLink.show(
             JSONObject()
                 .put("user", userText)
@@ -941,18 +945,20 @@ object GlassesLink {
                 .put("step", stepPart().trim())
                 .put("clock", clockPart())
                 // 0.61.1：字幕清掉時 MirrorService 會把眼鏡電量設成空的，所以那一排要用「最後一次知道的」電量。
-                .put("batt", if (idleRow) lastBattNum else if (bs.isEmpty()) "" else battNum)
+                .put("batt", if (dim) lastBattNum else if (bs.isEmpty()) "" else battNum)
                 .put("idle", idleRow)
+                .put("rest", restRow)
                 .put("mic", micOn && inVoiceCall())
-                .put("pk", if (pocketOn) 1 else 0)
+                // 0.80.0：整片該是空的時候，口袋圖示也不送。以前漏了這一格，語音一關就剩一個亮亮的口袋（12-26 18:53 抓鏡片看到的）
+                .put("pk", if ((empty || promptOnly) && !cardLive && !idleRow) -1 else if (pocketOn) 1 else 0)
                 // 0.60.1：鏡片該全黑的時候（字幕清掉、不在口袋模式）手機電量也不畫，跟眼鏡電量同進同出。
                 // 0.59.0 是一律送，結果全黑的畫面右下角還留著小手機跟數字。
-                .put("pbatt", if (idleRow) phoneBatt() else if (!stepLineLayout() || clockPart().isEmpty()) "" else phoneBatt())
+                .put("pbatt", if (dim) phoneBatt() else if (!stepLineLayout() || clockPart().isEmpty()) "" else phoneBatt())
                 .put("pcharging", phoneCharging())
-                .put("charging", if (idleRow) lastBattCharging else battCharging)
+                .put("charging", if (dim) lastBattCharging else battCharging)
                 .put("temple", if (idleRow) (templeOn && stepLineLayout()) else templeShown())
                 .put("size", Prefs.mirrorTextSize)
-                .put("keepOn", !empty || cardLive || idleRow)
+                .put("keepOn", !empty || cardLive || dim)
                 .apply { if (cardLive) try { put("wx", JSONObject(lensCard!!)) } catch (_: Throwable) {} }
                 .toString(),
             empty && !cardLive && !idleRow
