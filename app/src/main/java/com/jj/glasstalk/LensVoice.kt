@@ -58,39 +58,23 @@ object LensVoice {
     private var pending: Cmd? = null
     private var callGoneAt = 0L
 
-    // 0.76.0：短的口令（像「靜音」兩個字）常常看不到「正在講的那一行」，泡泡就直接出來了，
-    // 原本的規矩（要剛剛看到 JJ 在講話、而且沒講別的）就把它當成以前講過的，不理。12-26 13:05 到 13:07 JJ 連說好幾次靜音都沒關。
-    // 所以多聽一條：對話紀錄在最後面接上了使用者新的一句。同一句只做一次：正在講的那一行做過了，它的泡泡就不再做。
+    // 0.76.0：新的泡泡由 BubbleWatch 認（為什麼要改寫在那裡）。同一句只做一次：正在講的那一行做過了，它的泡泡就不再做，反過來也一樣。
+    private val watch = BubbleWatch { parse(it) }
     private val lineDone = HashMap<Cmd, Long>()
     private val bubbleDone = HashMap<Cmd, Long>()
 
-    fun added(text: String, inCall: Boolean, pocket: Boolean) {
-        val c = parse(text) ?: return
+    /** flow＝拿掉「正在做事」那一排字之後的對話，由上往下。 */
+    fun heard(live: String, blocks: List<Transcript.Block>, screenChanged: Boolean, inCall: Boolean, pocket: Boolean, flow: List<Transcript.Block> = blocks) {
         val now = System.currentTimeMillis()
-        if (!inCall) return
-        // 不在口袋模式，手指捲對話也會接上以前講過的，所以還是要最近有看到他在講話
-        if (!pocket && now - spokeAt > 20_000L) { DiagLog.add("鏡像", "看到口令，可是最近沒看到你在講話，當成以前講的"); return }
-        bubble(c, "對話紀錄", pocket)
-    }
-
-    private fun bubble(c: Cmd, how: String, pocket: Boolean) {
-        val now = System.currentTimeMillis()
-        if (now - (bubbleDone[c] ?: 0L) < 800L) return              // 同一顆泡泡，兩條路在同一次讀畫面都看到
-        bubbleDone[c] = now
-        if (now - (lineDone.remove(c) ?: 0L) < 15_000L) return       // 這句剛剛已經做過了
-        act(c, how, pocket)
-    }
-
-    fun heard(live: String, blocks: List<Transcript.Block>, screenChanged: Boolean, inCall: Boolean, pocket: Boolean) {
-        val now = System.currentTimeMillis()
-        val old = first || screenChanged || now - lastRunAt > 5_000L
-        first = false
+        val gap = now - lastRunAt
+        val old = first || screenChanged || gap > 5_000L
         lastRunAt = now
         if (inCall) callGoneAt = 0L
         else {
             if (callGoneAt == 0L) callGoneAt = now
             if (showing && now - callGoneAt > 8_000L) act(Cmd.HIDE, "通話結束", pocket)
         }
+        var line: Cmd? = null
         if (live.isNotBlank()) {
             spokeAt = now
             val t = plain(live)
@@ -98,15 +82,36 @@ object LensVoice {
             pending = parse(live)
         } else pending?.let { c ->
             pending = null
-            if (inCall) { remember(blocks, now); lineDone[c] = now; act(c, "講完那一行", pocket); return }
+            if (inCall && now - (bubbleDone[c] ?: 0L) > 4_000L) line = c
         }
-        // 最下面多出來的那顆泡泡。手指往回捲也會看到以前講過的，所以剛剛要真的看到 JJ 在講話才算；
-        // 而且他剛剛講的不能是別的話（Claude 在忙的時候，畫面最下面會一直釘著他前一句的副本，不能又做一次）
-        val i = blocks.indices.lastOrNull { blocks[it].user && parse(blocks[it].text) != null } ?: -1
-        val fresh = i >= 0 && inCall && blocks.size - i <= 3 && key(blocks, i) !in seen &&
-            (now - headAt < 8_000L || (!old && now - spokeAt < 10_000L && now - otherAt > 10_000L))
-        remember(blocks, now)
-        if (fresh) parse(blocks[i].text)?.let { bubble(it, "泡泡", pocket) }
+        // 剛長出來的泡泡。畫面整個對不上（換了對話、捲太遠）就用原本的規矩：剛剛真的看到他在講話、而且講的不是別的，才算
+        val r = if (first) { watch.reset(flow); BubbleWatch.Result(true, emptyList()) } else watch.next(flow, pocket)
+        first = false
+        var bubble: Cmd? = null
+        if (r.aligned) {
+            val k = r.fresh.indexOfLast { parse(it.text) != null }
+            if (k >= 0) {
+                val c = parse(r.fresh[k].text)!!
+                val why = when {
+                    !inCall -> "不在跟 Claude 的語音裡"
+                    gap > 15_000L -> "中間 ${gap / 1000} 秒沒看到畫面，可能是之前講的"
+                    !pocket && now - spokeAt > 20_000L -> "不在口袋模式，最近也沒看到你在講話"
+                    c == Cmd.MUTE && r.fresh.drop(k + 1).any { it.text.contains("收音") } -> "後面又說了收音"
+                    else -> null
+                }
+                if (why == null) bubble = c else if (inCall) DiagLog.add("鏡像", "畫面上多了一句口令（$c），這次不做：$why")
+            }
+        } else {
+            val i = flow.indices.lastOrNull { flow[it].user && parse(flow[it].text) != null } ?: -1
+            if (i >= 0 && inCall && flow.size - i <= 2 && key(flow, i) !in seen &&
+                (now - headAt < 8_000L || (!old && now - spokeAt < 10_000L && now - otherAt > 10_000L))) bubble = parse(flow[i].text)
+        }
+        remember(flow, now)
+        line?.let { lineDone[it] = now; act(it, "講完那一行", pocket) }
+        bubble?.let { c ->
+            bubbleDone[c] = now
+            if (now - (lineDone.remove(c) ?: 0L) > 6_000L) act(c, "泡泡", pocket)
+        }
     }
 
     private fun key(b: List<Transcript.Block>, i: Int) = (if (i > 0) b[i - 1].text else "") + "\u0001" + b[i].text

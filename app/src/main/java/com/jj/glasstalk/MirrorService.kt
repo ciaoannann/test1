@@ -1278,6 +1278,8 @@ class MirrorService : AccessibilityService() {
         }
         val order = (0 until listEnd).toList()
         val blocks = ArrayList<Transcript.Block>()
+        val flowAll = ArrayList<Pair<Int, Transcript.Block>>()        // 0.76.0：只給口令用（上緣, 那一段）
+        val stepTops = ArrayList<Int>()
         var live = ""
         var step = ""
         var lowestTop = -1
@@ -1306,7 +1308,9 @@ class MirrorService : AccessibilityService() {
                 lowestIsStep = isStep
                 if (isStep) step = text.take(16)
             }
-            if (isStep) continue
+            if (isStep) { stepTops.add(tops[i]); continue }
+            // 連說兩次「靜音」、中間 Claude 沒回，是兩顆一樣的泡泡；高度不一樣就是兩顆
+            if (text != lastText || (isUserBubble && tops[i] - (flowAll.lastOrNull()?.first ?: 0) > dp(20))) flowAll.add(tops[i] to Transcript.Block(isUserBubble, text, false))
             if (text == lastText) continue
             lastText = text
             blocks.add(Transcript.Block(isUserBubble, text, cards.getOrNull(i) == true))
@@ -1351,8 +1355,9 @@ class MirrorService : AccessibilityService() {
         // 這裡只給旁聽跟捲動用，另外找一次；字幕用的 live 不動。
         val spoken = live.ifEmpty { spokenLine(texts, tops, lefts, listEnd, screen, width) }
         PhotoVoice.heard(spoken, blocks, transcript.lastSyncReset, callActive())
-        LensVoice.heard(spoken, blocks, transcript.lastSyncReset, callActive(), pocketView != null)
-        if (!transcript.lastSyncReset) for (t in transcript.lastSyncNewUsers) LensVoice.added(t, callActive(), pocketView != null)
+        // 0.76.0：「正在做事」那一排右半邊的字（跟左半邊同一個高度）不是對話，聽口令的時候拿掉。字幕照舊
+        val flow = flowAll.filter { (top, b) -> b.user || stepTops.none { kotlin.math.abs(it - top) <= 4 } }.map { it.second }
+        LensVoice.heard(spoken, blocks, transcript.lastSyncReset, callActive(), pocketView != null, flow)
         if (now - transcriptLogAt > 10_000L) {
             transcriptLogAt = now
             logSnapshot(shape)
