@@ -13,8 +13,8 @@ android {
         applicationId = "com.jj.rokidprobe"
         minSdk = 31
         targetSdk = 34
-        versionCode = 57
-        versionName = "0.45.0"
+        versionCode = 58
+        versionName = "0.45.1"
     }
 
     // 12-25：探測之前沒指定簽章，每次都是打包機臨時產生的，probe-216 換了一把，手機上的舊版就蓋不過去。

@@ -56,6 +56,12 @@ class RokidCam(private val svc: HelperService, private val say: (String) -> Unit
         startedAt = now(); openedAt = 0L; enterAt = 0L; shot = false; closing = false; away = 0
         watchPages(true)
         try { svc.contentResolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, media) } catch (e: Throwable) { say("CAM note observer ${e.javaClass.simpleName}") }
+        try {
+            svc.registerReceiver(button, android.content.IntentFilter().apply {
+                addAction("com.android.action.ACTION_SPRITE_BUTTON_CLICK")
+                addAction("com.android.action.ACTION_SPRITE_BUTTON_UP")
+            })
+        } catch (e: Throwable) { say("CAM note button ${e.javaClass.simpleName}") }
         command("cmd_open_scene_with_ignore_tips", JSONObject().put("sceneKey", SCENE).put("useTips", true).put("aiAssist", false))
         h.removeCallbacks(tick)
         h.postDelayed(tick, 300L)
@@ -80,8 +86,17 @@ class RokidCam(private val svc: HelperService, private val say: (String) -> Unit
     }
 
     /** 鏡腿按了什麼（已經放給 Rokid 了，這裡只是知道一下）。 */
-    fun key(name: String) {
-        if (!active || openedAt == 0L || name != "KEY_ENTER") return
+    fun key(name: String) { if (name == "KEY_ENTER") pressed("tap") }
+
+    // 0.23.1：快門不只一種。12-26 09:20 JJ 是按眼鏡上那顆實體鍵拍的，它不走鍵盤那條路，是用系統廣播送出來的，
+    // 0.23.0 只認點觸控板，所以以為他沒拍。
+    private val button = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: Intent?) { pressed("button " + i?.action?.substringAfterLast('_').orEmpty()) }
+    }
+
+    private fun pressed(how: String) {
+        if (!active || openedAt == 0L) return
+        say("CAM note pressed $how")
         enterAt = now()
         // 系統沒說有新照片、可是預覽早就好了：多半也拍了，四秒後先當成拍了
         val mine = enterAt
@@ -89,8 +104,13 @@ class RokidCam(private val svc: HelperService, private val say: (String) -> Unit
     }
 
     private val media = object : ContentObserver(h) {
-        override fun onChange(selfChange: Boolean) {
-            if (active && enterAt != 0L && !shot) gotShot("media ${now() - enterAt}ms")
+        // 拍照頁把照片存好之後，會請系統登記這個檔案，這裡就會收到。這是最準的，不管用哪一種方式按快門都有。
+        // 只有「刪掉」的通知不算（自動同步傳完會刪檔）。
+        override fun onChange(selfChange: Boolean, uris: MutableCollection<android.net.Uri>, flags: Int) {
+            val added = flags and (android.content.ContentResolver.NOTIFY_INSERT or android.content.ContentResolver.NOTIFY_UPDATE) != 0 || flags == 0
+            if (!active || shot) return
+            say("CAM note media flags=$flags n=${uris.size} pressed=${if (enterAt == 0L) "no" else "${now() - enterAt}ms ago"}")
+            if (openedAt != 0L && added) gotShot("media")
         }
     }
 
@@ -123,6 +143,7 @@ class RokidCam(private val svc: HelperService, private val say: (String) -> Unit
         active = false
         h.removeCallbacks(tick)
         try { svc.contentResolver.unregisterContentObserver(media) } catch (_: Throwable) {}
+        try { svc.unregisterReceiver(button) } catch (_: Throwable) {}
         watchPages(false)
         say("CAM $what" + (if (what.startsWith("gone")) " enter=${enterAt != 0L}" else ""))
         val c = conn
