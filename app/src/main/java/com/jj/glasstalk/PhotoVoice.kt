@@ -15,6 +15,7 @@ object PhotoVoice {
 
     private const val FRESH_MS = 180_000L      // 三分鐘內拍的才算「剛拍的」
     private const val WAIT_MS = 45_000L        // 還沒傳到手機，最多等這麼久
+    private const val SHOW_MS = 15_000L
     private const val SETTLE_MS = 600L         // 句子停住這麼久才算講完
 
     private val main = Handler(Looper.getMainLooper())
@@ -173,12 +174,13 @@ object PhotoVoice {
     private fun show(text: String) {
         note = text
         noteAt = System.currentTimeMillis()
+        main.postDelayed({ onNote?.invoke() }, SHOW_MS + 200L)
         onNote?.invoke()
     }
 
     /** 接在回答最後的那一行。提示留到 JJ 下次開口才收（字幕本來就會自己清掉，不用另外計時）。 */
     fun line(): String = if (note.isEmpty()) "" else "▶ $note"
 
-    /** 不在口袋模式時用：一分鐘內的提示才算，舊的不要突然冒出來。 */
-    fun freshLine(): String = if (System.currentTimeMillis() - noteAt < 60_000L) line() else ""
+    /** 不在口袋模式時用：還在等照片就一直在，其他的亮 15 秒就收（跟口袋模式字幕清掉的時間一樣）。 */
+    fun freshLine(): String = if (waitUntil != 0L || System.currentTimeMillis() - noteAt < SHOW_MS) line() else ""
 }

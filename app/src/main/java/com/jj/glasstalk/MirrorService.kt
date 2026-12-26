@@ -1459,23 +1459,25 @@ class MirrorService : AccessibilityService() {
         main.removeCallbacks(pageRunnable)
         val now = System.currentTimeMillis()
         val peek = now < batteryPeekUntil
-        val outside = Prefs.mirrorPocketOnly && pocketView == null && !peek
-        // 0.69.4：不在口袋模式，鏡片照舊空白，只有「等照片傳過來」「照片好了，問吧」這一句例外。
-        // 12-26 10:05 JJ：「不是在口袋模式的时候，照片传好了，我没有办法知道。」對話的字一樣不放。
-        val only = if (outside) PhotoVoice.freshLine() else ""
-        if (outside && only.isEmpty()) {
-            if (transcriptShown != POCKET_ONLY_BLANK) {
-                transcriptShown = POCKET_ONLY_BLANK
+        if (Prefs.mirrorPocketOnly && pocketView == null && !peek) {
+            // 0.69.5：不在口袋模式，鏡片照舊空白、右下角那排暗暗的圖示照舊，只多一句照片的提示（等照片傳過來／照片好了，問吧）。
+            // 12-26 10:05 JJ：「不是在口袋模式的时候，照片传好了，我没有办法知道。」對話的字一樣不放。
+            val only = PhotoVoice.freshLine()
+            val want = POCKET_ONLY_BLANK + only
+            if (transcriptShown != want) {
+                transcriptShown = want
                 transcriptHidden = false
-                DiagLog.add("鏡像", "字幕：不在口袋模式，鏡片保持空白")
+                DiagLog.add("鏡像", if (only.isEmpty()) "字幕：不在口袋模式，鏡片保持空白" else "字幕：不在口袋模式，只顯示照片提示（${only.length} 字）")
                 GlassesLink.useMirrorLayout(true)
                 GlassesLink.setUserText("")
                 GlassesLink.setCardText("")
-                GlassesLink.setStatusAndBody("", "")
+                GlassesLink.setPrompt(only.isNotEmpty())
+                GlassesLink.setStatusAndBody("", only)
             }
             MirrorState.changed()
             return
         }
+        GlassesLink.setPrompt(false)
         // 鏡片放得下的字有限。塞超過的話，被切掉的是最下面最新的那幾行，
         // 看起來就像「新的字沒出來、字從中間冒出來」。所以總量照設定的「鏡像每頁字數」來，寧可少放。
         val liveText = if (transcriptBack == 0) transcriptLive.takeLast(30) else ""
@@ -1518,7 +1520,6 @@ class MirrorService : AccessibilityService() {
                 body = (if (body.isEmpty()) "" else body + "\n") + "我：" + liveText
             }
         }
-        if (only.isNotEmpty()) { userLine = ""; cardLine = ""; body = only }
         // 字幕模式只放對話。「正在執行指令」這類工作步驟不顯示：
         // 它一出現、一消失，字幕上面就多一行、少一行，看起來像跳行。
         var clock = if (Prefs.mirrorClock) java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(now)) else ""
@@ -1539,7 +1540,7 @@ class MirrorService : AccessibilityService() {
         }
         // 最底下固定兩行小字：上面那行是 Claude 正在做的事（正在執行指令、思考中…），下面那行是電量、天氣、時間。
         // 上面那行沒事的時候留空白、不拿掉，這樣它出現或消失的時候字幕不會跟著跳一行。
-        val line1 = if (only.isNotEmpty()) "" else if (transcriptBack > 0) "往回看（音量下鍵回到最新）" else transcriptStep
+        val line1 = if (transcriptBack > 0) "往回看（音量下鍵回到最新）" else transcriptStep
         val status = if (line1.isEmpty() && clock.isEmpty()) "" else "$line1\n$clock"
         // 時間每分鐘會變，但那不算「有新的字」，不能讓它把自動清空的倒數重新算
         val key = (if (transcriptBack > 0) status else "") + "\n" + userLine + "\n" + body + "\n" + cardLine

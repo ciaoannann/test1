@@ -649,6 +649,9 @@ object GlassesLink {
         pushIfChanged()
     }
 
+    private var promptOnly = false
+    fun setPrompt(on: Boolean) { promptOnly = on }
+
     /** 鏡片現在是不是給 Claude 鏡像用（字比較小、一頁比較多字）。 */
     private var mirrorLayout = false
 
@@ -912,7 +915,8 @@ object GlassesLink {
         // 字幕清掉之後不再整片全黑，右下角留一排很淡的圖示（亮度 3/8），鏡片也撐著不熄——
         // 「右下有一排＝我們的字幕模式；整片都沒有＝在 Rokid 那邊」，不用自己記現在是哪個模式。
         // 只有在口袋模式、或語音通話進行中才留；兩個都不是（平常沒在用）就照舊全黑、讓鏡片自己熄，不然眼鏡會整天亮著。
-        val idleRow = empty && !cardLive && (pocketOn || inVoiceCall())
+        // 0.69.5：不在口袋模式只放一句照片提示時，下面那排也照這個暗的畫，樣子不變。
+        val idleRow = (empty || promptOnly) && !cardLive && (pocketOn || inVoiceCall())
         HelperLink.show(
             JSONObject()
                 .put("user", userText)
