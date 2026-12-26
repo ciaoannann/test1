@@ -636,6 +636,9 @@ object GlassesLink {
     }
 
     /** 字幕模式是不是用「一問一答」的排法。 */
+    /** 0.69.0：Rokid 的拍照頁要用鏡片了，或用完了。跟來電一樣，讓開或拿回來。 */
+    fun cameraChanged() { if (helperActive()) pushHelper() }
+
     fun chatStyle(): Boolean = mirrorLayout && Prefs.mirrorChatStyle
 
     fun setStatusAndBody(status: String, body: String) {
@@ -896,7 +899,7 @@ object GlassesLink {
     private fun pushHelper() {
         val empty = bodyText.isEmpty() && userText.isEmpty() && cardText.isEmpty() && clockPart().isEmpty() && stepPart().isBlank()
         // 退下了、來電中（讓眼鏡自己的來電畫面出來）、測試畫面：把小幫手的畫面收起來，鏡片還給 Rokid。
-        if (parked || callWho != null || layoutOverride != null) {
+        if (parked || callWho != null || layoutOverride != null || GlassCamera.on) {
             HelperLink.hide()
             return
         }

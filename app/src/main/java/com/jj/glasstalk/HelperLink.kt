@@ -22,6 +22,7 @@ object HelperLink {
     @Volatile var onKey: ((String) -> Unit)? = null
     @Volatile var onTriple: (() -> Unit)? = null
     @Volatile var onState: (() -> Unit)? = null
+    @Volatile var onCam: ((String) -> Unit)? = null
     @Volatile var helperInfo = ""
         private set
 
@@ -215,6 +216,9 @@ object HelperLink {
 
     fun endImage() { imgUntil = 0L }
 
+    /** 0.69.0：請小幫手打開（OPEN）／關掉（CLOSE）Rokid 自己的拍照頁。 */
+    fun camera(what: String) = send("CAM $what")
+
     /** 顯示字幕畫面。json 是小幫手看得懂的那幾個欄位。內容沒變就不重送。 */
     fun show(json: String, blank: Boolean = false) {
         if (imageLive()) return
@@ -309,6 +313,7 @@ object HelperLink {
                     l.startsWith("NOTE ") -> DiagLog.add("小幫手畫面", "小幫手回報：${l.substring(5).take(140)}")
                     l.startsWith("HELLO ") -> { helperInfo = l.substring(6).take(60); DiagLog.add("小幫手畫面", "小幫手：$helperInfo") }
                     l.startsWith("SNAP ") -> gotSnap(l)
+                    l.startsWith("CAM ") -> try { onCam?.invoke(l.substring(4)) } catch (_: Throwable) {}
                     l.startsWith("GOTIMG ") -> DiagLog.add("小幫手畫面", "小幫手收到圖了：${l.substring(7).take(80)}")
                     l.startsWith("SHOWN image") -> DiagLog.add("小幫手畫面", "小幫手把圖畫上鏡片了：${l.substring(6).take(110)}")
                     l.startsWith("HIDDEN triple-tap") -> { imgUntil = 0L; shown = false; DiagLog.add("小幫手畫面", "小幫手那邊也認到連點三下，自己把畫面收了（${l.substring(7).take(40)}）"); try { onTriple?.invoke() } catch (_: Throwable) {} }

@@ -582,7 +582,8 @@ class MirrorService : AccessibilityService() {
         Temple.start(this)
         // 試驗：字幕改由小幫手畫（設定裡沒打開就完全不啟動）
         HelperLink.onKey = { key -> Temple.fromHelperLink(key) }
-        HelperLink.onState = { main.post { GlassesLink.helperChanged() } }
+        HelperLink.onState = { main.post { GlassesLink.helperChanged() }; if (!HelperLink.connected) GlassCamera.linkLost() }
+        HelperLink.onCam = { GlassCamera.fromHelper(it) }
         HelperLink.onTriple = { main.postDelayed({ onHelperTriple() }, 250L) }
         HelperLink.filesDir = filesDir
         HelperLink.appCtx = applicationContext
@@ -679,6 +680,7 @@ class MirrorService : AccessibilityService() {
         HelperLink.stop()
         HelperLink.onKey = null
         HelperLink.onState = null
+        HelperLink.onCam = null
         HelperLink.onTriple = null
         releaseScreen("服務停止")
         main.removeCallbacks(pocketResumeRunnable)
@@ -1876,6 +1878,8 @@ class MirrorService : AccessibilityService() {
             else if (key == "KEY_BACK" && talking) phoneKey(6, "掛斷")
             return
         }
+        // 0.69.0：Rokid 的拍照頁開著，鏡腿是給它用的（點一下拍、點兩下離開），我們不跟著反應
+        if (GlassCamera.on) return
         if (!TalkState.running && tripleTap(key, now)) {
             val park = !GlassesLink.parked
             DiagLog.add("鏡腿", (if (park) "連點三下：退出鏡片，交還給 Rokid" else "連點三下：回到鏡片") + "（三下的間隔：$lastTripleGaps）")

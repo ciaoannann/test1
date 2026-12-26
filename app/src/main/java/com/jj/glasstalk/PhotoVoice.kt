@@ -18,8 +18,10 @@ object PhotoVoice {
     private const val SETTLE_MS = 600L         // 句子停住這麼久才算講完
 
     private val main = Handler(Looper.getMainLooper())
-    private val PHRASE = Regex("^.{0,6}?我?現在看到的?這?(個|些)?(東西)?是什麼(東西)?[呢啊呀啦]?$")
-    private val SIMPLE = mapOf('现' to '現', '这' to '這', '个' to '個', '东' to '東', '么' to '麼', '麽' to '麼', '甚' to '什')
+    // 前面只接受語助詞和「請問、我問你」這類開頭。0.68.0 准前面多 6 個任意的字，JJ 說「所以要講我現在看到的這是什麼」就被當成指令了
+    private val PHRASE = Regex("^(嗯|呃|啊|欸|誒|喔|哦|噢|好|那個|那|我|要問你|想問你|問你|請問|你看)*現在看到的?這?(個|些)?(東西)?是什麼(東西)?[呢啊呀啦]?$")
+    private val SIMPLE = mapOf('现' to '現', '这' to '這', '个' to '個', '东' to '東', '么' to '麼', '麽' to '麼', '甚' to '什',
+        '诶' to '誒', '请' to '請', '问' to '問')
 
     private var matchedText = ""
     private var matchedAt = 0L
@@ -27,6 +29,7 @@ object PhotoVoice {
     private var first = true
     private var lastGiven = ""        // 已經帶進去過的那張，不重複帶
     private var waitUntil = 0L
+    private var notBefore = 0L        // 這次打開相機之後才存進來的才算
 
     /** 鏡片回答下面多出來的那一行提示。空的就是沒有。 */
     var note = ""
@@ -69,9 +72,28 @@ object PhotoVoice {
         used = true
         matchedAt = 0L
         val s = PhotoAttach.service ?: return
-        if (PhotoAttach.running || waitUntil != 0L) return
+        if (PhotoAttach.running || waitUntil != 0L || GlassCamera.on) return
         DiagLog.add("照片", "聽到「我現在看到的這是什麼」，口袋=" + GlassesLink.pocketOn)
         if (!RokidPhoto.allowed(s)) { DiagLog.add("照片", "還沒有讀照片的許可"); show("要先在手機允許讀照片"); return }
+        if (GlassCamera.ready()) {
+            // 0.69.0：直接打開 Rokid 的拍照預覽，拍好再去拿那一張
+            show("")
+            val asked = System.currentTimeMillis()
+            GlassCamera.open { end ->
+                when (end) {
+                    GlassCamera.End.SHOT -> {
+                        notBefore = asked - 2000L      // 存進手機的時間只到秒，放寬一點
+                        waitUntil = System.currentTimeMillis() + WAIT_MS
+                        look(s, true)
+                    }
+                    GlassCamera.End.LEFT -> DiagLog.add("照片", "沒有拍就離開，不帶照片")
+                    GlassCamera.End.FAILED -> show("相機沒有打開")
+                }
+            }
+            return
+        }
+        DiagLog.add("照片", "小幫手沒連上或太舊，開不了預覽，改成只拿剛拍的那張")
+        notBefore = 0L
         waitUntil = System.currentTimeMillis() + WAIT_MS
         look(s, true)
     }
@@ -79,7 +101,7 @@ object PhotoVoice {
     private fun look(s: AccessibilityService, firstLook: Boolean) {
         val now = System.currentTimeMillis()
         val p = try { RokidPhoto.newest(s, quiet = !firstLook) } catch (t: Throwable) { DiagLog.error("照片", "找照片出錯", t); null }
-        if (p != null && now - p.takenAt <= FRESH_MS && p.name != lastGiven) {
+        if (p != null && now - p.takenAt <= FRESH_MS && p.takenAt >= notBefore && p.name != lastGiven) {
             waitUntil = 0L
             DiagLog.add("照片", "用這張：${p.name}，進手機到現在 ${(now - p.takenAt) / 1000} 秒" + p.delayText())
             show("")
