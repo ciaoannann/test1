@@ -36,6 +36,8 @@ object EarWords {
     // 0.35.0：語音沒開的時候（麥克風走另一條路，聲音不太一樣）JJ 真的講過、沒認到的兩種：
     // [HH EY1 K AH0 L AW1 D]（12-26 20:03:24，K 跟 L 中間多了一個輕輕的音）、[HH EY1 K AH0 N D AW1 T]（20:03:52，L 聽成 N D）
     private val RX6 = Regex("^$FILL(?:$HEI|$HAI) K (?:AH|IH|EH|ER|UH) (?:L|N(?: [DLTN])?) (?:AW|AO|OW|AA|AH)(?: (?:D|T|DH|N|L|R)(?: (?:AH|IH|ER))?)?$BACK$TAIL$")
+    // 0.35.1：JJ 12-26 20:29:23 在桌面說的，L 聽成 R：[HH EY1 K R AW1 D]
+    private val RX7 = Regex("^$FILL(?:$HEI|$HAI) (?:K|G) R (?:AW|AO|OW)(?: (?:D|T|DH))?$BACK$TAIL$")
     private val NEAR2 = Regex("^$FILL(?:$HEI|$HAI) [kKg] .*$")
 
     private val NEAR = Regex("^$FILL(?:h (?:ui|ue|uei)|w ei d ao) .*$")
@@ -48,7 +50,7 @@ object EarWords {
 
     fun hit(t: String): Boolean {
         val f = fold(t)
-        if (RX2.matches(f) || RX3.matches(f) || RX5.matches(f) || RX6.matches(f)) return true
+        if (RX2.matches(f) || RX3.matches(f) || RX5.matches(f) || RX6.matches(f) || RX7.matches(f)) return true
         if (RX4.matches(f) && !DENY.containsMatchIn(f)) return true
         if (!RX.matches(f) || DENY.containsMatchIn(f)) return false
         // 「會…的」是第四聲，「回」是第二聲：後半是中文腔的時候，要「回」才算（會考的、會靠的不算）
