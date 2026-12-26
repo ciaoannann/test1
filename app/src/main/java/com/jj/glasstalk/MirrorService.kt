@@ -572,6 +572,7 @@ class MirrorService : AccessibilityService() {
         HelperLink.onRec = { main.post { voiceUnmute("收音") } }
         HelperLink.wantEar = { GlassesLink.parked || Prefs.micHold }
         LensVoice.onMute = { main.post { voiceMute() } }
+        LensVoice.onPocket = { main.post { voicePocket() } }
         RokidTurn.leave = { rokidLeave() }
         RokidTurn.back = { rokidBack() }
         RokidTurn.onPhone = { val m = audioMode(); m == AudioManager.MODE_IN_CALL || m == AudioManager.MODE_RINGTONE }
@@ -2660,6 +2661,13 @@ class MirrorService : AccessibilityService() {
             }
             main.postDelayed(this, 1000L)
         }
+    }
+
+    /** 0.77.0：說「口袋模式」。跟按右邊那顆「口袋」走同一段。 */
+    private fun voicePocket() {
+        if (pocketView != null) return
+        if (!screenOn || !claudeOnScreen()) { DiagLog.add("口袋", "聽到了，可是 Claude 不在畫面上，不進口袋模式"); return }
+        enterPocket()
     }
 
     private fun maybeResumePocket() {
