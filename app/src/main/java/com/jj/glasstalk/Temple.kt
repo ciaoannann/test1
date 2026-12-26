@@ -434,7 +434,7 @@ object Temple {
             if (!inst.contains("Success")) throw RuntimeException("小幫手裝不上去")
             reconnect()
             stage = "給權限、啟動開機服務"
-            sb.append("權限跟服務：${one("pm grant com.jj.glasshelper android.permission.WRITE_SECURE_SETTINGS 2>&1; am start-foreground-service -n com.jj.glasshelper/.BootService 2>&1 | tail -1", 15_000L).take(200)}\n")
+            sb.append("權限跟服務：${one("pm grant com.jj.glasshelper android.permission.WRITE_SECURE_SETTINGS 2>&1; pm grant com.jj.glasshelper android.permission.RECORD_AUDIO 2>&1; am start-foreground-service -n com.jj.glasshelper/.BootService 2>&1 | tail -1", 15_000L).take(200)}\n")
             try { Thread.sleep(2500) } catch (_: Throwable) {}
             reconnect()
             val now = one("dumpsys package com.jj.glasshelper | grep versionName")

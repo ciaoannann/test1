@@ -1879,6 +1879,7 @@ class MirrorService : AccessibilityService() {
 
     private fun doTripleToggle(park: Boolean, now: Long) {
         GlassesLink.setParked(park)
+        if (park) HelperLink.micTestSoon() else HelperLink.micStop()
         DiagLog.add("鏡腿", "Claude 通話麥克風：" + setCallMute(park))
         DiagLog.add("鏡腿", "Claude 的聲音：" + hushClaude(park))
         main.removeCallbacks(muteWatch)

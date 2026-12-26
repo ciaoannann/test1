@@ -248,6 +248,11 @@ object Prefs {
         get() = sp.getString("glass_boot_id2", "") ?: ""
         set(v) = sp.edit().putString("glass_boot_id2", v).apply()
 
+    /** 0.72.0：小幫手「聽不聽得到聲音」測過幾次了（測夠就不再開麥克風）。 */
+    var micTests: Int
+        get() = sp.getInt("mic_tests1", 0)
+        set(v) = sp.edit().putInt("mic_tests1", v).apply()
+
     /** 用 root 讀 Hi Rokid 寫在系統紀錄裡的眼鏡電量和充電狀態（比藍牙的數字準）。 */
     var rootBattery: Boolean
         get() = sp.getBoolean("root_battery", true)

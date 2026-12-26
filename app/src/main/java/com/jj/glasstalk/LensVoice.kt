@@ -24,7 +24,7 @@ object LensVoice {
         '边' to '邊', '换' to '換', '带' to '帶', '乐' to '樂', '罗' to '羅', '这' to '這', '变' to '變')
     private const val PRE = "^(嗯|呃|啊|欸|誒|喔|哦|噢|好|那個|那|我要|我想|幫我|帶我|請|麻煩|你)*"
     // 語音常把「鏡片」聽成同音的字，一起收
-    private const val WHAT = "(鏡片|進片|竟片|淨片|靜片|經片|景片|鏡面|字幕)(的)?(畫面|字幕)?"
+    private const val WHAT = "(鏡片|晶片|進片|竟片|淨片|靜片|經片|景片|鏡面|字幕)(的)?(畫面|字幕)?"
     private const val END = "(吧|啊|啦|了|好了|出來)*$"
     private val ON = Regex(PRE + "(顯示|打開|開啟)(一下)?" + WHAT + END)
     private val OFF = Regex(PRE + "(關掉|關閉|關|收掉|收起|收起來|隱藏)(一下)?" + WHAT + END)
