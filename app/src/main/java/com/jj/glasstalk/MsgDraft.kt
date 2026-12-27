@@ -239,7 +239,6 @@ object MsgDraft {
                     yesAt = 0L; pressed = false
                     lens(j, "正在送出⋯")
                     go(11)
-                    main.postDelayed(tick, TICK)
                     return
                 }
                 toast(s, "打好了。回 Claude 說「送出」才會傳")
