@@ -372,6 +372,8 @@ class MirrorService : AccessibilityService() {
                             else -> pkg
                         }
                         DiagLog.add("手機", "畫面最前面換成：$what")
+                        if (PhoneLook.reading() && (pkg == "com.android.settings" || pkg == "com.google.android.gms"))
+                            for (d in longArrayOf(1_500L, 6_000L, 14_000L)) main.postDelayed({ val t = settingsLabels(); if (t != lastLabels) { lastLabels = t; DiagLog.add("解鎖", "這一頁上的字：$t") } }, d)
                         if (PhoneLook.watching() && pkg.startsWith(CLAUDE_PKG_PREFIX)) PhoneLook.stateLater("回到 Claude")
                     }
                 }
@@ -3742,6 +3744,7 @@ class MirrorService : AccessibilityService() {
 
     private var scanPage: PhoneLook.Page? = null
     private var pageWait = ""
+    private var lastLabels = ""
 
     /** 口袋模式不做：那兩頁要他自己按開關，手機要在手上。離開口袋模式、那一行還在畫面上就會做。 */
     private fun handlePage() {
@@ -3760,7 +3763,7 @@ class MirrorService : AccessibilityService() {
     /** 手機「設定」那一頁上的字（只有我們自己叫出來的「信任代理」那一頁會用到）。 */
     private fun settingsLabels(): String {
         val root = try { rootInActiveWindow } catch (_: Throwable) { null } ?: return "（沒有畫面）"
-        if (root.packageName?.toString() != "com.android.settings") return "（最前面不是設定：${root.packageName}）"
+        if (root.packageName?.toString() !in setOf("com.android.settings", "com.google.android.gms")) return "（最前面不是設定：${root.packageName}）"
         val out = ArrayList<String>()
         fun walk(n: AccessibilityNodeInfo?, d: Int) {
             if (n == null || d > 40 || out.size >= 24) return

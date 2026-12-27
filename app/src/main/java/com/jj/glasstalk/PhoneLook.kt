@@ -138,10 +138,14 @@ object PhoneLook {
     @Volatile private var watchUntil = 0L
     @Volatile private var lastState = ""
     fun watching() = System.currentTimeMillis() < watchUntil
+    /** 叫出那一頁之後五分鐘內，他在設定跟 Google 那幾頁上看到什麼，記按鈕跟裝置的名字，才知道清單裡有誰。 */
+    @Volatile private var labelsUntil = 0L
+    fun reading() = System.currentTimeMillis() < labelsUntil
 
     /** labels：把現在這一頁上的字拿回來（只給「信任代理」那一頁用）。 */
     fun page(p: Page, labels: () -> String) {
         watchUntil = System.currentTimeMillis() + 60 * 60_000L
+        if (p.what != "檢查") labelsUntil = System.currentTimeMillis() + 5 * 60_000L
         Thread {
             if (p.what != "檢查") {
                 val cmd = if (p.what == "信任代理")
@@ -151,9 +155,9 @@ object PhoneLook {
                 Thread.sleep(2_500L)
                 val top = root("dumpsys activity activities | grep -m 1 ResumedActivity").trim()
                 DiagLog.add("解鎖", "叫出「${p.what}」那一頁：" + out.replace('\n', ' ').take(260) + " 現在最前面：" + top.take(160))
-                if (p.what == "信任代理") DiagLog.add("解鎖", "那一頁上的字：" + try { labels() } catch (_: Throwable) { "讀不到" })
+                DiagLog.add("解鎖", "那一頁上的字：" + try { labels() } catch (_: Throwable) { "讀不到" })
             }
-            if (p.what == "檢查") blue()
+            if (p.what != "信任代理") blue()
             state("叫頁之後")
         }.start()
     }
