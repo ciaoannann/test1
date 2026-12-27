@@ -243,6 +243,8 @@ class HelperService : AccessibilityService() {
 
     override fun onServiceConnected() {
         running = this
+        // 0.37.3：無障礙一開起來，就把「報門號、顧著無線偵錯」的那一段也叫起來。以前只有眼鏡開機才會起來，12-27 被強制停止之後就一直沒有。
+        try { startForegroundService(android.content.Intent(this, BootService::class.java)) } catch (_: Throwable) {}
         startRelay()
         startSender()
         try { lens = LensLink(this).also { it.start() } } catch (_: Throwable) {}
