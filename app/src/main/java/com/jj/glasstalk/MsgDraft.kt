@@ -214,7 +214,7 @@ object MsgDraft {
                 step = 0
                 if (!(ok && name && send != null)) return stop("打好了，可是對不上，請你看一下手機")
                 toast(s, "打好了。回 Claude 說「送出」才會傳")
-                lens(j, "打好了。說「送出」就傳，說「不要」就算了", 90_000L)
+                lens(j, "說「送出」就傳，說「不要」就算了", 45_000L)
                 ready = j; readyAt = System.currentTimeMillis()
                 // 停兩秒半讓他看一眼，再回 Claude
                 holdUntil = System.currentTimeMillis() + 6_000L
