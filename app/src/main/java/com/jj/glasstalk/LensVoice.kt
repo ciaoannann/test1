@@ -22,7 +22,10 @@ object LensVoice {
     /** 0.77.0：說「口袋模式」「進口袋」就進口袋模式（JJ 12-26 16:25）。沒碰手機卻被「長按解除」的時候，也是說一句就回得去。 */
     var onPocket: (() -> Unit)? = null
 
-    enum class Cmd { SHOW, HIDE, LEAVE, MUTE, POCKET, PAIR }
+    enum class Cmd { SHOW, HIDE, LEAVE, MUTE, POCKET, PAIR, MESSENGER }
+
+    /** 0.88.5：說「打開 Messenger」「叫 Messenger」，見 OpenApp。 */
+    var onMessenger: (() -> Unit)? = null
 
     /** 0.86.3：說「配對眼鏡」，眼鏡自己打開配對碼那一頁、手機自己拿碼配（12-27 JJ 用手配了一個早上）。 */
     var onPair: (() -> Unit)? = null
@@ -48,6 +51,7 @@ object LensVoice {
     private const val KD = "(口袋|口代|口帶|扣袋|扣帶)"
     private val POCKET = Regex(PRE + "((進入|進到|進去|進|打開|開啟|開|切到|切回|切換到|換到|換成|回到|回|用)(一下)?" + KD + "([模魔摸膜][式是試事])?|" + KD + "[模魔摸膜][式是試事])(裡面|裡|里面|里)?" + END)
     private val PAIR = Regex(PRE + "((重新|再)?配對(一下)?(我的)?眼(鏡|睛)|眼(鏡|睛)(重新)?配對)(一下)?" + END)
+    private val MSGR = Regex(PRE + "(幫我)?(打開|開啟|開|叫出來|叫出|叫)(一下|個|一個)?(臉書的?|fb)?(messenger|messager|massenger|mesenger|messengers)" + END)
     private val HEAD = Regex(PRE + "(配|眼|重|再|口|扣|進|用|顯示|打開|開啟|關|收|隱藏|去|取|趣|到|回|切|退|換|先|靜|禁|淨|竟|敬|把|麥|不要|不用|停|別|暫).*$")
 
     private fun plain(t: String) = buildString { for (c in t.lowercase()) if (c.isLetterOrDigit()) append(MAP[c] ?: c) }
@@ -60,7 +64,7 @@ object LensVoice {
         val t = plain(text)
         if (t.length in 3..10 && MUTE_FIRST.containsMatchIn(text) && !t.contains("收音")) return Cmd.MUTE
         if (t.length > 24) return null
-        return if (ON.matches(t)) Cmd.SHOW else if (OFF.matches(t)) Cmd.HIDE else if (LEAVE.matches(t)) Cmd.LEAVE else if (MUTE.matches(t)) Cmd.MUTE else if (POCKET.matches(t)) Cmd.POCKET else if (PAIR.matches(t)) Cmd.PAIR
+        return if (ON.matches(t)) Cmd.SHOW else if (OFF.matches(t)) Cmd.HIDE else if (LEAVE.matches(t)) Cmd.LEAVE else if (MUTE.matches(t)) Cmd.MUTE else if (POCKET.matches(t)) Cmd.POCKET else if (PAIR.matches(t)) Cmd.PAIR else if (MSGR.matches(t)) Cmd.MESSENGER
             else if (cutOk() && LEAVE_CUT.matches(t)) Cmd.LEAVE else null
     }
 
@@ -160,6 +164,7 @@ object LensVoice {
     private var leftAt = 0L
     private var muteAt = 0L
     private var pairAt = 0L
+    private var msgrAt = 0L
 
     private fun act(c: Cmd, how: String, pocket: Boolean) {
         when (c) {
@@ -183,6 +188,13 @@ object LensVoice {
                 pairAt = now
                 DiagLog.add("配對", "聽到「配對眼鏡」（$how）")
                 onPair?.invoke()
+            }
+            Cmd.MESSENGER -> {
+                val now = System.currentTimeMillis()
+                if (now - msgrAt < 5_000L) return
+                msgrAt = now
+                DiagLog.add("叫App", "聽到「打開 Messenger」（$how）")
+                onMessenger?.invoke()
             }
             Cmd.POCKET -> {
                 if (pocket) { DiagLog.add("口袋", "聽到「口袋模式」（$how）：已經在口袋模式了"); return }

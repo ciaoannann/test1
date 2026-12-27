@@ -650,6 +650,9 @@ class MirrorService : AccessibilityService() {
         LensVoice.onChange = { main.post { try { showTranscript() } catch (_: Throwable) {} } }
         DiagLog.add("鏡像", "無障礙服務已啟動")
         PhoneLook.check(applicationContext)
+        LensVoice.onMessenger = { main.post { openMessenger("用講的") } }
+        // 只這一次：JJ 14:12「我畫面開著，你試試吧，我現在畫面放在桌面上」
+        if (Prefs.msgDemo != "1227m") { Prefs.msgDemo = "1227m"; main.postDelayed({ openMessenger("裝好之後示範一次") }, 6_000L) }
         keepAlive()
         // 0.62.2：重啟前是退下的（12 小時內），就繼續退下：鏡片不搶回來，聲音、麥克風也維持退下時的樣子。
         val pAt = Prefs.parkedAt
@@ -2490,6 +2493,21 @@ class MirrorService : AccessibilityService() {
     }
 
     /** 0.86.6：按了通知上的「叫 Claude」。跟「Hey Claude」一樣做到底；人在 Rokid 那邊、說過靜音、手機停在別的 App 都算。 */
+    private fun openMessenger(how: String) {
+        val mode = audioMode()
+        val locked = (getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked
+        val no = when {
+            mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_RINGTONE -> "正在講電話或響鈴"
+            !(getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive -> "手機螢幕關著"
+            locked -> "手機鎖著"
+            else -> null
+        }
+        DiagLog.add("叫App", "叫 Messenger（$how）" + (no?.let { "：$it，這次不叫" } ?: ""))
+        if (no != null) return
+        exitPocket("打開 Messenger")
+        OpenApp.messenger()
+    }
+
     private fun buttonHey() {
         val how = "叫 Claude 的按鈕"
         if (TalkState.running || Prefs.glassesOff) {

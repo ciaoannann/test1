@@ -261,6 +261,10 @@ object Prefs {
         get() = sp.getString("trust_page", "") ?: ""
         set(v) = sp.edit().putString("trust_page", v).apply()
 
+    var msgDemo: String
+        get() = sp.getString("msg_demo", "") ?: ""
+        set(v) = sp.edit().putString("msg_demo", v).apply()
+
     /** 控制中心裡有沒有「叫 Claude」那顆，見 HeyTile。 */
     var tileAdded: Boolean
         get() = sp.getBoolean("tile_added", false)
