@@ -233,6 +233,7 @@ class HelperService : AccessibilityService() {
     override fun onAccessibilityEvent(e: AccessibilityEvent?) {
         // 設定頁的動作由 ticker 定時做，這裡不用處理；拍照頁開著的時候要知道它開了沒、收了沒
         if (e != null) try { lens?.cam?.event(e) } catch (_: Throwable) {}
+        if (e != null) try { lens?.msg?.event(e) } catch (_: Throwable) {}
     }
 
     private fun find(root: AccessibilityNodeInfo, words: List<String>): AccessibilityNodeInfo? {

@@ -69,7 +69,7 @@ class LensLink(private val svc: HelperService) {
         if (rxOn) { rxOn = false; try { svc.unregisterReceiver(screenRx) } catch (_: Throwable) {} }
         if (wearOn) { wearOn = false; try { svc.unregisterReceiver(wearRx) } catch (_: Throwable) {} }
         try { out?.close() } catch (_: Exception) {}
-        ui.post { hide("stop") }
+        ui.post { msg.stop("stop"); hide("stop") }
     }
 
     /** 任何執行緒都可以叫；真的送出去是在另一條執行緒（主執行緒不能碰網路）。沒連線就丟掉。 */
@@ -84,6 +84,17 @@ class LensLink(private val svc: HelperService) {
     }
 
     fun connected() = out != null
+
+    /**
+     * 0.37.0：Rokid 的訊息框跳出來了，我們的畫面先收起來，框收掉再放回來。
+     * 只是藏起來（視窗還在），內容照收、鏡腿照舊歸我們，框收掉馬上是最新的畫面。手機聽到 MSG 1 會先停住放字。
+     */
+    private var held = false
+    val msg = MsgBox { on, why ->
+        held = on
+        view?.visibility = if (on) View.INVISIBLE else View.VISIBLE
+        send("MSG ${if (on) 1 else 0} $why ours=${view != null}")
+    }
 
     /** 主執行緒叫：我們的畫面現在是不是蓋在鏡片上 */
     fun isShown() = view != null
@@ -277,6 +288,7 @@ class LensLink(private val svc: HelperService) {
             keepOn = wantKeep
             if (v == null) {
                 v = LensView(svc)
+                if (held) v.visibility = View.INVISIBLE
                 val lp = WindowManager.LayoutParams(
                     WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
                     WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
