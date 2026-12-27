@@ -2054,7 +2054,8 @@ class MirrorService : AccessibilityService() {
                     GlassesBattery.state()?.let { GlassesLink.setLiveBattery(it.num, it.charging) }
                 }
             } catch (t: Throwable) { DiagLog.error("電量", "更新眼鏡電量的時候出錯", t) }
-            main.postDelayed(this, 1000L)
+            // 語音開著、小幫手還沒在聽的時候看勤一點，一離開 Claude 就換它聽
+            main.postDelayed(this, if (AwayEar.voice && !AwayEar.on) 350L else 1000L)
         }
     }
 
@@ -2629,10 +2630,17 @@ class MirrorService : AccessibilityService() {
                 if (my != voiceJob) return
                 if (km.isKeyguardLocked) {
                     // 鎖著的手機不去硬開。他按一下指紋，後面的就接著做
-                    if (!told) { told = true; DiagLog.add("口袋", "手機鎖著：等你按指紋，30 秒內解鎖就接著做") }
+                    if (!told) {
+                        told = true
+                        // 0.95.0（JJ 12-27 16:23「手機鎖了，叫我去解鎖。那沒有鎖的話，不用提示的」）：要密碼才算鎖了；鏡片寫一句，解開就收掉
+                        val need = km.isDeviceLocked
+                        DiagLog.add("口袋", if (need) "手機鎖著：等你按指紋，30 秒內解鎖就接著做（鏡片有提示）" else "手機沒有鎖，只差往上滑：30 秒內滑開就接著做")
+                        if (need) GlassesLink.showNotice(GlassesLink.Notice("", "手機鎖了，按一下指紋", "按完就接著做"), 30_000L)
+                    }
                     if (System.currentTimeMillis() < until) main.postDelayed(this, 400L) else DiagLog.add("口袋", "30 秒內沒有解鎖，這次不做了")
                     return
                 }
+                if (told) GlassesLink.showNotice(null)
                 if (claudeOnScreen()) pressVoice(my) else bringClaude(pocket = false) { pressVoice(my) }
             }
         }, if (dark) 900L else 100L)

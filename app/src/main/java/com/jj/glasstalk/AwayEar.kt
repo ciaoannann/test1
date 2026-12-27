@@ -47,10 +47,13 @@ object AwayEar {
             if (now - commGone > GONE_MS) voice = false
         }
         if (!voice || !comm || phone || blocked) { blindSince = 0L; clearSince = 0L; on = false; return false }
-        if (why() != null) {
+        val y = why()
+        if (y != null) {
             clearSince = 0L
             if (blindSince == 0L) blindSince = now
-            if (now - blindSince >= WAIT_MS) on = true
+            // 0.95.0：手機確定停在別的 App、或螢幕關了，就不用等。12-27 17:05:40 JJ 一離開 Claude 就說「錄鏡片」，
+            // 小幫手 17:05:43 才開始聽，只聽到後面兩個字，沒認到
+            if (now - blindSince >= WAIT_MS || y.startsWith("手機")) on = true
         } else {
             blindSince = 0L
             if (on) {
