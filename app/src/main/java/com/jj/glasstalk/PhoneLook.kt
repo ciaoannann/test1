@@ -157,6 +157,7 @@ object PhoneLook {
                 DiagLog.add("解鎖", "叫出「${p.what}」那一頁：" + out.replace('\n', ' ').take(260) + " 現在最前面：" + top.take(160))
                 DiagLog.add("解鎖", "那一頁上的字：" + try { labels() } catch (_: Throwable) { "讀不到" })
             }
+            if (p.what == "檢查") ctx?.let { MsgLook.run(it) }
             if (p.what != "信任代理") blue()
             state("叫頁之後")
         }.start()

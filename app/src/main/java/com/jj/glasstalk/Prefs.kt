@@ -262,6 +262,9 @@ object Prefs {
         set(v) = sp.edit().putString("trust_page", v).apply()
 
     /** 做過的 Messenger 草稿編號，見 MsgDraft。 */
+    var msgLook: String
+        get() = sp.getString("msg_look", "") ?: ""
+        set(v) = sp.edit().putString("msg_look", v).apply()
     var probeLook: String
         get() = sp.getString("probe_look", "") ?: ""
         set(v) = sp.edit().putString("probe_look", v).apply()

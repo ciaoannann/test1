@@ -663,6 +663,7 @@ class MirrorService : AccessibilityService() {
         }
         LensRec.resume(applicationContext)
         ProbeLook.once(applicationContext)
+        MsgLook.once(applicationContext)
         LensVoice.onMessenger = { main.post { openMessenger("用講的") } }
         // 只這一次：JJ 14:12「我畫面開著，你試試吧，我現在畫面放在桌面上」
         if (Prefs.msgDemo != "1227m") { Prefs.msgDemo = "1227m"; main.postDelayed({ openMessenger("裝好之後示範一次") }, 6_000L) }
