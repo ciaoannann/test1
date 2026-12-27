@@ -31,6 +31,7 @@ object MsgDraft {
 
     /** 最後一次在畫面上看到他自己說「送出」的泡泡。 */
     @Volatile private var yesAt = 0L
+    private var leftover = false
 
     private const val PKG = "com.facebook.orca"
     private const val TICK = 200L
@@ -221,6 +222,8 @@ object MsgDraft {
                     }
                     log("4 上次的同一段還在（${had.length} 個字，要打的是 ${j.text.length} 個字），重打一次")
                 }
+                // 直接傳的那種：打字框是空的，可能是他自己已經按過傳送了，就不要再傳一次，等他說
+                leftover = had.isNotEmpty() && plain(had) == plain(j.text)
                 if (type(c, j.text)) { log("4 內容打進去了${took()}"); go(5) }
             }
             // 5. 對一次：字在不在、名字在不在上面、有沒有傳送鈕。只看不按
@@ -234,7 +237,8 @@ object MsgDraft {
                 if (send == null) note(root)
                 step = 0
                 if (!(ok && name && send != null)) return stop("打好了，可是對不上，請你看一下手機")
-                if (j.go && System.currentTimeMillis() - yesAt < 15 * 60_000L) {
+                if (j.go && !leftover) log("打字框本來是空的，他可能自己傳過了：不直接傳，等他說")
+                if (j.go && leftover && System.currentTimeMillis() - yesAt < 15 * 60_000L) {
                     log("他已經說過「送出」：直接去按（編號 ${j.id}）")
                     yesAt = 0L; pressed = false
                     lens(j, "正在送出⋯")
