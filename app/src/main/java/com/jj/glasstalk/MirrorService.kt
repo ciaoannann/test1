@@ -655,6 +655,7 @@ class MirrorService : AccessibilityService() {
         LensVoice.onChange = { main.post { try { showTranscript() } catch (_: Throwable) {} } }
         DiagLog.add("鏡像", "無障礙服務已啟動")
         PhoneLook.check(applicationContext)
+        LensRec.tryOnce(applicationContext)
         LensVoice.onMessenger = { main.post { openMessenger("用講的") } }
         // 只這一次：JJ 14:12「我畫面開著，你試試吧，我現在畫面放在桌面上」
         if (Prefs.msgDemo != "1227m") { Prefs.msgDemo = "1227m"; main.postDelayed({ openMessenger("裝好之後示範一次") }, 6_000L) }
