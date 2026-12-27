@@ -85,6 +85,9 @@ object EarWords {
     private val MUTE2 = Regex("^$PRE(?:j|x|q) (?:ing|iang|in|ian) y (?:in|ing|un|an)$END")
     private val MUTE_AT = Regex("(?:^| )((?:j|x|q) (?:ing|iang|in|ian) y (?:in|ing|un|an))(?= |$)")
     private val MUTE_TONE = Regex("^(?:(?:j|x) (?:\u00ecng|\u01d0ng|i\u00e0ng) y (?:\u012bn|\u00edn|\u01d0n|\u00f9n)|j (?:\u00ecn|\u01d0n|i\u00e0n) y \u012bn|j (?:\u00ecng|i\u00e0ng) y \u012bng)$")
+    // 0.38.1：12-27 13:35 JJ 停在別的 App 說了兩次「靜音」，聽成 [j īng y īn]、[j ìn y īng]，都因為聲調沒過而不認。
+    // 只有這兩個字、第二個字是第一聲的，就算。聽成 j īng y īng（精英）、j īn y īng（金鷹）的還是不算；經營、金銀是第二聲，本來就不算。
+    private val MUTE_ALONE = Regex("^j (?:(?:\u012bng|\u00ecng|\u01d0ng|\u012bn|\u00ecn|\u01d0n) y \u012bn|(?:\u00ecng|\u01d0ng|\u00ecn|\u01d0n) y \u012bng)$")
     private val MUTE_TONE_MORE = Regex("^(?:(?:j|x|q) (?:\u00ecng|\u01d0ng|i\u00e0ng|\u00ecn|\u01d0n|i\u00e0n) y (?:\u012bn|\u00edn|\u01d0n|\u012bng|\u00e1n|\u0101n|\u00fan|\u00f9n))$")
     private val MICOFF = Regex("^$PRE(?:g uan(?: d iao| b i)?$YX m [ae]i [kc] e f eng|m [ae]i [kc] e f eng (?:g uan(?: d iao| b i| q i l ai| sh ang)?))$END")
 
@@ -98,7 +101,7 @@ object EarWords {
         // 「先靜音」「靜音嘍」這種前後多了字的，不會是別的話，聲調放寬一點
         val more = Regex("^(?:l (?:ou|uo|ao)|b (?:a|ao|an|ang)|y i x)").containsMatchIn(f.split(' ').drop(skip + 4).joinToString(" ")) ||
             Regex("(?:x ian|j ian|b ang w o) $").containsMatchIn(f.substring(0, m.groups[1]!!.range.first))
-        return MUTE_TONE.matches(core) || (more && MUTE_TONE_MORE.matches(core))
+        return MUTE_TONE.matches(core) || (more && MUTE_TONE_MORE.matches(core)) || (all.size == 4 && MUTE_ALONE.matches(core))
     }
 
     /** 是哪一句口令：mute、show、hide、pocket、leave；都不是就 null。「取消靜音」那種先由 rec() 認掉。 */
