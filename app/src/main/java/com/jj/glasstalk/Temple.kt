@@ -48,6 +48,7 @@ object Temple {
         val app = ctx.applicationContext
         thread = Thread { loop(app, my) }.apply { isDaemon = true; name = "temple-$my"; start() }
         Thread { udpLoop(app, my) }.apply { isDaemon = true; name = "temple-udp-$my"; start() }
+        Thread { pairLoop(app, my) }.apply { isDaemon = true; name = "temple-pair-$my"; start() }
     }
 
     // ───────── 第二條路：眼鏡上的「設定小幫手」直接把鏡腿按鍵廣播過來 ─────────
@@ -145,6 +146,57 @@ object Temple {
         }
         try { udpSock?.close() } catch (_: Throwable) {}
         try { lock?.release() } catch (_: Throwable) {}
+    }
+
+    // ───────── 0.86.0：眼鏡不認得手機了，手機這一半的配對自己做 ─────────
+    // 12-27 早上眼鏡忽然不認得手機（要重新配對），原本要 JJ 在手機開「Rokid 探測」按「自動配對」、兩分鐘內再去眼鏡上點。
+    // 現在連線時眼鏡一說「要先配對」，這裡就一直等：他只要在眼鏡的「設定小幫手」點有星號的那一行，小幫手讀到碼，這裡馬上拿來配。
+    // 配對碼只跟眼鏡自己的小幫手拿（區域網路、就是鏡腿那條線的那一台），用過就作廢，也不寫進紀錄。他沒去點，就什麼都不會發生。
+    @Volatile var needPair = false
+        private set
+
+    private fun sawError(t: Throwable) {
+        var e: Throwable? = t
+        while (e != null) {
+            if (e.javaClass.simpleName == "AdbPairingRequiredException") {
+                if (!needPair) { needPair = true; DiagLog.add("配對", "眼鏡不認得這支手機了，等他在眼鏡的「設定小幫手」點星號那一行") }
+                return
+            }
+            e = e.cause
+        }
+    }
+
+    private fun connectTo(d: TempleAdb, host: String, port: Int): Boolean =
+        try { d.connect(host, port).also { if (it) needPair = false } } catch (t: Throwable) { sawError(t); false }
+
+    private fun pairLoop(ctx: Context, my: Int) {
+        while (alive(my)) {
+            if (!needPair) { sleep(3_000L); continue }
+            val host = Prefs.templeHost.substringBeforeLast(':').trim()
+            if (!isLocal(host)) { sleep(5_000L); continue }
+            val line = try {
+                java.net.Socket().use { s ->
+                    s.connect(java.net.InetSocketAddress(host, 47811), 700)
+                    s.soTimeout = 800
+                    s.getInputStream().bufferedReader().readLine() ?: ""
+                }
+            } catch (_: Throwable) { "" }
+            val m = Regex("^(\\d{6}) (\\d{4,5})$").find(line.trim())
+            if (m == null) { sleep(1_000L); continue }
+            val port = m.groupValues[2].toInt()
+            DiagLog.add("配對", "拿到眼鏡的配對碼了，正在配對")
+            val res = synchronized(capLock) {
+                try {
+                    if (!importKey(ctx)) "沒有金鑰"
+                    else if ((adb ?: TempleAdb.get(ctx).also { adb = it }).pair(host, port, m.groupValues[1])) "" else "眼鏡沒接受"
+                } catch (t: Throwable) { "${t.javaClass.simpleName} ${(t.message ?: "").take(80)}" }
+            }
+            if (res.isEmpty()) needPair = false
+            DiagLog.add("配對", if (res.isEmpty()) "配對成功，眼鏡認得手機了" else "沒配成：$res。再點一次星號那一行就會再試")
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                try { android.widget.Toast.makeText(ctx, if (res.isEmpty()) "眼鏡配對成功" else "眼鏡沒配成，再點一次星號那一行", android.widget.Toast.LENGTH_LONG).show() } catch (_: Throwable) {}
+            }
+        }
     }
 
     private fun alive(my: Int) = running && gen == my
@@ -302,7 +354,7 @@ object Temple {
                 val port = t.substringAfterLast(':').trim().toIntOrNull() ?: return@synchronized Pair(null, "位址看不懂：$t")
                 if (!isLocal(host)) return@synchronized Pair(null, "位址不在區域網路裡，不連：$host")
                 try { d.disconnect() } catch (_: Throwable) {}
-                val ok = try { d.connect(host, port) } catch (_: Throwable) { false }
+                val ok = connectTo(d, host, port)
                 if (!ok) return@synchronized Pair(null, "連不上眼鏡的無線偵錯（$t）。可能沒開，或位址換了")
                 mine = true
             }
@@ -348,7 +400,7 @@ object Temple {
                 val port = t.substringAfterLast(':').trim().toIntOrNull() ?: return@synchronized null
                 if (!isLocal(host)) return@synchronized null
                 try { d.disconnect() } catch (_: Throwable) {}
-                val ok = try { d.connect(host, port) } catch (_: Throwable) { false }
+                val ok = connectTo(d, host, port)
                 if (!ok) { DiagLog.add("重開機", "連不上眼鏡的無線偵錯，看不到原因"); return@synchronized null }
             }
             try {
@@ -415,7 +467,7 @@ object Temple {
                 if (!mine) return true
                 for (i in 1..4) {
                     try { d.disconnect() } catch (_: Throwable) {}
-                    try { lastErr = null; if (d.connect(host, port)) return true } catch (t: Throwable) { lastErr = t }
+                    try { lastErr = null; if (d.connect(host, port)) return true } catch (t: Throwable) { lastErr = t; sawError(t) }
                     try { Thread.sleep(1500) } catch (_: Throwable) {}
                 }
                 return false
@@ -530,7 +582,7 @@ object Temple {
                         val port = t.substringAfterLast(':').trim().toIntOrNull() ?: continue
                         if (!isLocal(host)) continue
                         try { d.disconnect() } catch (_: Throwable) {}
-                        val ok = try { d.connect(host, port) } catch (_: Throwable) { false }
+                        val ok = connectTo(d, host, port)
                         if (!ok) continue
                         val brand = ask(d, "getprop ro.product.manufacturer; getprop ro.product.brand; getprop ro.product.model", 6_000L)
                         if (!alive(my)) return
