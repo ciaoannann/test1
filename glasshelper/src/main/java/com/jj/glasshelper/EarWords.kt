@@ -103,6 +103,11 @@ object EarWords {
     private const val PRE_M = "(?:(?:h ao|a|en|e|o|ei|n a|w o y ao|w o x iang|(?:n i )?b ang w o|q ing|x ian|x iang|m a f an(?: n i)?) )*"
     private const val MSGR = "(?:(?:w o )?m (?:ei|ai|ie|en|e|an|ian) (?:s|sh|c|z) (?:en|un|eng|i|e|an) (?:zh|j|z) (?:e|en|i|u|iu|ei)|M (?:EH|EY|IH|AE) [SFZ](?: [A-Z]{1,2}){1,4})"
     private val MSG = Regex("^$PRE_M(?:ch|c|sh|t|zh) uan (?:(?:y i )?(?:g e|g ei|g ao|f eng) )?(?:(?:x|j|q) (?:un|uan|ing|in|ue|iong)(?: (?:x|j) i)?|$MSGR|m an zh e) g ei (?!w o(?: |$))\\S+(?: .*)?$")
+    // 0.43.0（JJ 12-27 18:13）：只說「傳訊息」也算，先回 Claude，再說用什麼、給誰、說什麼
+    private val MSG_BARE = Regex("^$PRE_M(?:ch|c|sh|t|zh) uan (?:(?:y i )?(?:g e|g ei|g ao|f eng) )?(?:(?:x|j|q) (?:un|uan|ing|in|ue|iong)(?: (?:x|j) i)|$MSGR)$END")
+    // 0.43.0（JJ 12-27 18:07「那你就這樣子吧」）：草稿打好停在 Messenger，直接聽「送出」「不要」。手機那邊只有真的有草稿在等的時候才理
+    private val SEND = Regex("^$PRE(?:s|sh|z|c) (?:ong|ang|eng|ou) (?:ch|c|zh) (?:u|e|ou|uo)(?: q u)?(?: (?:b a|b an|b ao|b a y|f an|l e|l a|a|o|y e|y i|y uan|y uan|y u|d e|h e))?$|^${PRE}ch uan s ong$END")
+    private val NOSEND = Regex("^$PRE(?:x ian )?(?:b u y (?:ao|ong)(?: s ong| ch uan)?|(?:q|x|j) (?:u|ue) (?:x|j) (?:iao|iang))(?: s ong ch u)?(?: (?:l e|l a|a|e|w ei|h en|h e|t a|g e|d e|y u|y uan|y an))?$")
     private val MSGR_OPEN = Regex("^$PRE(?:(?:d|b) a k ai|k ai q i|j iao|j iu) $MSGR(?: ch u l ai)?$END")
 
     private fun mute(t: String, f: String): Boolean {
@@ -130,6 +135,9 @@ object EarWords {
             RECON.matches(f) -> "recon"
             RECOFF.matches(f) -> "recoff"
             MSG.matches(f) -> "msg"
+            MSG_BARE.matches(f) -> "msgq"
+            SEND.matches(f) -> "send"
+            NOSEND.matches(f) -> "nosend"
             MSGR_OPEN.matches(f) -> "msgr"
             else -> null
         }
