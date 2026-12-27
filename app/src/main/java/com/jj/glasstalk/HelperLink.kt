@@ -79,6 +79,12 @@ object HelperLink {
                 if (f.exists()) {
                     f.delete()
                     DiagLog.add("鏡片截圖", "收到截圖要求，跟小幫手要一張")
+                    if (canGhost() && Prefs.ghostDemo != "1227") {
+                        Prefs.ghostDemo = "1227"
+                        DiagLog.add("小幽靈", "示範一次，順便截下來看畫得對不對")
+                        ghost(true, 6_000L)
+                        Thread.sleep(1_150L)
+                    }
                     requestSnap()
                 }
                 // 0.64.0 更新小幫手：出現 helper.req（裡面只有一個數字＝probe 編號，G14 的守門程式放的）就去更新，

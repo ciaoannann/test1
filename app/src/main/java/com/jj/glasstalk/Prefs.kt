@@ -291,6 +291,10 @@ object Prefs {
     var msgDemo: String
         get() = sp.getString("msg_demo", "") ?: ""
         set(v) = sp.edit().putString("msg_demo", v).apply()
+    /** 0.99.15：小幽靈示範過了沒（裝好後第一次截鏡片的時候跳一次，好確定畫對）。 */
+    var ghostDemo: String
+        get() = sp.getString("ghost_demo", "") ?: ""
+        set(v) = sp.edit().putString("ghost_demo", v).apply()
 
     /** 控制中心裡有沒有「叫 Claude」那顆，見 HeyTile。 */
     var tileAdded: Boolean
