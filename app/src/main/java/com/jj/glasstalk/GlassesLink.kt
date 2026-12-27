@@ -960,6 +960,8 @@ object GlassesLink {
                 .put("idle", idleRow)
                 .put("rest", restRow)
                 .put("mic", micOn && inVoiceCall())
+                // 0.87.0（JJ 12-27 13:11 看圖說好看）：靜音＝空心的麥克風加一條斜線。舊的小幫手不認得這一格，就照舊不畫
+                .put("mm", micOff && !micOn && inVoiceCall())
                 // 0.80.0：整片該是空的時候，口袋圖示也不送。以前漏了這一格，語音一關就剩一個亮亮的口袋（12-26 18:53 抓鏡片看到的）
                 .put("pk", if ((empty || promptOnly) && !cardLive && !idleRow) -1 else if (pocketOn) 1 else 0)
                 // 0.60.1：鏡片該全黑的時候（字幕清掉、不在口袋模式）手機電量也不畫，跟眼鏡電量同進同出。
@@ -982,8 +984,12 @@ object GlassesLink {
     @Volatile var pocketOn = false
         private set
 
-    fun setStatusIcons(mic: Boolean? = null, pocket: Boolean? = null) {
+    /** Claude 語音開著、可是靜音中。語音沒開、或根本不知道的時候是 false（什麼都不畫）。 */
+    @Volatile private var micOff = false
+
+    fun setStatusIcons(mic: Boolean? = null, pocket: Boolean? = null, micOff: Boolean? = null) {
         var changed = false
+        if (micOff != null && micOff != this.micOff) { this.micOff = micOff; changed = true }
         if (mic != null && mic != micOn) { micOn = mic; changed = true }
         if (pocket != null && pocket != pocketOn) { pocketOn = pocket; changed = true }
         if (changed) main.post { if (helperActive()) pushHelper() }

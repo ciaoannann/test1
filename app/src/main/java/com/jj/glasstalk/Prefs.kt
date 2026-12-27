@@ -258,6 +258,14 @@ object Prefs {
         get() = sp.getBoolean("tile_added", false)
         set(v) = sp.edit().putBoolean("tile_added", v).apply()
 
+    /** 最後一次看到 Claude 麥克風鈕的樣子跟時間（「1|毫秒」），跟鏡片上的麥克風畫對幾次、錯幾次（「對/錯」）。見 MicTruth。 */
+    var micSeen: String
+        get() = sp.getString("mic_seen", "") ?: ""
+        set(v) = sp.edit().putString("mic_seen", v).apply()
+    var micCount: String
+        get() = sp.getString("mic_count", "") ?: ""
+        set(v) = sp.edit().putString("mic_count", v).apply()
+
     /** 0.75.0：JJ 說了「靜音」，麥克風要一直關著，直到他說「收音」。GlassTalk 被重啟也要記得。 */
     var micHold: Boolean
         get() = sp.getBoolean("mic_hold", false)

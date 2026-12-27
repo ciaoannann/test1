@@ -620,6 +620,7 @@ class MirrorService : AccessibilityService() {
         HelperLink.onEar = { main.post { voiceBack() } }
         onButton = { main.post { buttonHey() } }
         onNote = { main.post { keepAlive() } }
+        try { restoreMic() } catch (_: Throwable) {}
         HelperLink.onRec = { main.post { voiceUnmute("收音") } }
         HelperLink.wantEar = { GlassesLink.parked || Prefs.micHold || AwayEar.on || RestEar.on }
         HelperLink.onCmd = { c -> main.post { helperCmd(c) } }
@@ -1734,8 +1735,22 @@ class MirrorService : AccessibilityService() {
     private var lastMuteFixAt = 0L
     private var muteWatchUntil = 0L
     private var lastMicSeen = ""
-    /** 最後一次在 Claude 畫面上看到麥克風鈕的時候，它是不是開著。 */
-    private var lastMicOn = false
+    private var micKept = ""
+    private var micKeptAt = 0L
+    private fun showMic(s: MicTruth.Show) = GlassesLink.setStatusIcons(mic = s == MicTruth.Show.ON, micOff = s == MicTruth.Show.OFF)
+
+    /** GlassTalk 剛被重開、手機正好停在別的 App：把重開前十分鐘內最後看到的麥克風狀態接回來。 */
+    private fun restoreMic() {
+        val c = Prefs.micCount.split("/")
+        MicTruth.reset(c.getOrNull(0)?.toIntOrNull() ?: 0, c.getOrNull(1)?.toIntOrNull() ?: 0)
+        val p = Prefs.micSeen.split("|")
+        val at = p.getOrNull(1)?.toLongOrNull() ?: return
+        val now = System.currentTimeMillis()
+        if (now - at !in 0..600_000L || audioMode() != AudioManager.MODE_IN_COMMUNICATION || !someoneRecording()) return
+        MicTruth.restore(p[0] == "1")
+        AwayEar.sawClaudeMic(now)
+        DiagLog.add("麥克風對照", "重開前最後看到的是「" + (if (p[0] == "1") "收音" else "靜音") + "」，接回來")
+    }
 
     /**
      * 只看不按：把 Claude 通話畫面那顆麥克風鈕目前的狀態記下來，有變才記一行。
@@ -1745,10 +1760,10 @@ class MirrorService : AccessibilityService() {
         val root = findClaudeRoot() ?: run {
             // 0.86.9（JJ 12-27「把那個畫面移開去做別的事情的時候，那個麥克風就會消失，但其實你還是在通話模式啊」「這個狀態不正確」）：
             // 以前 Claude 一不在畫面上就當成沒在收音。其實只是看不到那顆鈕，Claude 還在聽。
-            // 那顆鈕只有在 Claude 畫面上才按得到，所以離開期間就照最後看到的；語音真的停了、或我們把系統的麥克風關了，才熄掉。
+            // 那顆鈕只有在 Claude 畫面上才按得到，所以離開期間就照最後看到的；語音真的停了才熄掉。
+            // 0.87.0：畫哪一種、準不準，見 MicTruth
             val live = AwayEar.voice && (callActive() || someoneRecording())
-            if (!live) lastMicOn = false
-            GlassesLink.setStatusIcons(mic = live && lastMicOn && !sysMuted)
+            showMic(MicTruth.away(System.currentTimeMillis(), live, sysMuted))
             return
         }
         var hit: AccessibilityNodeInfo? = null
@@ -1762,8 +1777,8 @@ class MirrorService : AccessibilityService() {
         val n = hit ?: run {   // 畫面上沒有那顆鈕＝沒在語音通話
             AwayEar.noClaudeMic(System.currentTimeMillis(), callActive() || someoneRecording())
             try { noteBottom(root) } catch (_: Throwable) {}
-            lastMicOn = false
-            GlassesLink.setStatusIcons(mic = false)
+            // 在 Claude App 裡面看別的頁面，也看不到那顆鈕，可是語音還在：一樣照最後看到的畫
+            showMic(if (AwayEar.voice && (callActive() || someoneRecording())) MicTruth.away(System.currentTimeMillis(), true, sysMuted) else MicTruth.noVoice())
             if (micHold) {
                 if (micGoneAt == 0L) micGoneAt = System.currentTimeMillis()
                 else if (System.currentTimeMillis() - micGoneAt > 20_000L) releaseHold("語音已經結束", stillMuted = false)
@@ -1772,8 +1787,15 @@ class MirrorService : AccessibilityService() {
         }
         micGoneAt = 0L
         AwayEar.sawClaudeMic()
-        lastMicOn = n.isChecked
-        GlassesLink.setStatusIcons(mic = n.isChecked && !sysMuted)
+        val nowSeen = System.currentTimeMillis()
+        val (show, line) = MicTruth.seen(nowSeen, n.isChecked, sysMuted)
+        showMic(show)
+        if (line != null) {
+            DiagLog.add("麥克風對照", line)
+            Prefs.micCount = "${MicTruth.same}/${MicTruth.diff}"
+        }
+        val keep = if (n.isChecked) "1" else "0"
+        if (keep != micKept || nowSeen - micKeptAt > 30_000L) { micKept = keep; micKeptAt = nowSeen; Prefs.micSeen = "$keep|$nowSeen" }
         if (micHold && n.isChecked && mutedByUs && System.currentTimeMillis() - micHoldAt > 3_000L) releaseHold("你自己在手機上打開了", stillMuted = false)
         val seen = (if (n.isChecked) "開著" else "關著") + "（狀態=" +
             (try { n.stateDescription?.toString() } catch (_: Throwable) { null } ?: "無") + " 可按=" + n.isEnabled + "）"
@@ -1849,6 +1871,7 @@ class MirrorService : AccessibilityService() {
             "讀回來：" + (if (am.isMicrophoneMute) "關著" else "開著")
         } catch (t: Throwable) { "出錯 " + t.javaClass.simpleName }
         sysMuted = off
+        MicTruth.touched(System.currentTimeMillis())
         if (off) sysMuteAt = System.currentTimeMillis()
         DiagLog.add("麥克風", "$why：手機系統的麥克風" + (if (off) "關掉" else "打開") + "（$r）")
     }
@@ -2083,6 +2106,7 @@ class MirrorService : AccessibilityService() {
      */
     private fun setCallMute(mute: Boolean): String {
         if (!mute && !mutedByUs) return "不是我們關的，不動"
+        MicTruth.touched(System.currentTimeMillis())
         val root = findClaudeRoot() ?: return "讀不到 Claude 畫面（要停在通話畫面、螢幕亮著），沒按到"
         val found = ArrayList<Pair<AccessibilityNodeInfo, Int>>()
         val names = ArrayList<String>()
