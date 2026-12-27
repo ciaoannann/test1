@@ -227,17 +227,11 @@ object MsgDraft {
                 val had = if (Build.VERSION.SDK_INT >= 26 && c.isShowingHintText) "" else c.text?.toString().orEmpty()
                 if (had.isNotEmpty() && had != j.text && had.length > 3 && !had.equals("Aa", true) && !HINT.matches(had)) {
                     // 上次打的同一段還留在裡面（標點、空白可能被 Messenger 換過）：不算別人的字，照樣重打
-                    // 0.96.5（12-27 17:57）：框裡那 53 個字跟要打的只差一點點，多半是 JJ 自己在 Messenger 裡改過。
-                    // 差很少＝用框裡的那一段（他改過的才是他要的），不重打；差很多＝別的字，不動
+                    // 0.96.6（12-27 17:58 JJ：「不一樣就不要傳了啊」）：只要有一個字不一樣就不動、不傳，紀錄只寫差幾個字
                     val gap = distance(plain(had), plain(j.text))
                     val at = had.indices.firstOrNull { it >= j.text.length || had[it] != j.text[it] }
                     log("4 打字框裡本來就有 ${had.length} 個字，要打的是 ${j.text.length} 個字，差 $gap 個字，從第 ${at?.plus(1)} 個開始不一樣")
-                    if (gap > 8) return stop("打字框裡已經有別的字，我沒有動它")
-                    leftover = gap <= 3
-                    job = Job(j.id, j.who, had, j.go)
-                    lens(job!!, "正在打字⋯")
-                    go(5)
-                    return
+                    if (gap > 0) return stop("框裡已經有別的字，我沒有動")
                 }
                 // 直接傳的那種：打字框是空的，可能是他自己已經按過傳送了，就不要再傳一次，等他說
                 leftover = had.isNotEmpty() && plain(had) == plain(j.text)
