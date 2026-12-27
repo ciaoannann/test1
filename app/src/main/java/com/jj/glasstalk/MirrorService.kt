@@ -3723,7 +3723,7 @@ class MirrorService : AccessibilityService() {
         } else null
         if (!skipOwnText || cardText != null) {
             val text = cardText ?: node.text?.toString()?.trim()
-            if (cardText != null && cardMark(node, cls, cardText)) {
+            if (text != null && (cardText != null || (LensImage.name(text) == null && PhoneLook.parse(text) == null && MsgDraft.parse(text) == null)) && cardMark(node, cls, text)) {
                 if (shape.length < 1500) shape.append(" 卡片指令:").append(cardText.length)
             } else if (text != null && cardText == null && LensImage.name(text) != null) {
                 // 「鏡片圖：名字」那一行：不當字幕，記下名字，掃完去抓圖。
@@ -3765,6 +3765,7 @@ class MirrorService : AccessibilityService() {
         // 沒被收進來、但帶著長說明文字的元件也記一筆位置和型別（不記內容），之後才查得出漏了什麼
         if (cardText == null && node.text == null) {
             val desc = node.contentDescription
+            if (desc != null) cardMark(node, cls, desc.toString())
             if (desc != null && desc.length >= 12 && shape.length < 1500) {
                 node.getBoundsInScreen(bounds)
                 shape.append(" 說明[").append(cls.substringAfterLast('.')).append("]@")
@@ -3858,9 +3859,12 @@ class MirrorService : AccessibilityService() {
         val pg = PhoneLook.parseCard(t)
         val draft = t.startsWith("Messenger 草稿") || t.startsWith("Messenger 送出")
         if (img == null && pg == null && !draft) return false
+        // JJ 自己的泡泡（靠右）講到這幾個字不算
+        node.getBoundsInScreen(bounds)
+        if (bounds.right > 0 && bounds.left > resources.displayMetrics.widthPixels / 5) return false
         val key = if (img != null) "i-$img" else if (pg != null) "p-${pg.id}" else "d-${t.take(22).hashCode()}"
         val seen = cardSeen.add(key)
-        if (seen) DiagLog.add("卡片回覆", "Claude 把回覆收成卡片（${cls.substringAfterLast('.')}，字 ${t.length}，說明 ${node.contentDescription?.length ?: 0}，可按=${node.isClickable}，底下 ${node.childCount} 個）：" +
+        if (seen) DiagLog.add("卡片回覆", "Claude 把回覆收成卡片（${cls.substringAfterLast('.')}，左緣 ${bounds.left}，字 ${t.length}，說明 ${node.contentDescription?.length ?: 0}，可按=${node.isClickable}，底下 ${node.childCount} 個）：" +
             (if (img != null) "鏡片圖「$img」，後面多「${t.substringAfter(img).take(12)}」" else if (pg != null) "設定頁 ${pg.id}，後面多「${t.substringAfter(pg.what).take(12)}」" else "訊息草稿，字可能不完整，不做"))
         if (img != null) {
             val done = Prefs.draftDone.split(",")

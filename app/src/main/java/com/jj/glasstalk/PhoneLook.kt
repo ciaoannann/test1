@@ -132,7 +132,7 @@ object PhoneLook {
     // 只叫得出這裡寫死的兩頁，只是打開，裡面的開關由 JJ 自己按；「檢查」只讀不改。一個編號只做一次。
     class Page(val id: String, val what: String)
     private val LINE = Regex("^打開設定頁 ?([a-z0-9]{1,10}) ?[：:] ?(信任代理|延長解鎖|檢查|傳訊息可以問)。?$")
-    private val CARD = Regex("^打開設定頁 ?([a-z0-9]{1,10}) ?[：:] ?(信任代理|延長解鎖|檢查|傳訊息可以問)")
+    private val CARD = Regex("打開設定頁 ?([a-z0-9]{1,10}) ?[：:] ?(信任代理|延長解鎖|檢查|傳訊息可以問)")
     /** 收成卡片的回覆：後面會多幾個字，只看開頭。 */
     fun parseCard(t: String): Page? = CARD.find(t.trim())?.let { Page(it.groupValues[1], it.groupValues[2]) }
     fun parse(t: String): Page? = LINE.find(t.trim())?.let { Page(it.groupValues[1], it.groupValues[2]) }
