@@ -266,6 +266,9 @@ object Prefs {
     var boxMs: Long
         get() = sp.getLong("box_ms", 5_000L)
         set(v) = sp.edit().putLong("box_ms", v).apply()
+    var gmsLook: String
+        get() = sp.getString("gms_look", "") ?: ""
+        set(v) = sp.edit().putString("gms_look", v).apply()
     var msgLook: String
         get() = sp.getString("msg_look", "") ?: ""
         set(v) = sp.edit().putString("msg_look", v).apply()

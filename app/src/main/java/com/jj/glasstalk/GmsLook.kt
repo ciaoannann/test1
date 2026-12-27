@@ -1,0 +1,115 @@
+package com.jj.glasstalk
+
+import android.content.Context
+import java.io.File
+import java.util.zip.ZipFile
+
+/**
+ * 12-27 18:15 JJ：「那你去查吧，查清楚吧」——眼鏡為什麼不在 Google「信任的裝置」清單裡。
+ * 直接讀手機裡 Google Play 服務的程式：找出「列出已配對藍牙裝置」的那幾段，看它用什麼條件挑。只讀程式，不改、不碰任何帳號資料。
+ * 順便記下配對過的裝置各自是哪一類、現在連著沒（名字只留前三個字）。看完把暫存的檔刪掉。
+ */
+object GmsLook {
+    private const val ID = "1227g1"
+    private const val GMS = "com.google.android.gms"
+    private const val MAX = 300
+
+    private fun put(t: String) = DiagLog.add("查清單", t.take(200))
+    private fun root(cmd: String): String {
+        for (w in listOf(listOf("su", "-mm", "-c"), listOf("su", "-c"))) try {
+            val p = ProcessBuilder(w + cmd).redirectErrorStream(true).start()
+            val o = p.inputStream.bufferedReader().readText().trim(); p.waitFor()
+            if (o.isNotEmpty()) return o
+        } catch (_: Throwable) {}
+        return ""
+    }
+
+    fun once(ctx: Context) {
+        if (Prefs.gmsLook == ID) return
+        Thread {
+            try { Thread.sleep(35_000L); devices(ctx); code(ctx); Prefs.gmsLook = ID; put("看完了") }
+            catch (t: Throwable) { put("中斷：${t.javaClass.simpleName} ${(t.message ?: "").take(80)}") }
+        }.start()
+    }
+
+    private fun devices(ctx: Context) {
+        val ad = ctx.getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter ?: return
+        try {
+            for (d in ad.bondedDevices) {
+                val on = try { d.javaClass.getMethod("isConnected").invoke(d) } catch (_: Throwable) { "?" }
+                val enc = try { d.javaClass.getMethod("isEncrypted").invoke(d) } catch (_: Throwable) { "?" }
+                val c = d.bluetoothClass
+                put("裝置 ${(d.name ?: "").take(3)}… 種類=${d.type} 大類=${c?.majorDeviceClass?.toString(16)} 細類=${c?.deviceClass?.toString(16)} 連著=$on 加密=$enc 服務=${d.uuids?.size ?: 0}")
+            }
+        } catch (t: Throwable) { put("裝置讀不到：${t.javaClass.simpleName}") }
+        put("螢幕關掉多久才鎖（毫秒）：" + root("settings get secure lock_screen_lock_after_timeout"))
+    }
+
+    private fun has(b: ByteArray, s: String): Boolean {
+        val k = s.toByteArray(); val last = b.size - k.size
+        var i = 0
+        while (i <= last) { if (b[i] == k[0]) { var j = 1; while (j < k.size && b[i + j] == k[j]) j++; if (j == k.size) return true }; i++ }
+        return false
+    }
+
+    private fun code(ctx: Context) {
+        val dir = File(ctx.cacheDir, "gl").apply { deleteRecursively(); mkdirs() }
+        try {
+            val info = ctx.packageManager.getApplicationInfo(GMS, 0)
+            val apks = (listOf(info.sourceDir) + (info.splitSourceDirs?.toList() ?: emptyList())).filterNotNull().toMutableList()
+            root("find /data/user_de/0/$GMS/app_chimera/m -name '*.apk'").lines().filter { it.endsWith(".apk") }.forEachIndexed { i, p ->
+                val f = File(dir, "m$i.apk"); root("cat '$p' > '${f.path}'; chmod 644 '${f.path}'"); if (f.length() > 1000) apks.add(f.path)
+            }
+            put("Google 的程式 ${apks.size} 包")
+            var lines = 0; var hit = 0
+            for (a in apks) {
+                val z = try { ZipFile(a) } catch (_: Throwable) { continue }
+                z.use {
+                    for (e in it.entries()) {
+                        if (!e.name.endsWith(".dex")) continue
+                        val b = it.getInputStream(e).readBytes()
+                        if (!has(b, "getBondedDevices")) continue
+                        val trust = has(b, "trustagent")
+                        put("${File(a).name.take(24)} ${e.name} ${b.size / 1024}KB 有讀配對清單，提到 trustagent=$trust")
+                        if (!trust || lines > MAX) continue
+                        val f = File(dir, "x.dex"); f.writeBytes(b); f.setReadable(true, false)
+                        val r = dump(f, MAX - lines); lines += r; if (r > 0) hit++
+                        f.delete()
+                    }
+                }
+            }
+            put("找到 $hit 份、寫了 $lines 行")
+        } finally { dir.deleteRecursively() }
+    }
+
+    /** 把這一份程式拆成一段一段，只留「讀配對清單」或「看藍牙類別」、而且跟信任裝置有關的那幾段。 */
+    private fun dump(f: File, room: Int): Int {
+        var p: Process? = null
+        for (w in listOf(listOf("/apex/com.android.art/bin/dexdump", "-d", f.path), listOf("su", "-c", "/apex/com.android.art/bin/dexdump -d ${f.path}"), listOf("su", "-c", "dexdump -d ${f.path}"))) {
+            try {
+                val q = ProcessBuilder(w).redirectErrorStream(true).start()
+                val first = q.inputStream.apply { mark(1) }
+                Thread.sleep(400L)
+                val dead = try { q.exitValue() != 0 && first.available() < 300 } catch (_: IllegalThreadStateException) { false }
+                if (!dead) { p = q; break } else q.destroy()
+            } catch (_: Throwable) {}
+        }
+        val pr = p ?: run { put("手機上沒有拆程式的工具"); return 0 }
+        var n = 0; val cur = ArrayList<String>(); var keep = false; var name = ""
+        fun flush() {
+            if (keep && n < room) { put("段 $name"); n++; for (l in cur) { if (n >= room) break; put(l); n++ } }
+            cur.clear(); keep = false
+        }
+        pr.inputStream.bufferedReader().useLines { s ->
+            for (l in s) {
+                val k = l.indexOf('|'); if (k < 0) continue
+                val t = l.substring(k + 1).trim()
+                if (t.startsWith("[")) { flush(); name = t.substringAfter("] ").take(150); continue }
+                if (cur.size < 90 && !t.contains(": nop") && !t.contains(": move-result") ) cur.add(t.substringBefore(" // ").take(170))
+                if (t.contains("BluetoothAdapter;.getBondedDevices") || t.contains("BluetoothDevice;.getBluetoothClass") || t.contains("BluetoothClass;.")) keep = true
+            }
+        }
+        flush(); pr.waitFor()
+        return n
+    }
+}
