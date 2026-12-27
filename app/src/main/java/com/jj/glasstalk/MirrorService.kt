@@ -372,6 +372,7 @@ class MirrorService : AccessibilityService() {
                             else -> pkg
                         }
                         DiagLog.add("手機", "畫面最前面換成：$what")
+                        if (PhoneLook.watching() && pkg.startsWith(CLAUDE_PKG_PREFIX)) PhoneLook.stateLater("回到 Claude")
                     }
                 }
             } catch (_: Throwable) {
@@ -888,11 +889,13 @@ class MirrorService : AccessibilityService() {
         scanCard = null
         scanImage = null
         scanDraft = null
+        scanPage = null
         draftTop = null
         collect(root, texts, tops, lefts, bottoms, shape, intArrayOf(0))
         handleLensCard()
         handleLensImage()
         handleDraft()
+        handlePage()
         if (texts.isNotEmpty()) lastReadAt = System.currentTimeMillis()
         MirrorState.lastCount = texts.size
         MirrorState.lastIssue = if (texts.isEmpty()) "畫面上沒有可讀的文字" else ""
@@ -3084,7 +3087,10 @@ class MirrorService : AccessibilityService() {
                     hideBubble()
                 }
                 Intent.ACTION_SCREEN_ON -> {
-                    DiagLog.add("手機", "螢幕開啟")
+                    // 0.92.0：試延長解鎖用。鎖著＝看得到鎖定畫面；要密碼＝真的要指紋或密碼才進得去
+                    val km = try { getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager } catch (_: Throwable) { null }
+                    DiagLog.add("手機", "螢幕開啟" + (if (PhoneLook.watching() && km != null) "（鎖著=${km.isKeyguardLocked} 要密碼=${km.isDeviceLocked}）" else ""))
+                    PhoneLook.stateLater("螢幕亮起來")
                     onScreenBack()
                 }
                 Intent.ACTION_USER_PRESENT -> {
@@ -3661,6 +3667,9 @@ class MirrorService : AccessibilityService() {
                 node.getBoundsInScreen(bounds)
                 draftTop = bounds.top
                 if (shape.length < 1500) shape.append(" 訊息草稿")
+            } else if (text != null && cardText == null && PhoneLook.parse(text) != null) {
+                scanPage = PhoneLook.parse(text)
+                if (shape.length < 1500) shape.append(" 設定頁")
             } else if (text != null && LensCard.isMarker(text)) {
                 // Claude 寫給眼鏡的那一行：不當字幕，記下來，掃完交給小幫手畫卡片。
                 // 收成按鈕的舊回覆也可能以這一行開頭（只剩開頭幾十個字、不完整），那種不算。
@@ -3729,6 +3738,39 @@ class MirrorService : AccessibilityService() {
         MsgDraft.back = { bringClaude(pocket = false) }
         MsgDraft.inPocket = { pocketView != null }
         MsgDraft.start(this, j)
+    }
+
+    private var scanPage: PhoneLook.Page? = null
+    private var pageWait = ""
+
+    /** 口袋模式不做：那兩頁要他自己按開關，手機要在手上。離開口袋模式、那一行還在畫面上就會做。 */
+    private fun handlePage() {
+        val p = scanPage ?: return
+        val key = "p-" + p.id
+        val done = Prefs.draftDone.split(",")
+        if (key in done || MsgDraft.running) return
+        if (p.what != "檢查" && (pocketView != null || !screenOn || !claudeOnScreen() || GlassesLink.callShowing())) {
+            if (pageWait != key) { pageWait = key; DiagLog.add("解鎖", "看到要打開「${p.what}」，等離開口袋模式再開") }
+            return
+        }
+        Prefs.draftDone = (done + key).filter { it.isNotEmpty() }.takeLast(30).joinToString(",")
+        PhoneLook.page(p) { settingsLabels() }
+    }
+
+    /** 手機「設定」那一頁上的字（只有我們自己叫出來的「信任代理」那一頁會用到）。 */
+    private fun settingsLabels(): String {
+        val root = try { rootInActiveWindow } catch (_: Throwable) { null } ?: return "（沒有畫面）"
+        if (root.packageName?.toString() != "com.android.settings") return "（最前面不是設定：${root.packageName}）"
+        val out = ArrayList<String>()
+        fun walk(n: AccessibilityNodeInfo?, d: Int) {
+            if (n == null || d > 40 || out.size >= 24) return
+            val t = (n.text ?: n.contentDescription)?.toString()?.trim().orEmpty()
+            if (t.isNotEmpty()) out.add(t.take(40) + (if (n.isCheckable) "[開關=" + (if (n.isChecked) "開" else "關") + "]" else ""))
+            else if (n.isCheckable) out.add("[開關=" + (if (n.isChecked) "開" else "關") + "]")
+            for (i in 0 until n.childCount) walk(try { n.getChild(i) } catch (_: Throwable) { null }, d + 1)
+        }
+        walk(root, 0)
+        return out.joinToString("／")
     }
 
     private fun handleLensImage() {

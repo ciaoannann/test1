@@ -126,6 +126,46 @@ object PhoneLook {
         return found.firstOrNull { it.matches(Regex("[A-Za-z0-9_.]+/[A-Za-z0-9_.]+")) } ?: ""
     }
 
+    // ── 0.92.0（12-27 15:54 JJ：「弄啊！我覺得如果可以的話，還蠻方便的」）──
+    // Claude 在文字回覆裡單獨寫一行「打開設定頁 編號：信任代理」（或 延長解鎖、檢查），手機就把那一頁叫出來。
+    // 只叫得出這裡寫死的兩頁，只是打開，裡面的開關由 JJ 自己按；「檢查」只讀不改。一個編號只做一次。
+    class Page(val id: String, val what: String)
+    private val LINE = Regex("^打開設定頁 ?([a-z0-9]{1,10}) ?[：:] ?(信任代理|延長解鎖|檢查)$")
+    fun parse(t: String): Page? = LINE.find(t.trim())?.let { Page(it.groupValues[1], it.groupValues[2]) }
+
+    /** 這段時間內，回到 Claude 或螢幕亮起來，就看一次開關變了沒。 */
+    @Volatile private var watchUntil = 0L
+    @Volatile private var lastState = ""
+    fun watching() = System.currentTimeMillis() < watchUntil
+
+    /** labels：把現在這一頁上的字拿回來（只給「信任代理」那一頁用）。 */
+    fun page(p: Page, labels: () -> String) {
+        watchUntil = System.currentTimeMillis() + 60 * 60_000L
+        Thread {
+            if (p.what != "檢查") {
+                val cmd = if (p.what == "信任代理")
+                    "am start --user 0 -n com.android.settings/.SubSettings -a android.intent.action.MAIN --es ':settings:show_fragment' 'com.android.settings.security.trustagent.TrustAgentSettings' --es ':settings:show_fragment_title' '信任代理' 2>&1"
+                else "am start --user 0 -n ${Prefs.trustPage.ifEmpty { "$GMS/" + KNOWN[0] }} 2>&1"
+                val out = root(cmd)
+                Thread.sleep(2_500L)
+                val top = root("dumpsys activity activities | grep -m 1 ResumedActivity").trim()
+                DiagLog.add("解鎖", "叫出「${p.what}」那一頁：" + out.replace('\n', ' ').take(260) + " 現在最前面：" + top.take(160))
+                if (p.what == "信任代理") DiagLog.add("解鎖", "那一頁上的字：" + try { labels() } catch (_: Throwable) { "讀不到" })
+            }
+            state("叫頁之後")
+        }.start()
+    }
+
+    /** 看解鎖零件現在開了沒、眼鏡連著的時候有沒有算「信任」。只讀。 */
+    fun state(why: String) {
+        val out = root("dumpsys trust 2>&1 | head -30 | cut -c1-200 | $HIDE")
+        val keep = out.lines().map { it.trim() }.filter { it.startsWith("User") && it.contains("current") || it.contains("bound=") || it.contains("Agent") || it.contains("message") || it.startsWith("#") }.take(14).joinToString("｜")
+        if (keep == lastState) return
+        lastState = keep
+        DiagLog.add("解鎖", "$why：$keep")
+    }
+    fun stateLater(why: String) { if (watching()) Thread { state(why) }.start() }
+
     /** JJ 自己按：把那一頁叫出來。只是打開，裡面要不要設由他決定。 */
     fun open(done: (Boolean) -> Unit) {
         val page = Prefs.trustPage
