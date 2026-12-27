@@ -38,7 +38,7 @@ class LensLink(private val svc: HelperService) {
 
     companion object {
         const val PORT = 47820
-        const val VERSION = "0.35.3"
+        const val VERSION = "0.36.0"
         const val GREEN = 0xFF40FF5E.toInt()
         const val DIM = 0xFF1E8A32.toInt()
     }
@@ -735,7 +735,8 @@ class LensLink(private val svc: HelperService) {
             }
             // 0.21.0：字幕清掉之後那排暗暗的圖示，最左邊（扇形左邊）加上時鐘，一樣是暗的。
             // 這時候手機不送時間過來（整片是清空的），所以小幫手自己看眼鏡的時鐘，每分鐘自己重畫一次。
-            if (idle) {
+            // 0.36.0（JJ 12-27 09:36 要的，09:49 看圖同意）：只留眼鏡電量的時候（rest）也在電量左邊放時間，一樣暗、同樣的間距。
+            if (idle || rest) {
                 val lT = lay(java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date()), 14f, SC, cw)
                 x -= 6
                 x -= widest(lT)

@@ -189,7 +189,8 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
                 else if (EarWords.cmd(heard) != null) { hits++; say("EAR cmd ${EarWords.cmd(heard)} ms=${SystemClock.elapsedRealtime() - c0} lens=$lensWas db=${peak.toInt()} [$heard]") }
                 else if (EarWords.near(heard)) say("EAR near lens=$lensWas db=${peak.toInt()} [$heard]")
                 // 別的話：內容不送，只說有一段、多長、多大聲、第幾秒，才分得出是沒聽到還是沒認出來
-                else say("EAR other at=${(c0 - t0) / 1000}s tokens=${if (heard.isBlank()) 0 else heard.trim().split(' ').size} db=${peak.toInt()}")
+                // 0.36.0：只在前半分鐘說，不然靜音的時候整晚都在寫，把前面的紀錄洗掉（12-26 晚上就是這樣）
+                else if (c0 - t0 < 31_000L) say("EAR other at=${(c0 - t0) / 1000}s tokens=${if (heard.isBlank()) 0 else heard.trim().split(' ').size} db=${peak.toInt()}")
             }
         } catch (t: Throwable) {
             say("EAR ERR ${t.javaClass.simpleName} ${(t.message ?: "").take(80)}")
