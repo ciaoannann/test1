@@ -173,7 +173,9 @@ class MirrorService : AccessibilityService() {
     private fun narrowTo(pkg: String) {
         try {
             val info = serviceInfo ?: return
-            info.packageNames = arrayOf(pkg)
+            // 0.90.1：12-27 15:29 JJ 手機上多了一個 Anthropic 的 App（com.anthropic.aibo）。先看到它，就只收它的，Claude 那邊的字全都不來了。
+            // 所以 Claude 永遠要在裡面
+            info.packageNames = setOf("com.anthropic.claude", pkg).toTypedArray()
             serviceInfo = info
         } catch (_: Throwable) {
         }
