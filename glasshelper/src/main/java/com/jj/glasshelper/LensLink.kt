@@ -38,7 +38,7 @@ class LensLink(private val svc: HelperService) {
 
     companion object {
         const val PORT = 47820
-        const val VERSION = "0.43.0"
+        const val VERSION = "0.44.0"
         const val GREEN = 0xFF40FF5E.toInt()
         const val DIM = 0xFF1E8A32.toInt()
     }
@@ -199,6 +199,15 @@ class LensLink(private val svc: HelperService) {
                     "OPEN" -> ui.post { hide("camera"); cam.open() }
                     "CLOSE" -> ui.post { cam.close("asked") }
                 }
+                // 0.44.0：GHOST ON <毫秒> <base64 的字>、GHOST OFF
+                "GHOST" -> when (w.getOrNull(1)) {
+                    "ON" -> {
+                        val ms = (w.getOrNull(2)?.toLongOrNull() ?: 5000L).coerceIn(500L, 15_000L)
+                        val t = try { String(android.util.Base64.decode(w.getOrElse(3) { "" }, android.util.Base64.NO_WRAP), Charsets.UTF_8).take(12) } catch (_: Exception) { "" }
+                        ui.post { ghostOn(ms, t) }
+                    }
+                    "OFF" -> ui.post { ghostOff() }
+                }
                 "EAR" -> when (w.getOrNull(1)) {
                     "ON" -> ear.start()
                     "OFF" -> ear.stop()
@@ -278,6 +287,7 @@ class LensLink(private val svc: HelperService) {
 
     private fun show(text: String, bm: Bitmap?, ms: Long, wake: Boolean, cap: org.json.JSONObject? = null) {
         ui.removeCallbacks(orphan)
+        ghostOwn = false
         try {
             val wm = svc.getSystemService(Context.WINDOW_SERVICE) as WindowManager
             // 畫面上有東西要看的時候才不讓鏡片睡著；內容是空的（全黑）就照眼鏡平常的規矩讓它睡
@@ -319,6 +329,34 @@ class LensLink(private val svc: HelperService) {
         } catch (e: Throwable) {
             send("ERR show ${e.javaClass.simpleName} ${(e.message ?: "").take(80)}")
         }
+    }
+
+    /** 小幽靈出來的時候我們的畫面不在，臨時開了一塊空白的：小幽靈走了就收掉。 */
+    private var ghostOwn = false
+
+    private fun ghostOn(ms: Long, text: String) {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (view == null) {
+            show("", null, ms + 500L, true, org.json.JSONObject().put("idle", true).put("keepOn", true))
+            ghostOwn = true
+        }
+        val v = view ?: return
+        if (v.cap == null) { send("GHOST busy"); return }      // 整張圖正在上面，不蓋它
+        v.ghostText = text; v.ghostFrom = now; v.ghostUntil = now + ms
+        keepFlag(true)
+        wakeLens()
+        v.invalidate()
+        send("GHOST shown own=$ghostOwn held=$held")
+    }
+
+    private fun ghostOff() {
+        val v = view ?: return
+        val now = android.os.SystemClock.uptimeMillis()
+        if (v.ghostUntil <= now) { if (ghostOwn) hide("ghost over"); return }
+        v.ghostUntil = minOf(v.ghostUntil, now + 180L)      // 淡掉
+        v.invalidate()
+        if (ghostOwn) ui.postDelayed({ if (ghostOwn) hide("ghost over") }, 250L)
+        else { val c = v.cap; keepFlag((c?.optBoolean("keepOn", true) ?: true) && (!soft || worn)) }
     }
 
     @Volatile private var keepOn = false
@@ -391,6 +429,7 @@ class LensLink(private val svc: HelperService) {
         val v = view ?: return
         view = null
         keepOn = false
+        ghostOwn = false
         taps.clear()
         try { (svc.getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(v) } catch (_: Throwable) {}
         send("HIDDEN $why")
@@ -407,6 +446,10 @@ class LensLink(private val svc: HelperService) {
 
         var cap: org.json.JSONObject? = null
         var capInfo = ""
+        // 0.44.0：小幽靈（見 Ghost）。它在的時候上面那幾行字先不畫，最底一排照舊
+        var ghostText = ""
+        var ghostFrom = 0L
+        var ghostUntil = 0L
 
         // ── 字幕畫面：照 GlassTalk 的 GlassesLink.buildLayoutJson（一問一答排法）一項一項對著畫 ──
         // 整塊貼著鏡片底。由上到下：右上使用者那句（暗、12sp）→ 回答（亮）→ 卡片名稱（暗、10sp）→ 正在做什麼（暗、12sp）
@@ -611,8 +654,9 @@ class LensLink(private val svc: HelperService) {
             val h = height
             val padL = dp(12f); val padR = dp(12f); val padT = dp(8f); val padB = dp(12f)
             val cw = w - padL - padR
-            val user = c.optString("user"); val body = c.optString("body"); val card = c.optString("card")
-            val step = c.optString("step"); val clock = c.optString("clock")
+            val gh = android.os.SystemClock.uptimeMillis() < ghostUntil
+            val user = if (gh) "" else c.optString("user"); val body = if (gh) "" else c.optString("body"); val card = if (gh) "" else c.optString("card")
+            val step = if (gh) "" else c.optString("step"); val clock = c.optString("clock")
             val batt = c.optString("batt"); val charging = c.optBoolean("charging"); val temple = c.optBoolean("temple")
             val size = c.optDouble("size", 15.0).toFloat()
 
@@ -625,7 +669,7 @@ class LensLink(private val svc: HelperService) {
             }
             // 0.39.0：傳訊息的時候，內容上面一行暗字「Messenger　傳給 誰」，靠左（12-27 15:36 JJ 看圖說「先把鏡片的顯示弄上去」）。
             // 有這一行就不畫右上那句，兩個不會同時出現；沒有這一行就跟以前完全一樣
-            val head = c.optString("head")
+            val head = if (gh) "" else c.optString("head")
             val lHead = if (head.isEmpty()) null else lay(head, 12f, CD, cw)
             val topH = if (lHead != null) lHead.height + dp(2f) else lUser.height + dp(6f)
             val lBody = lay(body, size, CG, cw)
@@ -806,6 +850,11 @@ class LensLink(private val svc: HelperService) {
             val c = cap
             if (c != null) {
                 drawCap(cv, c)
+                val now = android.os.SystemClock.uptimeMillis()
+                if (ghostUntil != 0L) {
+                    if (now < ghostUntil) { Ghost.draw(cv, w, h, ghostText, now - ghostFrom, ghostUntil - now); postInvalidateDelayed(60L) }
+                    else ghostUntil = 0L
+                }
             } else if (bm != null) {
                 // 等比例放到最大、置中
                 val sc = minOf(w.toFloat() / bm.width, h.toFloat() / bm.height)
