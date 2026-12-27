@@ -369,6 +369,30 @@ object Temple {
     // 做的事跟探測那顆按鈕一模一樣：用無線偵錯把 GlassHelper.apk 送到眼鏡、pm install -r、給權限、把開機服務叫起來。
     // 小幫手的安裝檔只從 GlassTalk 自己程式庫的版本抓（probe-編號），別的地方的不裝；編號只能是數字。
     // 要眼鏡的無線偵錯開著，而且探測跟眼鏡配對過（用同一把金鑰）。不要在主執行緒叫。回傳一段給人看的結果。
+    /**
+     * 0.85.1：連不上的時候，講得出是哪一種連不上。以前只說「可能沒開，或位址換了」，12-27 早上眼鏡重開、新的埠也報來了還是連不上，才發現真正的原因被吞掉了。
+     * 只看不改：敲敲看那個埠有沒有人應、手機走的是不是 VPN、網路上找得到哪幾個。
+     */
+    private fun whyNot(ctx: Context, host: String, port: Int, err: Throwable?): String {
+        val sb = StringBuilder()
+        val t0 = System.currentTimeMillis()
+        val raw = try {
+            java.net.Socket().use { it.connect(java.net.InetSocketAddress(host, port), 3000); "有人應，手機這邊的位址 ${it.localAddress?.hostAddress}" }
+        } catch (t: Throwable) { "${t.javaClass.simpleName} ${(t.message ?: "").take(80)}" }
+        sb.append("敲門：$raw（${System.currentTimeMillis() - t0} 毫秒）")
+        var e: Throwable? = err
+        var i = 0
+        while (e != null && i < 3) { sb.append("；${if (i == 0) "錯誤" else "起因"}：${e.javaClass.simpleName} ${(e.message ?: "").take(90)}"); e = e.cause; i++ }
+        if (err == null) sb.append("；沒有丟出錯誤，只回說沒連上")
+        try {
+            val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+            val c = cm.getNetworkCapabilities(cm.activeNetwork)
+            sb.append("；手機走 VPN=${c?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)}")
+        } catch (_: Throwable) {}
+        sb.append("；網路上找到：${try { discover(ctx).joinToString("、").ifEmpty { "沒有" } } catch (_: Throwable) { "?" }}")
+        return sb.toString()
+    }
+
     fun updateHelper(ctx: Context, n: Int): String = synchronized(capLock) {
         val sb = StringBuilder("更新小幫手：probe-$n\n")
         var stage = "下載"
@@ -386,17 +410,18 @@ object Temple {
                 ?: return@synchronized sb.append("結果：FAIL\n原因：位址看不懂：$t\n").toString()
             if (!isLocal(host)) return@synchronized sb.append("結果：FAIL\n原因：位址不在區域網路裡，不連：$host\n").toString()
             val mine = !adbUp
+            var lastErr: Throwable? = null
             fun reconnect(): Boolean {
                 if (!mine) return true
                 for (i in 1..4) {
                     try { d.disconnect() } catch (_: Throwable) {}
-                    try { if (d.connect(host, port)) return true } catch (_: Throwable) {}
+                    try { lastErr = null; if (d.connect(host, port)) return true } catch (t: Throwable) { lastErr = t }
                     try { Thread.sleep(1500) } catch (_: Throwable) {}
                 }
                 return false
             }
             fun one(cmd: String, ms: Long = 10_000L) = ask(d, cmd, ms).replace("\r", "").replace("\n", "／")
-            if (!reconnect()) return@synchronized sb.append("結果：FAIL\n原因：連不上眼鏡的無線偵錯（$t）。可能沒開，或位址換了\n").toString()
+            if (!reconnect()) return@synchronized sb.append("結果：FAIL\n原因：連不上眼鏡的無線偵錯（$t）\n細節：${whyNot(ctx, host, port, lastErr)}\n").toString()
             val brand = one("getprop ro.product.brand; getprop ro.product.model", 6_000L)
             if (!brand.contains("rokid", ignoreCase = true)) {
                 if (mine) try { d.disconnect() } catch (_: Throwable) {}

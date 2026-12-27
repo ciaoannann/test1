@@ -102,7 +102,7 @@ object HelperLink {
                                 val dst = java.io.File(d, "helper-result.txt")
                                 if (!tmp.renameTo(dst)) { dst.delete(); tmp.renameTo(dst) }
                             } catch (_: Throwable) {}
-                            res.lines().filter { it.isNotBlank() }.forEach { DiagLog.add("更新小幫手", it.take(220)) }
+                            res.lines().filter { it.isNotBlank() }.forEach { DiagLog.add("更新小幫手", it.take(500)) }
                             helperUpdating = false
                         }, "helper-update").apply { isDaemon = true }.start()
                     }
