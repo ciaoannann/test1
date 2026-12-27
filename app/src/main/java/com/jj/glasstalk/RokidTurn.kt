@@ -70,6 +70,17 @@ object RokidTurn {
         DiagLog.add("Rokid 助理", "鏡片已經用別的方式切換，不用再自動拿回來")
     }
 
+    /** 助理剛被叫醒（十秒內），鏡片是自動讓開的。 */
+    fun justWoke() = mine && now() - wokeAt < 10_000L
+
+    /** 0.86.1：他說的是「去 Rokid 那邊」，助理只是順便被叫醒的 → 他自己要過去，就留在那邊，不自動拿回來。 */
+    fun stay() {
+        if (!mine) return
+        mine = false
+        seq++
+        DiagLog.add("Rokid 助理", "你說的是「去 Rokid 那邊」，就留在這邊，不自動回來（回來：連點三下，或說「Hey Claude」）")
+    }
+
     // 我們自己的畫面、音樂這些不算「還在用」
     private fun sceneBusy() = scenes.isNotEmpty() && Regex("[A-Za-z]+Running").findAll(scenes).any { it.value !in IGNORE }
     private val IGNORE = setOf("customViewRunning", "thirdAppRunning", "aiAssistRunning", "musicWordRunning", "accessibilityRunning", "autoSyncMediaFileRunning", "customInstructRunning")

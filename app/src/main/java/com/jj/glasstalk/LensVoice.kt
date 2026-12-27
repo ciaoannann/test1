@@ -34,9 +34,13 @@ object LensVoice {
     private const val END = "(吧|啊|啦|了|好了|出來|喽|嘍|囉|罗|咯|啰|喔|哦|噢|呀|耶|欸|誒|嘛|呢|哈|唷|喲|哟|嘿|咧|嘞|好嗎|好不好)*$"
     private val ON = Regex(PRE + "(顯示|打開|開啟)(一下)?" + WHAT + END)
     private val OFF = Regex(PRE + "(關掉|關閉|關|收掉|收起|收起來|隱藏)(一下)?" + WHAT + END)
-    private const val ROKID = "([rl]o{1,2}c?k{1,2}[a-z]{0,4}|洛基|洛奇|洛克|落基|羅奇|羅基|樂奇|若琪)"
+    private const val ROKID = "([rl]o{1,2}c?k{1,2}[a-z]{0,4}|洛基|洛奇|洛克|落基|羅奇|羅基|樂奇|樂平|若琪)"
     private val LEAVE = Regex(PRE + "(去|取|趣|到|回|回到|切到|切回|切回到|切換到|退到|退回|退回到|換到)" + ROKID +
         "(的)?(那邊|那里|那裡|那裏|那兒|哪邊|那遍|那變|這邊|畫面)?(去)?" + END)
+    // 0.86.1：12-27 10:49 JJ 說「去 Rokid 那邊」兩次都自己跳回來。句子裡的「Rokid」先把它的助理叫醒，我們馬上把 Claude 的麥克風關掉，
+    // 後半句就被切掉了，字幕上只剩「去 Rocket 那」「去 Loki 的那」，認不出來。只有助理剛被叫醒的那十秒，切掉一半的也算。
+    var cutOk: () -> Boolean = { false }
+    private val LEAVE_CUT = Regex(PRE + "(去|取|趣|到|回到|切到|切換到|退到|退回|換到)" + ROKID + "(的)?(那|那個)?" + END)
     private val MUTE = Regex(PRE + "(先)?(靜音|禁音|淨音|竟音|敬音|關(掉|閉)?(一下)?麥克風|(把)?麥克風(先)?(關掉|關閉|關起來|關上|關)|(不要|不用|停止|別|暫停)收音)(一下)?" + END)
     private const val KD = "(口袋|口代|口帶|扣袋|扣帶)"
     private val POCKET = Regex(PRE + "((進入|進到|進去|進|打開|開啟|開|切到|切回|切換到|換到|換成|回到|回|用)(一下)?" + KD + "([模魔摸膜][式是試事])?|" + KD + "[模魔摸膜][式是試事])(裡面|裡|里面|里)?" + END)
@@ -52,7 +56,8 @@ object LensVoice {
         val t = plain(text)
         if (t.length in 3..10 && MUTE_FIRST.containsMatchIn(text) && !t.contains("收音")) return Cmd.MUTE
         if (t.length > 24) return null
-        return if (ON.matches(t)) Cmd.SHOW else if (OFF.matches(t)) Cmd.HIDE else if (LEAVE.matches(t)) Cmd.LEAVE else if (MUTE.matches(t)) Cmd.MUTE else if (POCKET.matches(t)) Cmd.POCKET else null
+        return if (ON.matches(t)) Cmd.SHOW else if (OFF.matches(t)) Cmd.HIDE else if (LEAVE.matches(t)) Cmd.LEAVE else if (MUTE.matches(t)) Cmd.MUTE else if (POCKET.matches(t)) Cmd.POCKET
+            else if (cutOk() && LEAVE_CUT.matches(t)) Cmd.LEAVE else null
     }
 
     private val seen = HashMap<String, Long>()

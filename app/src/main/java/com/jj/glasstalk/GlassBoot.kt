@@ -17,7 +17,10 @@ object GlassBoot {
 
     private const val WORDS = "'bootreason|boot.reason|shutdown|reboot|panic|watchdog|FATAL|Fatal signal|system_server|lowmemory|undervolt|uvlo|brown|thermal|over.?temp|battery|soc=|camera_page|CameraPageManager|CameraService|cameraserver|glasshelper'"
 
+    // 0.86.1：12-27 早上眼鏡忽然不認得手機。只看「認得幾支、上次什麼時候連的、多久沒用會忘記」，鑰匙本身不寫。
     private val LOOKS = listOf(
+        "偵錯配對多久會忘" to "settings get global adb_allowed_connection_time",
+        "偵錯配對紀錄" to "dumpsys adb | grep -o -i -E 'lastConnection=.[0-9]+|lastConnected=.[0-9]+' | tail -6",
         "開機多久" to "cat /proc/uptime",
         "重開原因" to "getprop | grep -i -E 'boot.?reason|reboot|shutdown'",
         "電池現在" to "dumpsys battery | grep -i -E 'level|voltage|temperature|status|health|powered'",

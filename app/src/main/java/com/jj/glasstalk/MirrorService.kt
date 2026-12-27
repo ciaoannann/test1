@@ -583,6 +583,7 @@ class MirrorService : AccessibilityService() {
         PhotoVoice.onNote = { main.post { try { showTranscript() } catch (_: Throwable) {} } }
         PhotoVoice.claudeReady = { screenOn && claudeOnScreen() }
         LensVoice.onLeave = { main.post { voiceLeave() } }
+        LensVoice.cutOk = { RokidTurn.justWoke() }
         HelperLink.onEar = { main.post { voiceBack() } }
         HelperLink.onRec = { main.post { voiceUnmute("收音") } }
         HelperLink.wantEar = { GlassesLink.parked || Prefs.micHold || AwayEar.on || RestEar.on }
@@ -1807,6 +1808,7 @@ class MirrorService : AccessibilityService() {
     private fun helperCmd(c: String) {
         // 0.81.0：在 Rokid 那邊（或剛叫醒 Rokid 助理）說「進口袋」：一路做到底，見 allIn
         if (c == "pocket" && (GlassesLink.parked || RestEar.on)) { allIn("進口袋"); return }
+        if (c == "leave" && GlassesLink.parked && RokidTurn.mine) { RokidTurn.stay(); return }
         if (!AwayEar.on && !micHold) return
         if (GlassesLink.parked || GlassesLink.callShowing() || TalkState.running || Prefs.glassesOff) return
         val front = screenOn && claudeOnScreen()
@@ -2259,6 +2261,7 @@ class MirrorService : AccessibilityService() {
     /** 0.71.0：說「去 Rokid 那邊」。跟連點三下退出走同一段，差別只在是用講的。 */
     private fun voiceLeave() {
         val now = System.currentTimeMillis()
+        if (GlassesLink.parked && RokidTurn.mine) { RokidTurn.stay(); return }
         if (TalkState.running || Prefs.glassesOff || GlassesLink.parked) return
         if (GlassesLink.callShowing() || GlassCamera.on || now - lastToggleAt < 1500L) return
         lastToggleAt = now

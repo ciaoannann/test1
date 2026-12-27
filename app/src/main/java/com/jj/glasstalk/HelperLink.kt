@@ -356,6 +356,9 @@ object HelperLink {
                         val key = l.substring(5).split(' ').filter { !it.startsWith("batt=") && !it.startsWith("mem=") }.joinToString(" ")
                         if (key != lastStat) { lastStat = key; DiagLog.add("小幫手畫面", "眼鏡的狀態：${l.substring(5).take(90)}") }
                     }
+                    // 自動步驟的回報：「畫面上有：」後面是鏡片上的字（可能有備忘錄），不寫進紀錄；按鍵計數那種太吵，也不寫
+                    l.startsWith("NOTE auto: 鏡腿：") || l.startsWith("NOTE auto: 鏡片連線") -> {}
+                    l.startsWith("NOTE auto: ") -> DiagLog.add("小幫手畫面", "小幫手自動步驟：${l.substring(11).substringBefore("畫面上有").take(120)}")
                     l.startsWith("NOTE ") -> DiagLog.add("小幫手畫面", "小幫手回報：${l.substring(5).take(140)}")
                     l.startsWith("HELLO ") -> { helperInfo = l.substring(6).take(60); DiagLog.add("小幫手畫面", "小幫手：$helperInfo"); appCtx?.let { GlassBoot.check(it) }; if (wantEar()) ear(true) }
                     l.startsWith("SNAP ") -> gotSnap(l)
