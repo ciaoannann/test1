@@ -50,6 +50,14 @@ object DiagLog {
         }
     }
 
+    /** 接下來要寫一大段：先換一個新檔，免得寫到一半換檔、前半段抓不到。 */
+    fun roll() {
+        val base = dir ?: return
+        synchronized(lock) {
+            try { val f = File(base, FILE_NAME); if (f.length() > 60_000L) { File(base, OLD_FILE_NAME).delete(); f.renameTo(File(base, OLD_FILE_NAME)) } } catch (_: Throwable) {}
+        }
+    }
+
     fun error(tag: String, message: String, t: Throwable?) {
         add(tag, if (t == null) message else "$message：${t.javaClass.simpleName} ${t.message ?: ""}")
     }
