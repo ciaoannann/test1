@@ -2555,7 +2555,8 @@ class MirrorService : AccessibilityService() {
             bringClaude(pocket = true)
             return
         }
-        if (!GlassesLink.parked && micHold) { voiceUnmute("Hey Claude"); return }
+        // 0.99.13（JJ 12-27 20:43「這 Hey Claude 應該都要這樣啊」）：靜音中、Claude 就在畫面上，以前只打開麥克風；現在一樣做到底，進口袋模式
+        if (!GlassesLink.parked && micHold) { allIn("Hey Claude"); return }
         // Claude 就在畫面上、可是字幕卡住：進口袋模式，它會自己把對話捲到最底
         if (!GlassesLink.parked && screenOn && AwayEar.on && pocketView == null && !TalkState.running && !GlassesLink.callShowing()) {
             DiagLog.add("口袋", "聽到「回 Claude」：字幕沒出來，進口袋模式")
