@@ -253,6 +253,11 @@ object Prefs {
         get() = sp.getString("glass_case", "") ?: ""
         set(v) = sp.edit().putString("glass_case", v).apply()
 
+    /** 控制中心裡有沒有「叫 Claude」那顆，見 HeyTile。 */
+    var tileAdded: Boolean
+        get() = sp.getBoolean("tile_added", false)
+        set(v) = sp.edit().putBoolean("tile_added", v).apply()
+
     /** 0.75.0：JJ 說了「靜音」，麥克風要一直關著，直到他說「收音」。GlassTalk 被重啟也要記得。 */
     var micHold: Boolean
         get() = sp.getBoolean("mic_hold", false)

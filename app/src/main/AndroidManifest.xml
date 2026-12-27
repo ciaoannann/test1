@@ -76,6 +76,24 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.NoDisplay" />
 
+        <!-- 下拉控制中心的「叫 Claude」。只有系統介面能連 -->
+        <service
+            android:name=".HeyTile"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_glasses"
+            android:label="叫 Claude"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <activity
+            android:name=".AddTileActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- 系統選檔案畫面左邊清單裡的一項。沒有自己的畫面；不是從按鈕來的一律不交出照片 -->
         <activity
             android:name=".RokidPhotoActivity"
