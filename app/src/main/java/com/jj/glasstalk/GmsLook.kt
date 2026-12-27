@@ -10,13 +10,13 @@ import java.util.zip.ZipFile
  * 順便記下配對過的裝置各自是哪一類、現在連著沒（名字只留前三個字）。看完把暫存的檔刪掉。
  */
 object GmsLook {
-    private const val ID = "1227g5"
+    private const val ID = "1227g6"
     private const val GMS = "com.google.android.gms"
     private const val MAX = 1500
     /** 第一輪找到的：gwnv 把裝置排成清單，gwis.e 是「不給選」的類別，gwnk 畫那一列。這輪把這幾個整個看完，連它們叫到的也看。 */
-    private val WANT = setOf("gwms", "gwml", "gwmm", "gwmn", "gwmo", "gwmp", "gwmq", "gwmr", "gwna", "gwnm", "gwnl", "gwgs", "gwos")
+    private val WANT = setOf("gwoa", "gwox", "gwoy", "gwoz", "gwpa", "gwmw", "gwmv", "gwmj", "gwmk", "gwpm")
     /** 記住哪些裝置、什麼時候算「信任」的那幾段。 */
-    private val NEEDLE = listOf("bluetooth_addresses_to_exclude", "trustable_device", "AddBluetoothDeviceOperation.bluetooth_device")
+    private val NEEDLE = listOf("no_such_string_here")
     /** 上面那幾段用到的小零件（預設值就寫在裡面），第二輪再看。 */
     private val more = LinkedHashSet<String>()
 
@@ -33,7 +33,7 @@ object GmsLook {
     fun once(ctx: Context) {
         if (Prefs.gmsLook == ID) return
         Thread {
-            try { Thread.sleep(35_000L); DiagLog.roll(); code(ctx); Prefs.gmsLook = ID; put("看完了") }
+            try { Thread.sleep(35_000L); DiagLog.roll(); groups(ctx); code(ctx); Prefs.gmsLook = ID; put("看完了") }
             catch (t: Throwable) { put("中斷：${t.javaClass.simpleName} ${(t.message ?: "").take(80)}") }
         }.start()
     }
@@ -49,6 +49,31 @@ object GmsLook {
             }
         } catch (t: Throwable) { put("裝置讀不到：${t.javaClass.simpleName}") }
         put("螢幕關掉多久才鎖（毫秒）：" + root("settings get secure lock_screen_lock_after_timeout"))
+    }
+
+    /**
+     * 選裝置那一頁會把「同一組」的藍牙裝置併成一列，只寫第一個的名字；組別是問手機的 LE Audio。
+     * 這裡用同樣的問法問一次：九個裝置各是第幾組。-1 才是「沒有組」。
+     */
+    private fun groups(ctx: Context) {
+        put("藍牙 LE 音訊的開關：" + root("getprop | grep -i -E 'leaudio|le_audio|lea_' | head -20").replace('\n', ' '))
+        val ad = ctx.getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter ?: return
+        val done = java.util.concurrent.CountDownLatch(1)
+        val ok = try { ad.getProfileProxy(ctx, object : android.bluetooth.BluetoothProfile.ServiceListener {
+            override fun onServiceConnected(p: Int, x: android.bluetooth.BluetoothProfile) {
+                try {
+                    val le = x as android.bluetooth.BluetoothLeAudio
+                    val on = le.getDevicesMatchingConnectionStates(intArrayOf(3, 0, 1, 2))
+                    put("LE 音訊說有 ${on.size} 個：" + on.joinToString("、") { (it.name ?: "").take(3) })
+                    for (d in ad.bondedDevices) put("組別 ${(d.name ?: "").take(3)}… = " + try { le.getGroupId(d).toString() } catch (t: Throwable) { t.javaClass.simpleName })
+                } catch (t: Throwable) { put("問不到組別：${t.javaClass.simpleName} ${(t.message ?: "").take(80)}") }
+                try { ad.closeProfileProxy(p, x) } catch (_: Throwable) {}
+                done.countDown()
+            }
+            override fun onServiceDisconnected(p: Int) { done.countDown() }
+        }, 22) } catch (t: Throwable) { put("LE 音訊叫不到：${t.javaClass.simpleName}"); false }
+        put("手機有沒有 LE 音訊：$ok")
+        if (ok) if (!done.await(8, java.util.concurrent.TimeUnit.SECONDS)) put("LE 音訊八秒沒回")
     }
 
     private fun has(b: ByteArray, s: String): Boolean {
