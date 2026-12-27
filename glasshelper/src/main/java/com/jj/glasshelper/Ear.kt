@@ -51,7 +51,15 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
         // 忽然大了 8 分貝就當作他開口了，前面旁邊人的聲音不要。合成的人聲試過：旁邊有人聲時 50 次從認到 9 次變成 38 次。
         private const val JUMP_DB = 8.0
         private const val DROP_DB = 12.0
+        // 0.45.0：小聲的先放大再認。12-27 21:06 JJ 鎖著手機小聲喊（-32 分貝），兩次整句都是空的，什麼音都沒聽出來。
+        // 電腦上用合成人聲量過：-32 分貝 120 句認到 69 → 79，-40 分貝 38 → 70，整句空白的 36 → 0；420 句別的話一次都沒有誤認。
+        // 只放大、不縮小，最多 30 分貝；一句一句自己算，四周多大聲不影響「有沒有人在講話」的判斷。
+        private const val WANT_DB = -15.0
+        private const val MAX_GAIN_DB = 30.0
     }
+
+    /** 0.45.0 練習：聽到的每一句都只把「音」跟大小聲送回手機，不當口令。聲音一樣不存、不送。 */
+    @Volatile var teach = false
 
     @Volatile private var gen = 0
     @Volatile private var live = false
@@ -179,6 +187,7 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
                 talking = false
                 if (cur.size > MAX_FRAMES) {
                     tooLong++
+                    if (teach) { say("EAR teach long db=${peak.toInt()}"); cur.clear(); continue }
                     // 0.41.0：「傳訊息給誰，說什麼」整句常常超過 4.5 秒。太長的只聽開頭 2.6 秒，只認這一種
                     if (loudN >= MIN_LOUD && EarWords.cmd(decode(asr, cur.take(26))) == "msg") { hits++; say("EAR cmd msg long lens=$lensWas db=${peak.toInt()}") }
                     cur.clear(); continue
@@ -189,6 +198,7 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
                 cur.clear()
                 cpuMs += SystemClock.elapsedRealtime() - c0
                 tried++
+                if (teach) { say("EAR teach db=${peak.toInt()} floor=${floor.toInt()} as=${if (EarWords.hit(heard)) "hey" else if (EarWords.rec(heard)) "rec" else EarWords.cmd(heard) ?: "-"} [$heard]"); continue }
                 if (EarWords.hit(heard)) { hits++; say("EAR hit ms=${SystemClock.elapsedRealtime() - c0} lens=$lensWas db=${peak.toInt()} [$heard]") }
                 else if (EarWords.rec(heard)) { hits++; say("EAR rec ms=${SystemClock.elapsedRealtime() - c0} lens=$lensWas db=${peak.toInt()} [$heard]") }
                 else if (EarWords.cmd(heard) != null) { hits++; say("EAR cmd ${EarWords.cmd(heard)} ms=${SystemClock.elapsedRealtime() - c0} lens=$lensWas db=${peak.toInt()}" + (if (EarWords.cmd(heard) == "msg") "" else " [$heard]")) }
@@ -219,7 +229,10 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
     private fun decode(asr: OnlineRecognizer, frames: List<FloatArray>): String {
         val s = asr.createStream()
         try {
-            for (f in frames) s.acceptWaveform(f, RATE)
+            var top = -120.0
+            for (f in frames) { var e = 0.0; for (v in f) e += v * v; top = max(top, 20 * log10(max(1e-6, sqrt(e / f.size)))) }
+            val k = Math.pow(10.0, min(MAX_GAIN_DB, max(0.0, WANT_DB - top)) / 20).toFloat()
+            for (f in frames) s.acceptWaveform(if (k == 1f) f else FloatArray(f.size) { f[it] * k }, RATE)
             s.acceptWaveform(FloatArray(RATE * 6 / 10), RATE)
             s.inputFinished()
             while (asr.isReady(s)) asr.decode(s)
