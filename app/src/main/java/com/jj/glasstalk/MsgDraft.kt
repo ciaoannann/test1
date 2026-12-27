@@ -68,12 +68,12 @@ object MsgDraft {
 
     /** 每次讀完 Claude 畫面都來看一下。line＝草稿那一行還在不在畫面上、它下面有哪些他的泡泡。 */
     fun heard(s: AccessibilityService, flow: List<Transcript.Block>, below: List<String>?, atEnd: () -> Boolean) {
+        // 「本來有哪些話」在離開 Claude 之前就記好。鏡片一說打好了，他可能馬上就說「送出」，那時候還沒回到 Claude
+        if (running && !based && step <= 5 && flow.isNotEmpty()) { based = true; watch.reset(flow); lastBefore = flow.lastOrNull { it.user }?.text ?: ""; return }
         val j = ready ?: return
         if (running) return
         if (System.currentTimeMillis() - readyAt > WAIT_OK) { ready = null; log("等了五分鐘沒有說「送出」，不等了（草稿還在 Messenger 裡）"); return }
         if (flow.isEmpty()) return
-        // 剛回到 Claude 那一下畫面可能還沒長齊，等一秒再記「本來有哪些」
-        if (System.currentTimeMillis() < holdUntil - 2_500L) return
         if (!based) { based = true; watch.reset(flow); lastBefore = flow.lastOrNull { it.user }?.text ?: ""; return }
         val r = watch.next(flow)
         val said = r.fresh.mapNotNull { answer(it.text) }.lastOrNull()
@@ -110,7 +110,7 @@ object MsgDraft {
 
     fun start(s: AccessibilityService, j: Job) {
         if (running) return
-        svc = s; job = j; ready = null; backs = 0; byHand = false; noted = false; typedAt = 0L
+        svc = s; job = j; ready = null; based = false; backs = 0; byHand = false; noted = false; typedAt = 0L
         t0 = System.currentTimeMillis()
         log("開始：打一份草稿（編號 ${j.id}，名字 ${j.who.length} 字、內容 ${j.text.length} 字）")
         lens(j, "正在打字⋯")
@@ -215,7 +215,7 @@ object MsgDraft {
                 if (!(ok && name && send != null)) return stop("打好了，可是對不上，請你看一下手機")
                 toast(s, "打好了。回 Claude 說「送出」才會傳")
                 lens(j, "說「送出」就傳，說「不要」就算了", 45_000L)
-                ready = j; readyAt = System.currentTimeMillis(); based = false
+                ready = j; readyAt = System.currentTimeMillis()
                 // 停兩秒半讓他看一眼，再回 Claude
                 holdUntil = System.currentTimeMillis() + 6_000L
                 main.postDelayed({ if (!running) back?.invoke() }, 2_500L)
