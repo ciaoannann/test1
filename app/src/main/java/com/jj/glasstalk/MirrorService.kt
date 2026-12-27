@@ -725,6 +725,8 @@ class MirrorService : AccessibilityService() {
         ensureGlasses()
     }
 
+    private var micEvtAt = 0L
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val pkg = event?.packageName?.toString() ?: return
         if (!pkg.startsWith(CLAUDE_PKG_PREFIX)) {
@@ -743,6 +745,12 @@ class MirrorService : AccessibilityService() {
             DiagLog.add("鏡像", "認到 Claude App：$pkg")
             MirrorState.claudePackage = pkg
             narrowTo(pkg)
+        }
+        // 0.89.0：12-27 14:41 JJ 按完麥克風馬上切走，一秒看一次的那個沒看到，之後鏡片畫錯。按鈕的狀態一變，系統會說，馬上看一次
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED && Build.VERSION.SDK_INT >= 30 &&
+            event.contentChangeTypes and AccessibilityEvent.CONTENT_CHANGE_TYPE_STATE_DESCRIPTION != 0) {
+            val t = System.currentTimeMillis()
+            if (t - micEvtAt > 150L) { micEvtAt = t; try { noteMicState() } catch (_: Throwable) {} }
         }
         if (scanPosted) return
         scanPosted = true
@@ -877,9 +885,11 @@ class MirrorService : AccessibilityService() {
         cards.clear()
         scanCard = null
         scanImage = null
+        scanDraft = null
         collect(root, texts, tops, lefts, bottoms, shape, intArrayOf(0))
         handleLensCard()
         handleLensImage()
+        handleDraft()
         if (texts.isNotEmpty()) lastReadAt = System.currentTimeMillis()
         MirrorState.lastCount = texts.size
         MirrorState.lastIssue = if (texts.isEmpty()) "畫面上沒有可讀的文字" else ""
@@ -3641,6 +3651,10 @@ class MirrorService : AccessibilityService() {
                 // 「鏡片圖：名字」那一行：不當字幕，記下名字，掃完去抓圖。
                 scanImage = LensImage.name(text)
                 if (shape.length < 1500) shape.append(" 鏡片圖")
+            } else if (text != null && cardText == null && MsgDraft.parse(text) != null) {
+                // 「Messenger 草稿 編號：名字｜內容」那一行：不當字幕，見 MsgDraft
+                scanDraft = MsgDraft.parse(text)
+                if (shape.length < 1500) shape.append(" 訊息草稿")
             } else if (text != null && LensCard.isMarker(text)) {
                 // Claude 寫給眼鏡的那一行：不當字幕，記下來，掃完交給小幫手畫卡片。
                 // 收成按鈕的舊回覆也可能以這一行開頭（只剩開頭幾十個字、不完整），那種不算。
@@ -3690,6 +3704,22 @@ class MirrorService : AccessibilityService() {
     private var scanImage: String? = null
     private var lensImageName = ""
     private var lensImageSeenAt = 0L
+
+    private var scanDraft: MsgDraft.Job? = null
+    private var draftWait = ""
+
+    /** 一個編號只做一次。口袋模式不做：手機在口袋裡打開 Messenger，布料會亂按到。 */
+    private fun handleDraft() {
+        val j = scanDraft ?: return
+        val done = Prefs.draftDone.split(",")
+        if (j.id in done || MsgDraft.running) return
+        if (pocketView != null || !screenOn || !claudeOnScreen() || GlassesLink.callShowing() || PhotoAttach.running) {
+            if (draftWait != j.id) { draftWait = j.id; DiagLog.add("Messenger", "看到一份草稿（編號 ${j.id}），現在不做：" + (if (pocketView != null) "在口袋模式，離開口袋模式才做" else "手機在忙")) }
+            return
+        }
+        Prefs.draftDone = (done + j.id).filter { it.isNotEmpty() }.takeLast(30).joinToString(",")
+        MsgDraft.start(this, j)
+    }
 
     private fun handleLensImage() {
         val nm = scanImage
