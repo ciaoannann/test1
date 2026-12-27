@@ -158,6 +158,12 @@ object Temple {
     /** 他說了「配對眼鏡」：就算還沒被拒絕過，也開始等配對碼。 */
     fun expectPair() { needPair = true }
 
+    private fun asksPair(t: Throwable?): Boolean {
+        var e = t
+        while (e != null) { if (e.javaClass.simpleName == "AdbPairingRequiredException") return true; e = e.cause }
+        return false
+    }
+
     private fun sawError(t: Throwable) {
         var e: Throwable? = t
         while (e != null) {
@@ -475,11 +481,21 @@ object Temple {
                     try { Thread.sleep(1500) } catch (_: Throwable) {}
                 }
                 // 0.86.3：記著的門號敲不開，就在網路上找同一副眼鏡現在開的是哪一個（重開機會換，報門號的那一段又可能沒起來）
-                for (a in discover(ctx)) {
-                    if (a.substringBeforeLast(':') != host) continue
-                    val p = a.substringAfterLast(':').toIntOrNull() ?: continue
+                // 網路上也找不到，就對眼鏡自己這個位址一扇一扇敲（見 PortFind）。已經回說「要先配對」的，門號就是對的，不用找
+                val near = discover(ctx).filter { it.substringBeforeLast(':') == host }.mapNotNull { it.substringAfterLast(':').toIntOrNull() }
+                val doors = if (near.isNotEmpty()) near else if (needPair && lastErr != null && asksPair(lastErr)) emptyList() else {
+                    val t0 = System.currentTimeMillis()
+                    PortFind.open(host).filter { it != 47811 }.also { DiagLog.add("更新小幫手", "記著的門號敲不開，自己找：開著的有 ${it.take(12)}（${System.currentTimeMillis() - t0} 毫秒）") }
+                }
+                for (p in doors) {
+                    if (p == cur) continue
+                    val a = "$host:$p"
                     try { d.disconnect() } catch (_: Throwable) {}
-                    try { if (d.connect(host, p)) { Prefs.templeHost = a; needPair = false; DiagLog.add("更新小幫手", "改用找到的位址 $a"); return true } } catch (t: Throwable) { lastErr = t; sawError(t) }
+                    try { if (d.connect(host, p)) { Prefs.templeHost = a; needPair = false; DiagLog.add("更新小幫手", "改用找到的位址 $a"); return true } } catch (t: Throwable) {
+                        lastErr = t; sawError(t)
+                        // 這扇門是對的，只是還沒配對：記下來，配好就連得上
+                        if (asksPair(t)) { Prefs.templeHost = a; DiagLog.add("更新小幫手", "找到了：$a，可是眼鏡說要先配對"); return false }
+                    }
                 }
                 return false
             }
