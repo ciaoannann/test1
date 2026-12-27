@@ -145,6 +145,27 @@ object PhoneLook {
     @Volatile private var labelsUntil = 0L
     fun reading() = System.currentTimeMillis() < labelsUntil
 
+    private fun pageCmd(what: String) =
+        if (what == "信任代理")
+                    "am start --user 0 -f 0x10008000 -n com.android.settings/.SubSettings -a android.intent.action.MAIN --es ':settings:show_fragment' 'com.android.settings.security.trustagent.TrustAgentSettings' --es ':settings:show_fragment_title' '信任代理' 2>&1"
+                else "am start --user 0 -f 0x10008000 -n ${Prefs.trustPage.ifEmpty { "$GMS/" + KNOWN[0] }} 2>&1"
+
+    /** 桌面按鈕用：只把那一頁打開，開不起來就講。 */
+    fun open(ctx: Context, what: String) {
+        this.ctx = ctx
+        watchUntil = System.currentTimeMillis() + 10 * 60_000L
+        Thread {
+            val out = root(pageCmd(what))
+            Thread.sleep(1_500L)
+            val top = root("dumpsys activity activities | grep -m 1 ResumedActivity").trim()
+            val ok = top.contains("com.android.settings") || top.contains(GMS)
+            DiagLog.add("解鎖", "桌面按鈕打開「$what」：" + (if (ok) "開了" else "沒開成 " + out.replace('\n', ' ').take(160) + " 最前面：" + top.take(120)))
+            if (!ok) android.os.Handler(android.os.Looper.getMainLooper()).post {
+                android.widget.Toast.makeText(ctx, "這一頁沒打開，跟 Claude 說一聲", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }.start()
+    }
+
     /** labels：把現在這一頁上的字拿回來（只給「信任代理」那一頁用）。 */
     fun page(p: Page, labels: () -> String) {
         watchUntil = System.currentTimeMillis() + 60 * 60_000L
@@ -152,9 +173,7 @@ object PhoneLook {
         Thread {
             if (p.what != "檢查") {
                 // 0.99.3（12-27 18:33 JJ：「剛剛跑出來是 Line」）：設定裡還留著 LINE 的權限頁，系統只把那一頁叫到前面、沒開新的。先把留著的清掉再開
-                val cmd = if (p.what == "信任代理")
-                    "am start --user 0 -f 0x10008000 -n com.android.settings/.SubSettings -a android.intent.action.MAIN --es ':settings:show_fragment' 'com.android.settings.security.trustagent.TrustAgentSettings' --es ':settings:show_fragment_title' '信任代理' 2>&1"
-                else "am start --user 0 -f 0x10008000 -n ${Prefs.trustPage.ifEmpty { "$GMS/" + KNOWN[0] }} 2>&1"
+                val cmd = pageCmd(p.what)
                 val out = root(cmd)
                 Thread.sleep(2_500L)
                 val top = root("dumpsys activity activities | grep -m 1 ResumedActivity").trim()

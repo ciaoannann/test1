@@ -664,7 +664,6 @@ class MirrorService : AccessibilityService() {
         LensRec.resume(applicationContext)
         ProbeLook.once(applicationContext)
         MsgLook.once(applicationContext)
-        GmsLook.once(applicationContext)
         LensVoice.onAsk = { main.post { if (pocketView == null) { askWhenBack = System.currentTimeMillis(); claudePocket("傳訊息") } else MsgDraft.ask() } }
         LensVoice.onMessenger = { main.post { openMessenger("用講的") } }
         // 只這一次：JJ 14:12「我畫面開著，你試試吧，我現在畫面放在桌面上」

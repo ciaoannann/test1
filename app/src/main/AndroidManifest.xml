@@ -72,6 +72,39 @@
             android:label="@string/settings"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- 桌面上的「Smart Lock」跟「藍牙解鎖」兩顆：打開小米藏起來的那兩頁 -->
+        <activity
+            android:name=".UnlockPageActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
+
+        <activity-alias
+            android:name=".UnlockSwitch"
+            android:exported="true"
+            android:icon="@mipmap/ic_page_lock"
+            android:label="Smart Lock"
+            android:targetActivity=".UnlockPageActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".UnlockBluetooth"
+            android:exported="true"
+            android:icon="@mipmap/ic_page_bt"
+            android:label="藍牙解鎖"
+            android:targetActivity=".UnlockPageActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
         <!-- 通知上「叫 Claude」那顆按鈕。沒有畫面，不對外開放 -->
         <activity
             android:name=".HeyActivity"
