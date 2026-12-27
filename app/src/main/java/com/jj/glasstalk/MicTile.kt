@@ -17,7 +17,9 @@ class MicTile : TileService() {
     override fun onStartListening() {
         val t = qsTile ?: return
         val s = MirrorService.micNow
-        t.label = when (s) { MicTruth.Show.ON -> "Claude 收音"; MicTruth.Show.OFF -> "Claude 靜音"; MicTruth.Show.NONE -> "Claude 沒開" }
+        // JJ 13:46：「Claude」一行，下面「收音中」「靜音中」。小米要是只給一行，換行會變成空格，還是讀得懂
+        t.label = when (s) { MicTruth.Show.ON -> "Claude\n收音中"; MicTruth.Show.OFF -> "Claude\n靜音中"; MicTruth.Show.NONE -> "Claude\n語音沒開" }
+        t.contentDescription = t.label.toString().replace('\n', ' ')
         t.icon = Icon.createWithResource(this, if (s == MicTruth.Show.OFF) R.drawable.ic_tile_mic_off else R.drawable.ic_tile_mic)
         t.state = when (s) { MicTruth.Show.ON -> Tile.STATE_ACTIVE; MicTruth.Show.OFF -> Tile.STATE_INACTIVE; MicTruth.Show.NONE -> Tile.STATE_UNAVAILABLE }
         t.updateTile()
