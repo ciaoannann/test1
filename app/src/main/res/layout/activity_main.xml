@@ -91,6 +91,12 @@
         android:text="回到 Claude App" />
 
     <Button
+        android:id="@+id/btn_rec"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="錄鏡片（最長五分鐘）" />
+
+    <Button
         android:id="@+id/btn_trust"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

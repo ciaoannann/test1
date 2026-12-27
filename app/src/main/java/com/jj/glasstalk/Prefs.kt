@@ -266,10 +266,6 @@ object Prefs {
         get() = sp.getString("draft_done", "") ?: ""
         set(v) = sp.edit().putString("draft_done", v).apply()
 
-    var recTry: String
-        get() = sp.getString("rec_try", "") ?: ""
-        set(v) = sp.edit().putString("rec_try", v).apply()
-
     var msgDemo: String
         get() = sp.getString("msg_demo", "") ?: ""
         set(v) = sp.edit().putString("msg_demo", v).apply()

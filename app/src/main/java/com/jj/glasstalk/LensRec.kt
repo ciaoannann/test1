@@ -3,50 +3,80 @@ package com.jj.glasstalk
 import android.content.Context
 
 /**
- * 0.92.2（12-27 16:28 JJ：「為什麼現在錄鏡片的功能不能用？」16:30「你那個資料是對的，已經是填這樣子了」）。
- * 先前錄鏡片是「Rokid 探測」在做，它的畫面我看不到。這裡自己試錄一次（照探測同一套做法：請眼鏡自己的錄影服務錄），
- * 把眼鏡那邊的紀錄拿回來看卡在哪。只試一次；影片留在眼鏡上不拿回來，內容不看。
+ * 錄鏡片（12-27 16:28 JJ：「為什麼現在錄鏡片的功能不能用？」）。
+ * 以前是「Rokid 探測」在做，今天它連不進眼鏡（眼鏡那邊沒有紀錄），這裡用 GlassTalk 自己跟眼鏡的連線做同一件事：
+ * 請眼鏡自己的錄影服務錄鏡片畫面，停的時候把影片拿回手機相簿 Movies/GlassTalk。影片只存在他的手機，不送到別的地方。
+ * 眼鏡自己的規矩：檔案不到 300 KB 會被它丟掉，所以太短、或鏡片都是暗的就錄不到。
  */
 object LensRec {
-    private const val TRY_ID = "1227r1"
-    private const val OUT = "/sdcard/Movies/ScreenRecord/gt-try.mp4"
+    private const val OUT = "/sdcard/Movies/ScreenRecord/gt-rec.mp4"
+    private const val MAX_MS = 300_000
     private const val RLOG = "/sdcard/Android/data/com.jj.glasshelper/files/rec.log"
     @Volatile private var busy = false
 
-    fun tryOnce(ctx: Context) {
-        if (busy || Prefs.recTry == TRY_ID) return
+    /** 正在錄的話是開始的時間，沒在錄是 0。 */
+    @Volatile var since = 0L
+        private set
+    var onChange: (() -> Unit)? = null
+    /** 給手機畫面跳字用。 */
+    var say: (String) -> Unit = {}
+
+    private fun one(ctx: Context, c: String): String? = Temple.look(ctx, listOf(c))?.firstOrNull()
+
+    fun start(ctx: Context) {
+        if (busy) return
+        if (since != 0L && System.currentTimeMillis() - since < MAX_MS) { say("已經在錄了"); return }
         busy = true
         Thread {
             try {
-                Thread.sleep(20_000L)
-                if (!HelperLink.connected) { DiagLog.add("錄鏡片", "小幫手沒連著，這次不試"); return@Thread }
-                Prefs.recTry = TRY_ID
-                fun run(name: String, vararg c: String) {
-                    val o = Temple.look(ctx, c.toList())
-                    if (o == null) { DiagLog.add("錄鏡片", "$name：連不進眼鏡"); return }
-                    var used = 0
-                    for (x in o) for (line in x.lines()) {
-                        if (line.isBlank()) continue
-                        used += line.length
-                        if (used > 5_000) return
-                        DiagLog.add("錄鏡片", "$name：${line.trim().take(260)}")
-                    }
+                val o = one(ctx, "am start-foreground-service -n com.jj.glasshelper/.RecService --ei ms $MAX_MS --es out $OUT 2>&1; sleep 2; tail -3 $RLOG 2>&1")
+                val ok = o != null && o.contains("result=1")
+                since = if (ok) System.currentTimeMillis() else 0L
+                DiagLog.add("錄鏡片", if (o == null) "連不進眼鏡，沒有開始" else if (ok) "開始錄了，最長五分鐘" else "眼鏡沒有開始錄：" + o.replace('\n', ' ').take(300))
+                say(if (ok) "開始錄鏡片了" else if (o == null) "連不進眼鏡，沒有錄" else "眼鏡沒有開始錄")
+            } finally { busy = false; onChange?.invoke() }
+        }.start()
+    }
+
+    fun stop(ctx: Context) {
+        if (busy) return
+        busy = true
+        Thread {
+            try {
+                val secs = if (since == 0L) 0L else (System.currentTimeMillis() - since) / 1000
+                val a = one(ctx, "am start-foreground-service -n com.jj.glasshelper/.RecService --ez stop true 2>&1")
+                if (a == null) { DiagLog.add("錄鏡片", "連不進眼鏡，停不了"); say("連不進眼鏡，還沒停"); return@Thread }
+                since = 0L
+                say("停了，正在把影片拿回來")
+                Thread.sleep(7_000L)
+                val r = one(ctx, "tail -4 $RLOG 2>&1; ls -l $OUT 2>&1") ?: ""
+                if (r.contains("less than 300 KB")) {
+                    DiagLog.add("錄鏡片", "錄了 $secs 秒，檔案太小，眼鏡自己丟掉了")
+                    say("沒有影片：太短，或鏡片是暗的，眼鏡把它丟掉了"); return@Thread
                 }
-                run("上次探測留下的", "cat $RLOG 2>&1 | tail -30", "ls -l /sdcard/Movies/ScreenRecord/ 2>&1 | tail -8", "cat /data/local/tmp/gt-rr.log 2>&1 | tail -5")
-                run("眼鏡的狀況", "dumpsys package com.rokid.os.sprite.record | grep -e versionName -e lastUpdateTime -e enabled= | head -5", "df -h /sdcard | tail -1", "pidof com.rokid.os.sprite.record; dumpsys activity services com.rokid.os.sprite.record | grep -e ServiceRecord -e isForeground | head -6")
-                DiagLog.add("錄鏡片", "試錄開始")
-                run("開始", "logcat -c; am start-foreground-service -n com.jj.glasshelper/.RecService --ei ms 60000 --es out $OUT 2>&1")
-                for (i in 25 downTo 1) { GlassesLink.showNotice(GlassesLink.Notice("", "試錄鏡片 " + "■".repeat(i % 12 + 1), "還有 $i 秒，不用做什麼"), 3_000L); Thread.sleep(1_000L) }
-                GlassesLink.showNotice(null)
-                run("停止", "am start-foreground-service -n com.jj.glasshelper/.RecService --ez stop true 2>&1")
-                Thread.sleep(8_000L)
-                run("小幫手的紀錄", "cat $RLOG 2>&1 | tail -40")
-                run("檔案", "ls -l $OUT 2>&1; ls -l /sdcard/Movies/ScreenRecord/ 2>&1 | tail -6")
-                run("錄影服務的紀錄", "logcat -d 2>/dev/null | grep -i -E 'RecordService|ScreenRecord|RecordingService|sprite.record|glasshelper|MediaProjection|MediaCodec' | grep -v -i 'audio' | tail -45 | cut -c1-240")
-                DiagLog.add("錄鏡片", "試完了")
+                val name = "鏡片-" + java.text.SimpleDateFormat("MMdd-HHmmss", java.util.Locale.US).format(java.util.Date()) + ".mp4"
+                val v = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.Video.Media.DISPLAY_NAME, name)
+                    put(android.provider.MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                    put(android.provider.MediaStore.Video.Media.RELATIVE_PATH, "Movies/GlassTalk")
+                    put(android.provider.MediaStore.Video.Media.IS_PENDING, 1)
+                }
+                val cr = ctx.contentResolver
+                val uri = cr.insert(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v)
+                val n = if (uri == null) -1L else cr.openOutputStream(uri)?.use { Temple.fetch(ctx, OUT, it) } ?: -1L
+                if (uri != null && n > 100_000L) {
+                    cr.update(uri, android.content.ContentValues().apply { put(android.provider.MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
+                    DiagLog.add("錄鏡片", "錄了 $secs 秒，拿回來了：${n / 1024} KB")
+                    say("錄好了，在相簿的 GlassTalk 裡")
+                } else {
+                    if (uri != null) cr.delete(uri, null, null)
+                    DiagLog.add("錄鏡片", "錄了 $secs 秒，影片拿不回來（$n）：" + r.replace('\n', ' ').take(400))
+                    say("影片拿不回來，我從紀錄看原因")
+                }
             } catch (t: Throwable) {
-                DiagLog.add("錄鏡片", "中斷：${t.javaClass.simpleName}")
-            } finally { busy = false }
+                DiagLog.add("錄鏡片", "中斷：${t.javaClass.simpleName} ${(t.message ?: "").take(80)}")
+                say("錄鏡片中斷了")
+            } finally { busy = false; onChange?.invoke() }
         }.start()
     }
 }

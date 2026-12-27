@@ -424,6 +424,39 @@ object Temple {
         }
     }
 
+    /** 從眼鏡拿一個檔案（路徑寫死在 LensRec）。回傳拿到幾個位元組，拿不到是 -1。不要在主執行緒叫。 */
+    fun fetch(ctx: Context, path: String, to: java.io.OutputStream): Long = synchronized(capLock) {
+        try {
+            if (!importKey(ctx)) return@synchronized -1L
+            val d = adb ?: TempleAdb.get(ctx).also { adb = it }
+            val mine = !adbUp
+            if (mine) {
+                val t = Prefs.templeHost.takeIf { it.contains(':') } ?: Prefs.templeLast.takeIf { it.contains(':') } ?: return@synchronized -1L
+                val host = t.substringBeforeLast(':').trim()
+                val port = t.substringAfterLast(':').trim().toIntOrNull() ?: return@synchronized -1L
+                if (!isLocal(host)) return@synchronized -1L
+                try { d.disconnect() } catch (_: Throwable) {}
+                if (!connectTo(d, host, port)) return@synchronized -1L
+            }
+            try {
+                val size = ask(d, "stat -c %s $path 2>/dev/null", 8_000L).trim().toLongOrNull() ?: return@synchronized -1L
+                var got = 0L
+                val w = Thread {
+                    try {
+                        d.openStream("exec:cat $path").use { st ->
+                            val ins = st.openInputStream()
+                            val buf = ByteArray(32768)
+                            while (got < size) { val n = ins.read(buf); if (n < 0) break; to.write(buf, 0, n); got += n }
+                        }
+                    } catch (_: Throwable) {}
+                }
+                w.start(); w.join(120_000L)
+                to.flush()
+                if (got == size) got else -got
+            } finally { if (mine) try { d.disconnect() } catch (_: Throwable) {} }
+        } catch (_: Throwable) { -1L }
+    }
+
     private val reKey = Regex("EV_KEY\\s+(KEY_[A-Z0-9_]+)\\s+DOWN")
 
     // 0.64.0：更新眼鏡上的小幫手，不用 JJ 動手（以前要他裝探測、再按「更新眼鏡上的小幫手」）。
