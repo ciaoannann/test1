@@ -1520,11 +1520,14 @@ class MirrorService : AccessibilityService() {
             )
         }
         if (transcript.pending() && !revealWaiting) revealStep() else showTranscript()
-        if (captionsOn()) followBottom() else followSpeech(spoken)
+        if (followOn()) followBottom() else followSpeech(spoken)
     }
 
     /** 鏡片現在要不要放字幕：口袋模式，或 JJ 說了「顯示鏡片」（0.70.0）。 */
-    private fun captionsOn() = pocketView != null || LensVoice.showing
+    // 0.98.0（JJ 12-27 18:07「對啊，那你就這樣子吧」）：語音開著，停在 Claude 就有字幕，不用先進口袋模式。
+    // 說「關掉鏡片」就收起來，到這通語音結束為止。手機拿在手上的時候不要一直幫他捲到最底（那是口袋模式跟「顯示鏡片」才做）
+    private fun captionsOn() = pocketView != null || LensVoice.showing || (!LensVoice.hidden && talking())
+    private fun followOn() = pocketView != null || LensVoice.showing
 
     /** 「正在講的那一行」左右兩邊留的空一樣寬（像 84 跟 1356），浮在麥克風上面，不跟著對話捲。清單以外的那些裡面找。 */
     private fun spokenLine(texts: List<String>, tops: List<Int>, lefts: List<Int>, from: Int, screen: Int, width: Int): String {
@@ -1590,7 +1593,7 @@ class MirrorService : AccessibilityService() {
      * GlassTalk 讀不到，鏡片就卡在舊的那幾句。手機在口袋裡沒有人會去滑，所以由 GlassTalk 幫忙捲。
      */
     private fun followBottom() {
-        if (!captionsOn() || transcriptBack != 0) return
+        if (!followOn() || transcriptBack != 0) return
         if (pocketView == null && ((PhotoAttach.holding() || MsgDraft.holding()) || GlassCamera.on)) return
         val now = System.currentTimeMillis()
         if (now - lastFollowAt < 700L) return

@@ -12,6 +12,9 @@ package com.jj.glasstalk
  */
 object LensVoice {
 
+    /** 0.98.0：這通語音裡他說了「關掉鏡片」。語音結束就歸零。 */
+    var hidden = false
+        private set
     var showing = false
         private set
     var onChange: (() -> Unit)? = null
@@ -120,7 +123,12 @@ object LensVoice {
         if (inCall) callGoneAt = 0L
         else {
             if (callGoneAt == 0L) callGoneAt = now
-            if (showing && now - callGoneAt > 8_000L) act(Cmd.HIDE, "通話結束", pocket)
+            if (now - callGoneAt > 8_000L && (showing || hidden)) {
+                if (showing) DiagLog.add("鏡像", "語音結束：不在口袋模式回到空白")
+                val was = showing
+                showing = false; hidden = false
+                if (was) onChange?.invoke()
+            }
         }
         var line: Cmd? = null
         if (live.isNotBlank()) {
@@ -226,12 +234,14 @@ object LensVoice {
                 if (pocket) { DiagLog.add("鏡像", "聽到「顯示鏡片」（$how）：口袋模式本來就有字幕，不用動"); return }
                 if (showing) return
                 showing = true
+                hidden = false
                 DiagLog.add("鏡像", "聽到「顯示鏡片」（$how）：不在口袋模式也顯示字幕")
                 onChange?.invoke()
             }
             Cmd.HIDE -> {
-                if (!showing) return
+                if (hidden && !showing) return
                 showing = false
+                if (!pocket) hidden = true
                 DiagLog.add("鏡像", "字幕收掉（$how）：不在口袋模式回到空白")
                 onChange?.invoke()
             }
