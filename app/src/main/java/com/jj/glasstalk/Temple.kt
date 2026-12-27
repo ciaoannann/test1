@@ -434,7 +434,7 @@ object Temple {
         sb.append("敲門：$raw（${System.currentTimeMillis() - t0} 毫秒）")
         var e: Throwable? = err
         var i = 0
-        while (e != null && i < 3) { sb.append("；${if (i == 0) "錯誤" else "起因"}：${e.javaClass.simpleName} ${(e.message ?: "").take(90)}"); e = e.cause; i++ }
+        while (e != null && i < 3) { sb.append("；${if (i == 0) "錯誤" else "起因"}：${e.javaClass.simpleName} ${(e.message ?: "").replace('\n', ' ').take(220)}"); e = e.cause; i++ }
         if (err == null) sb.append("；沒有丟出錯誤，只回說沒連上")
         try {
             val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
@@ -597,6 +597,9 @@ object Temple {
                             continue
                         }
                         Prefs.templeLast = "$host:$port"
+                        // 0.86.2：走到這裡＝小幫手沒聲音、可是無線偵錯連得上。12-27 10:59 Rokid 把小幫手強制停止，重開機也不會回來，
+                        // 要有人叫一次才會。叫它的開機服務起來，無障礙它會自己開回來（跟更新小幫手的最後一步一樣）。
+                        DiagLog.add("鏡腿", "小幫手沒聲音，叫它起來：" + ask(d, "am start-foreground-service -n com.jj.glasshelper/.BootService", 8_000L).replace('\n', ' ').take(100))
                         note("已連上眼鏡，開始聽鏡腿")
                         wait = 5_000L
                         listened = true
