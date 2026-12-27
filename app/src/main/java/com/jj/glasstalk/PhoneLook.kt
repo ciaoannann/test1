@@ -151,11 +151,12 @@ object PhoneLook {
                 else "am start --user 0 -f 0x10008000 -n ${Prefs.trustPage.ifEmpty { "$GMS/" + KNOWN[0] }} 2>&1"
 
     /** 不用密碼的鎖定畫面（眼鏡連著、Google 幫忙維持解鎖）往上滑開。要密碼的時候不叫這個。 */
-    fun slideOpen() {
+    fun slideOpen(size: IntArray?) {
         Thread {
             val t0 = System.currentTimeMillis()
-            val out = root("wm dismiss-keyguard")
-            DiagLog.add("解鎖", "手機不用密碼，替他滑開（${System.currentTimeMillis() - t0} 毫秒）" + (if (out.isEmpty()) "" else "：" + out.take(120)))
+            // 先請系統收掉鎖定畫面；沒收掉，下一次就照他的手勢往上滑
+            val out = root(if (size == null) "wm dismiss-keyguard" else "input swipe ${size[0] / 2} ${size[1] * 8 / 10} ${size[0] / 2} ${size[1] * 2 / 10} 180")
+            DiagLog.add("解鎖", "手機不用密碼，替他滑開（" + (if (size == null) "請系統收掉" else "往上滑") + "，${System.currentTimeMillis() - t0} 毫秒）" + (if (out.isEmpty()) "" else "：" + out.take(120)))
         }.start()
     }
 

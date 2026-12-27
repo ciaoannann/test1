@@ -2031,16 +2031,15 @@ class MirrorService : AccessibilityService() {
             "hide" -> LensVoice.fromHelper(LensVoice.Cmd.HIDE, pocketView != null)
             // 退到 Rokid 那邊一定要連 Claude 的麥克風一起關，那顆鈕要 Claude 在畫面上才按得到，所以先叫回來
             "leave" -> if (front) LensVoice.fromHelper(LensVoice.Cmd.LEAVE, pocketView != null)
-                else if (screenOn) bringClaude(pocket = false) { LensVoice.fromHelper(LensVoice.Cmd.LEAVE, pocketView != null) }
-                else DiagLog.add("鏡腿", "聽到「去 Rokid 那邊」（小幫手聽到的），可是手機螢幕關著，關不到 Claude 的麥克風，這次不退")
+                else wakeThen("去 Rokid 那邊", ++voiceJob) { bringClaude(pocket = false) { LensVoice.fromHelper(LensVoice.Cmd.LEAVE, pocketView != null) } }
             "show" -> {
                 LensVoice.fromHelper(LensVoice.Cmd.SHOW, pocketView != null)
                 // 停在別的 App 的時候沒有字幕可以放，要把 Claude 叫回來才有
-                if (!front) { if (screenOn) bringClaude(pocket = false) else DiagLog.add("鏡像", "手機螢幕關著，叫不回 Claude，鏡片上暫時沒有字") }
+                if (!front) { if (asleep()) claudePocket("顯示鏡片") else bringClaude(pocket = false) }
             }
             "pocket" -> if (front) LensVoice.fromHelper(LensVoice.Cmd.POCKET, pocketView != null)
-                else if (screenOn) { DiagLog.add("口袋", "聽到「口袋模式」（小幫手聽到的）：先把 Claude 叫回最前面"); bringClaude(pocket = true) }
-                else DiagLog.add("口袋", "聽到「口袋模式」（小幫手聽到的），可是手機螢幕關著")
+                else if (asleep()) allIn("進口袋")
+                else { DiagLog.add("口袋", "聽到「口袋模式」（小幫手聽到的）：先把 Claude 叫回最前面"); bringClaude(pocket = true) }
         }
     }
 
@@ -2532,6 +2531,8 @@ class MirrorService : AccessibilityService() {
         val now = System.currentTimeMillis()
         // 0.82.0：語音沒開、小幫手在等這一句：一路做到底
         if (RestEar.on && !GlassesLink.parked) { allIn("Hey Claude"); return }
+        // 0.99.11：手機螢幕關著、或停在鎖定畫面。12-27 19:45 JJ 關著螢幕喊了兩次，小幫手都聽到了，這裡卻沒有這一條，什麼都沒做
+        if (!GlassesLink.parked && (AwayEar.on || micHold) && asleep()) { allIn("Hey Claude"); return }
         // 0.79.0：手機停在別的 App 的時候說「回 Claude」：把 Claude 叫回最前面，順便進口袋模式
         if (!GlassesLink.parked && screenOn && !claudeOnScreen() && (AwayEar.on || micHold)) {
             DiagLog.add("口袋", "聽到「回 Claude」：手機停在別的 App，把 Claude 叫回最前面，進口袋模式")
@@ -2568,17 +2569,14 @@ class MirrorService : AccessibilityService() {
     /** 0.86.6：按了通知上的「叫 Claude」。跟「Hey Claude」一樣做到底；人在 Rokid 那邊、說過靜音、手機停在別的 App 都算。 */
     private fun openMessenger(how: String) {
         val mode = audioMode()
-        val locked = (getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked
         val no = when {
             mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_RINGTONE -> "正在講電話或響鈴"
-            !(getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive -> "手機螢幕關著"
-            locked -> "手機鎖著"
             else -> null
         }
         DiagLog.add("叫App", "叫 Messenger（$how）" + (no?.let { "：$it，這次不叫" } ?: ""))
         if (no != null) return
-        exitPocket("打開 Messenger")
-        OpenApp.messenger()
+        val go = { exitPocket("打開 Messenger"); OpenApp.messenger() }
+        if (asleep()) wakeThen("打開 Messenger", ++voiceJob, go) else go()
     }
 
     private fun buttonHey() {
@@ -2643,38 +2641,55 @@ class MirrorService : AccessibilityService() {
     /** 手機亮起來 → 解鎖了 → Claude 在最前面 → 語音開著 → 口袋模式。哪一步本來就好了就跳過。 */
     private fun openVoice(how: String) {
         val my = ++voiceJob
+        wakeThen(how, my) { if (claudeOnScreen()) pressVoice(my) else bringClaude(pocket = false) { pressVoice(my) } }
+    }
+
+    /** 手機螢幕關著，或停在鎖定畫面（要不要密碼都算）。 */
+    private fun asleep(): Boolean = !screenOn || try { (getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked } catch (_: Throwable) { false }
+
+    /** 螢幕叫亮、等鎖定畫面過去，才做 then。不用密碼就替他滑開；要密碼就在鏡片提示按指紋，30 秒內按了就接著做。 */
+    private fun wakeThen(how: String, my: Int, then: () -> Unit) {
         val pm = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
         val km = getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
         val dark = !pm.isInteractive
-        DiagLog.add("口袋", "「$how」：開語音、進口袋模式（螢幕=" + (if (dark) "暗" else "亮") + " 鎖著=" + km.isKeyguardLocked + " Claude在前面=" + claudeOnScreen() + " 聲音模式=" + AudioSnap.modeName(audioMode()) + "）")
+        DiagLog.add("口袋", "「$how」：開始做（螢幕=" + (if (dark) "暗" else "亮") + " 鎖著=" + km.isKeyguardLocked + " 要密碼=" + km.isDeviceLocked + " Claude在前面=" + claudeOnScreen() + " 聲音模式=" + AudioSnap.mode(audioMode()) + "）")
         if (dark) try {
             @Suppress("DEPRECATION")
             pm.newWakeLock(android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK or android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP, "glasstalk:voice").acquire(8_000L)
         } catch (t: Throwable) { DiagLog.error("口袋", "叫不亮手機螢幕", t) }
-        val until = System.currentTimeMillis() + 30_000L
+        val from = System.currentTimeMillis()
+        val until = from + 30_000L
         var told = false
-        var slid = false
+        var slid = 0
+        var slidAt = 0L
         main.postDelayed(object : Runnable {
             override fun run() {
                 if (my != voiceJob) return
+                val now = System.currentTimeMillis()
                 if (km.isKeyguardLocked) {
-                    // 0.99.10：連著眼鏡、不用密碼的時候，只差往上滑那一下，替他滑開。要密碼的一律不碰，等他按指紋
-                    if (!slid && !km.isDeviceLocked) { slid = true; PhoneLook.slideOpen() }
-                    // 鎖著的手機不去硬開。他按一下指紋，後面的就接著做
-                    if (!told) {
+                    // 0.99.10（JJ 12-27 19:39「可以啊」）：連著眼鏡、不用密碼的時候，只差往上滑那一下，替他滑開。要密碼的一律不碰，等他按指紋
+                    if (!km.isDeviceLocked) {
+                        if (slid < 3 && now - slidAt > 2_000L) { slid++; slidAt = now; PhoneLook.slideOpen(if (slid == 1) null else screenSize()) }
+                    } else if (!told) {
                         told = true
                         // 0.95.0（JJ 12-27 16:23「手機鎖了，叫我去解鎖。那沒有鎖的話，不用提示的」）：要密碼才算鎖了；鏡片寫一句，解開就收掉
-                        val need = km.isDeviceLocked
-                        DiagLog.add("口袋", if (need) "手機鎖著：等你按指紋，30 秒內解鎖就接著做（鏡片有提示）" else "手機沒有鎖，只差往上滑：30 秒內滑開就接著做")
-                        if (need) GlassesLink.showNotice(GlassesLink.Notice("", "手機鎖了，按一下指紋", "按完就接著做"), 30_000L)
+                        DiagLog.add("口袋", "手機鎖著：等你按指紋，30 秒內解鎖就接著做（鏡片有提示）")
+                        GlassesLink.showNotice(GlassesLink.Notice("", "手機鎖了，按一下指紋", "按完就接著做"), 30_000L)
                     }
-                    if (System.currentTimeMillis() < until) main.postDelayed(this, 400L) else DiagLog.add("口袋", "30 秒內沒有解鎖，這次不做了")
+                    if (now < until) main.postDelayed(this, 300L) else DiagLog.add("口袋", "30 秒內沒有解鎖，這次不做了")
                     return
                 }
                 if (told) GlassesLink.showNotice(null)
-                if (claudeOnScreen()) pressVoice(my) else bringClaude(pocket = false) { pressVoice(my) }
+                if (slid > 0) DiagLog.add("口袋", "鎖定畫面過去了（${now - from} 毫秒，滑了 $slid 次），接著做")
+                then()
             }
         }, if (dark) 900L else 100L)
+    }
+
+    private fun screenSize(): IntArray {
+        val m = android.util.DisplayMetrics()
+        @Suppress("DEPRECATION") (getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager).defaultDisplay.getRealMetrics(m)
+        return intArrayOf(m.widthPixels, m.heightPixels)
     }
 
     /** 語音畫面的麥克風鈕在不在（在＝語音開著）。 */
