@@ -72,6 +72,9 @@ object MirrorState {
 class MirrorService : AccessibilityService() {
 
     companion object {
+        /** 0.86.6：通知上「叫 Claude」那顆按鈕按下去要做的事。服務在的時候才有。 */
+        @Volatile var onButton: (() -> Unit)? = null
+
         /** Claude App 的套件名稱開頭。只處理這個開頭的 App，其他 App 的事件直接丟掉。 */
         private const val CLAUDE_PKG_PREFIX = "com.anthropic"
         private const val SCAN_DELAY_MS = 250L
@@ -554,12 +557,19 @@ class MirrorService : AccessibilityService() {
                 this, 10, Intent(this, MainActivity::class.java),
                 android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
             )
+            // 0.86.6（JJ 12-27 12:28「你在這個做一個按鈕，就像 Hey Claude 一樣」）：點通知、或點「叫 Claude」，跟說「Hey Claude」做同樣的事
+            val hey = android.app.PendingIntent.getActivity(
+                this, 11, Intent(this, HeyActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION),
+                android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
+            )
             val n = android.app.Notification.Builder(this, "mirror_keep")
                 .setSmallIcon(R.drawable.ic_stat_talk)
                 .setContentTitle("Claude 鏡像待命中")
-                .setContentText("留著這則通知，手機才不會把鏡像凍住")
+                .setContentText("點一下＝Hey Claude（開語音、進口袋模式）")
                 .setOngoing(true)
-                .setContentIntent(open)
+                .setContentIntent(hey)
+                .addAction(android.app.Notification.Action.Builder(null, "叫 Claude", hey).build())
+                .addAction(android.app.Notification.Action.Builder(null, "打開 GlassTalk", open).build())
                 .build()
             if (Build.VERSION.SDK_INT >= 34) {
                 startForeground(4102, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
@@ -586,6 +596,7 @@ class MirrorService : AccessibilityService() {
         LensVoice.cutOk = { RokidTurn.justWoke() }
         LensVoice.onPair = { main.post { DiagLog.add("配對", if (HelperLink.pair()) "已請眼鏡自己打開配對碼那一頁" else "小幫手沒連著，沒辦法自己配") ; Temple.expectPair() } }
         HelperLink.onEar = { main.post { voiceBack() } }
+        onButton = { main.post { buttonHey() } }
         HelperLink.onRec = { main.post { voiceUnmute("收音") } }
         HelperLink.wantEar = { GlassesLink.parked || Prefs.micHold || AwayEar.on || RestEar.on }
         HelperLink.onCmd = { c -> main.post { helperCmd(c) } }
@@ -709,6 +720,7 @@ class MirrorService : AccessibilityService() {
         if (hushStream >= 0) DiagLog.add("鏡腿", "服務停止，Claude 的聲音：" + hushClaude(false))
         Temple.stop()
         HelperLink.stop()
+        onButton = null
         HelperLink.onKey = null
         HelperLink.onState = null
         HelperLink.onCam = null
@@ -2340,6 +2352,23 @@ class MirrorService : AccessibilityService() {
         // 0.82.2（JJ 12-26 19:56「统一这样子，就不用再管我这边是不是语音模式啊」）：
         // 不管語音本來有沒有開，說了這句最後都一樣：Claude 在最前面、語音開著、口袋模式。已經好的那幾步 openVoice 會自己跳過
         openVoice("Hey Claude")
+    }
+
+    /** 0.86.6：按了通知上的「叫 Claude」。跟「Hey Claude」一樣做到底；人在 Rokid 那邊、說過靜音、手機停在別的 App 都算。 */
+    private fun buttonHey() {
+        val how = "通知的按鈕"
+        if (TalkState.running || Prefs.glassesOff) {
+            DiagLog.add("口袋", "按了通知的按鈕，可是" + (if (Prefs.glassesOff) "眼鏡在 GlassTalk 裡被中斷了" else "GlassTalk 自己的對話開著") + "：只把 Claude 叫出來")
+            bringClaude(pocket = false)
+            return
+        }
+        if (!GlassesLink.parked && micHold && !claudeOnScreen()) {
+            // 說過「靜音」、Claude 又不在畫面上：先記下是我們關的，回到 Claude 之後 fixMuteIfCrossed 會按開
+            micHold = false
+            main.removeCallbacks(muteWatch)
+            if (sysMuted) sysMute(false, "按了通知的按鈕") else mutedByUs = true
+        }
+        allIn(how)
     }
 
     // ── 0.81.0：一句話從頭做到底：叫回 Claude、開語音、進口袋模式 ──

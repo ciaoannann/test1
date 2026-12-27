@@ -67,6 +67,15 @@
             android:label="@string/settings"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- 通知上「叫 Claude」那顆按鈕。沒有畫面，不對外開放 -->
+        <activity
+            android:name=".HeyActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
+
         <!-- 系統選檔案畫面左邊清單裡的一項。沒有自己的畫面；不是從按鈕來的一律不交出照片 -->
         <activity
             android:name=".RokidPhotoActivity"
