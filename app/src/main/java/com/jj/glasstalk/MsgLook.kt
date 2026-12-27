@@ -27,6 +27,20 @@ object MsgLook {
         l.takeLast(max).forEach { DiagLog.add("查訊息", "$name：" + it.take(190)) }
     }
 
+    /** 訊息框跳出來的時候叫一次：眼鏡自己的紀錄裡寫了這次要放多久，跟上次不一樣才告訴小幫手。只拿那個數字。 */
+    fun time(ctx: Context) {
+        Thread {
+            try {
+                val o = Temple.look(ctx, listOf("logcat -d -v time -t 3000 | grep -o -E 'mMsgShowingTimeout:[0-9]+' | tail -1"))?.firstOrNull() ?: return@Thread
+                val ms = o.substringAfter(':', "").trim().toLongOrNull() ?: return@Thread
+                if (ms !in 1_000L..28_000L || ms == Prefs.boxMs) return@Thread
+                Prefs.boxMs = ms
+                HelperLink.boxTime(ms)
+                DiagLog.add("訊息框", "Rokid 的訊息框一次放 ${ms / 1000} 秒，照這個算")
+            } catch (_: Throwable) {}
+        }.start()
+    }
+
     fun once(ctx: Context) {
         if (Prefs.msgLook == ID) return
         Thread { try { Thread.sleep(20_000L); run(ctx); Prefs.msgLook = ID } catch (_: Throwable) {} }.start()

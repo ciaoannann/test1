@@ -185,6 +185,9 @@ object HelperLink {
     /** 0.86.3：請小幫手自己打開配對碼那一頁。小幫手 0.37.1 以上才認得。 */
     fun pair(): Boolean { if (!connected) return false; send("PAIR"); return true }
 
+    /** 0.95.3：Rokid 的訊息框這次會放幾毫秒，告訴小幫手，才知道什麼時候把鏡片拿回來。 */
+    fun boxTime(ms: Long) = send("BOX ON $ms")
+
     private fun send(line: String) {
         val o = out ?: return
         sender.execute {
@@ -365,7 +368,7 @@ object HelperLink {
                     l.startsWith("NOTE ") -> DiagLog.add("小幫手畫面", "小幫手回報：${l.substring(5).take(140)}")
                     l.startsWith("HELLO ") -> { helperInfo = l.substring(6).take(60); DiagLog.add("小幫手畫面", "小幫手：$helperInfo"); appCtx?.let { GlassBoot.check(it) }; if (wantEar()) ear(true)
                         // 0.94.0（JJ 12-27 16:52「訊息傳來，螢幕暫時讓給 Rokid」）：Rokid 的訊息框跳出來就讓開，收掉就拿回來。只知道有沒有跳，不看內容
-                        if (helperAtLeast(0, 37)) { send("BOX ON"); DiagLog.add("訊息框", "請小幫手開始看：有訊息框就讓開") }
+                        if (helperAtLeast(0, 37)) { send("BOX ON ${Prefs.boxMs}"); DiagLog.add("訊息框", "請小幫手開始看：有訊息框就讓開") }
                     }
                     l.startsWith("SNAP ") -> gotSnap(l)
                     l.startsWith("EAR ") -> gotEar(l.substring(4))

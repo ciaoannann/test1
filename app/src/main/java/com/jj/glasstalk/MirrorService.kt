@@ -688,7 +688,7 @@ class MirrorService : AccessibilityService() {
         HelperLink.onKey = { key -> Temple.fromHelperLink(key) }
         HelperLink.onState = { main.post { GlassesLink.helperChanged() }; if (!HelperLink.connected) GlassCamera.linkLost() }
         HelperLink.onCam = { GlassCamera.fromHelper(it) }
-        HelperLink.onBox = { boxHold(it) }
+        HelperLink.onBox = { boxHold(it); if (it) MsgLook.time(applicationContext) }
         HelperLink.onTriple = { main.postDelayed({ onHelperTriple() }, 250L) }
         HelperLink.filesDir = filesDir
         HelperLink.appCtx = applicationContext

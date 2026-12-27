@@ -262,6 +262,10 @@ object Prefs {
         set(v) = sp.edit().putString("trust_page", v).apply()
 
     /** 做過的 Messenger 草稿編號，見 MsgDraft。 */
+    /** Hi Rokid「顯示時長」設的毫秒數，從眼鏡的紀錄看到的，見 MsgLook.time。 */
+    var boxMs: Long
+        get() = sp.getLong("box_ms", 5_000L)
+        set(v) = sp.edit().putLong("box_ms", v).apply()
     var msgLook: String
         get() = sp.getString("msg_look", "") ?: ""
         set(v) = sp.edit().putString("msg_look", v).apply()
