@@ -656,7 +656,11 @@ class MirrorService : AccessibilityService() {
         keepAlive()
         // 0.62.2：重啟前是退下的（12 小時內），就繼續退下：鏡片不搶回來，聲音、麥克風也維持退下時的樣子。
         val pAt = Prefs.parkedAt
-        if (pAt > 0L && System.currentTimeMillis() - pAt < 12 * 3600_000L) GlassesLink.restoreParked()
+        if (pAt > 0L && System.currentTimeMillis() - pAt < 12 * 3600_000L) {
+            GlassesLink.restoreParked()
+            // 重啟的時候系統麥克風會先開回來（不能留著），人還在 Rokid 那邊就再關回去
+            main.postDelayed({ if (GlassesLink.parked && !(screenOn && claudeOnScreen())) shutMic("讀不到", "GlassTalk 被重啟，人還在 Rokid 那邊") }, 1500L)
+        }
         // 0.60.4：上次被重啟前如果把 Claude 的聲音壓小了還沒還原，現在補還原——只在「不是退下」的時候。
         if (hushStream >= 0 && !GlassesLink.parked) main.postDelayed({
             if (hushStream >= 0 && !GlassesLink.parked) DiagLog.add("鏡腿", "被重啟前壓小的聲音還沒還原，現在補：" + hushClaude(false))
@@ -1941,6 +1945,15 @@ class MirrorService : AccessibilityService() {
     private var backTryAt = 0L
 
     /** 從手機系統關／開麥克風。停在別的 App 的時候按不到 Claude 那顆鈕，又不想把他正在看的畫面切走，才用這個。 */
+    private fun shutMic(r: String, why: String) {
+        if (mutedByUs || sysMuted || !r.startsWith("讀不到")) return
+        val mode = audioMode()
+        // 沒有在跟 Claude 語音就不要關整支手機的麥克風；電話中更不行
+        if (mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_RINGTONE) return
+        if (mode != AudioManager.MODE_IN_COMMUNICATION && !(AwayEar.voice && someoneRecording())) return
+        sysMute(true, why)
+    }
+
     private fun sysMute(off: Boolean, why: String) {
         if (!off) mutedByBtn = false
         val r = try {
@@ -2050,9 +2063,9 @@ class MirrorService : AccessibilityService() {
         if (!comm) { if (quietSince == 0L) quietSince = now } else quietSince = 0L
         if (quietSince != 0L && now - quietSince > 10_000L) { quietSince = 0L; micHold = false; sysMute(false, "語音已經結束"); HelperLink.ear(false); return }
         if (!HelperLink.canHearRec()) { if (deafSince == 0L) deafSince = now } else deafSince = 0L
-        if (deafSince != 0L && now - deafSince > 20_000L && !mutedByBtn) { deafSince = 0L; micHold = false; sysMute(false, "小幫手斷線，聽不到「收音」了"); return }
-        if (now - sysMuteAt > 3_600_000L) { micHold = false; sysMute(false, "關了一小時"); return }
-        if (!micHold) { if (!GlassesLink.parked) sysMute(false, "已經不用靜音"); return }
+        if (deafSince != 0L && now - deafSince > 20_000L && !mutedByBtn && !GlassesLink.parked) { deafSince = 0L; micHold = false; sysMute(false, "小幫手斷線，聽不到「收音」了"); return }
+        if (now - sysMuteAt > 3_600_000L && !GlassesLink.parked) { micHold = false; sysMute(false, "關了一小時"); return }
+        if (!micHold && !GlassesLink.parked) { sysMute(false, "已經不用靜音"); return }
         // 他自己回到 Claude 了：換成按 Claude 那顆麥克風鈕，系統的開回來
         if (screenOn && now - backTryAt > 900L && claudeOnScreen()) {
             backTryAt = now
@@ -2125,7 +2138,7 @@ class MirrorService : AccessibilityService() {
     /** 退出鏡片那一下沒靜到音（Claude 正在講話、或畫面一時讀不到）：接下來 40 秒每秒再看一次，麥克風一開就按掉。 */
     private val muteWatch = object : Runnable {
         override fun run() {
-            if ((!GlassesLink.parked && !micHold) || mutedByUs) return
+            if ((!GlassesLink.parked && !micHold) || mutedByUs || sysMuted) return
             if (System.currentTimeMillis() > muteWatchUntil) {
                 DiagLog.add("鏡腿", "退出後 40 秒內麥克風都沒有變成開著，不再盯（可能本來就是你自己關的）")
                 return
@@ -2137,6 +2150,9 @@ class MirrorService : AccessibilityService() {
                 DiagLog.add("鏡腿", "補按靜音成功：$r")
                 return
             }
+            // 還沒按到就離開 Claude 了：從手機系統關
+            shutMic(r, "還沒關到就離開 Claude 的畫面")
+            if (sysMuted) return
             main.postDelayed(this, 1000L)
         }
     }
@@ -2377,11 +2393,16 @@ class MirrorService : AccessibilityService() {
             HelperLink.ear(park)
             val held = micHold
             if (held) { micHold = false; mutedByUs = true }
-            DiagLog.add("鏡腿", "Claude 通話麥克風：" + (if (held && park) "本來就關著（你說的靜音）" else setCallMute(park)))
+            val r = if (held && park) "本來就關著（你說的靜音）" else setCallMute(park)
+            DiagLog.add("鏡腿", "Claude 通話麥克風：$r")
+            // 0.88.6：12-27 14:20:34 JJ 點三下的時候手機停在 Messenger，按不到 Claude 那顆鈕，麥克風就一直開著，
+            // 他跟同事講的話全收進來。按不到就跟說「靜音」一樣，改從手機系統關；回來再打開。
+            if (park) { if (!held) shutMic(r, "點三下的時候按不到 Claude 的麥克風鈕") }
+            else if (sysMuted) sysMute(false, "回到 Claude 這邊")
         }
         DiagLog.add("鏡腿", "Claude 的聲音：" + hushClaude(park))
         main.removeCallbacks(muteWatch)
-        if (park && !mutedByUs) {
+        if (park && !mutedByUs && !sysMuted) {
             muteWatchUntil = now + 40_000L
             main.postDelayed(muteWatch, 1000L)
         }
