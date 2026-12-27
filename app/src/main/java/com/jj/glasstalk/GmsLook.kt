@@ -10,13 +10,13 @@ import java.util.zip.ZipFile
  * 順便記下配對過的裝置各自是哪一類、現在連著沒（名字只留前三個字）。看完把暫存的檔刪掉。
  */
 object GmsLook {
-    private const val ID = "1227g4"
+    private const val ID = "1227g5"
     private const val GMS = "com.google.android.gms"
     private const val MAX = 1500
     /** 第一輪找到的：gwnv 把裝置排成清單，gwis.e 是「不給選」的類別，gwnk 畫那一列。這輪把這幾個整個看完，連它們叫到的也看。 */
-    private val WANT = setOf("gwis", "gwno", "gwnp", "gwnq", "gwnr", "gwns", "gwmw", "gwmy")
+    private val WANT = setOf("gwms", "gwml", "gwmm", "gwmn", "gwmo", "gwmp", "gwmq", "gwmr", "gwna", "gwnm", "gwnl", "gwgs", "gwos")
     /** 記住哪些裝置、什麼時候算「信任」的那幾段。 */
-    private val NEEDLE = listOf("auth_trust_agent_pref_trusted_bluetooth", "Lgwis;.e:", "Lgwqc;.i:")
+    private val NEEDLE = listOf("bluetooth_addresses_to_exclude", "trustable_device", "AddBluetoothDeviceOperation.bluetooth_device")
     /** 上面那幾段用到的小零件（預設值就寫在裡面），第二輪再看。 */
     private val more = LinkedHashSet<String>()
 
