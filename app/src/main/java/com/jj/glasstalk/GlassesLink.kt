@@ -933,6 +933,16 @@ object GlassesLink {
             HelperLink.hide()
             return
         }
+        // 傳訊息的提示：在的時候蓋過字幕，收掉字幕就回來
+        notice?.let { n ->
+            HelperLink.show(
+                JSONObject().put("head", n.head).put("user", "").put("body", n.body).put("card", "").put("step", n.step).put("clock", noticeClock())
+                    .put("batt", lastBattNum).put("idle", false).put("rest", false)
+                    .put("mic", micOn && inVoiceCall()).put("mm", micOff && !micOn && inVoiceCall()).put("pk", if (pocketOn) 1 else 0)
+                    .put("pbatt", phoneBatt()).put("pcharging", phoneCharging()).put("charging", lastBattCharging)
+                    .put("temple", templeOn && stepLineLayout()).put("size", Prefs.mirrorTextSize).put("keepOn", true).toString(), false)
+            return
+        }
         // 鏡片該是空的時候（字幕自動清掉、不在口袋模式…）：跟原本的畫法一樣，留一張全黑的畫面，不露出 Rokid 的桌面。
         // 0.52.0／0.52.1 是把畫面整個收起來，結果使用者一直以為「跳回 Rokid、回不來了」。
         // 全黑的時候不硬撐著不讓鏡片睡（keepOn=false），有字要看才撐著。
@@ -976,6 +986,28 @@ object GlassesLink {
                 .toString(),
             empty && !cardLive && !idleRow
         )
+    }
+
+    /**
+     * 0.91.0：傳 Messenger 的時候，鏡片上從頭到尾看得到做到哪裡（12-27 JJ 看圖說「先把鏡片的顯示弄上去」「過程中開始提示一下比較好」）。
+     * head＝暗字「Messenger　傳給 誰」，body＝亮字內容，step＝暗字，現在在做什麼、要他說什麼。null＝收掉。
+     */
+    class Notice(val head: String, val body: String, val step: String)
+    @Volatile private var notice: Notice? = null
+    private val noticeEnd = Runnable { showNotice(null) }
+    fun showNotice(n: Notice?, ms: Long = 0L) {
+        main.post {
+            main.removeCallbacks(noticeEnd)
+            val was = notice != null
+            notice = n
+            if (n != null && ms > 0L) main.postDelayed(noticeEnd, ms)
+            if ((n != null || was) && helperActive()) pushHelper()
+        }
+    }
+    private fun noticeClock(): String {
+        val c = if (Prefs.mirrorClock) java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date()) else ""
+        val w = if (Prefs.mirrorWeather) Weather.current() else ""
+        return if (w.isEmpty()) c else if (c.isEmpty()) w else "$c  $w"
     }
 
     /** 給狀態那一排用：Claude 語音畫面的麥克風是不是開著（有在聽）、手機是不是在口袋模式。MirrorService 有變就來講。 */

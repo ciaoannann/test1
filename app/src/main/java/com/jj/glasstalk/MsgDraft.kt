@@ -72,17 +72,20 @@ object MsgDraft {
         if (running) return
         if (System.currentTimeMillis() - readyAt > WAIT_OK) { ready = null; log("等了五分鐘沒有說「送出」，不等了（草稿還在 Messenger 裡）"); return }
         if (flow.isEmpty()) return
+        // 剛回到 Claude 那一下畫面可能還沒長齊，等一秒再記「本來有哪些」
+        if (System.currentTimeMillis() < holdUntil - 2_500L) return
         if (!based) { based = true; watch.reset(flow); lastBefore = flow.lastOrNull { it.user }?.text ?: ""; return }
         val r = watch.next(flow)
         val said = r.fresh.mapNotNull { answer(it.text) }.lastOrNull()
             ?: if (!r.aligned) jumped(flow, below, atEnd) else null
         when (said) {
-            null -> return
-            false -> { ready = null; log("他說不要，不送（草稿還在 Messenger 裡）"); toast(s, "好，不送") }
+            null -> { if (r.aligned && r.fresh.isNotEmpty()) GlassesLink.showNotice(null); return }     // 他講別的了，字幕放回來；草稿還是等著
+            false -> { ready = null; lensSay("好，不送", "傳給 ${j.who} 的還在 Messenger 裡", 4_000L); log("他說不要，不送（草稿還在 Messenger 裡）"); toast(s, "好，不送") }
             true -> {
                 ready = null
                 svc = s; job = j; t0 = System.currentTimeMillis(); pressed = false
                 log("聽到「送出」（編號 ${j.id}）：回 Messenger 對一次再按")
+                lens(j, "正在送出⋯")
                 go(11)
                 OpenApp.messenger()
                 main.postDelayed(tick, 500L)
@@ -110,10 +113,16 @@ object MsgDraft {
         svc = s; job = j; ready = null; backs = 0; byHand = false; noted = false; typedAt = 0L
         t0 = System.currentTimeMillis()
         log("開始：打一份草稿（編號 ${j.id}，名字 ${j.who.length} 字、內容 ${j.text.length} 字）")
+        lens(j, "正在打字⋯")
         go(1)
         OpenApp.messenger()
         main.postDelayed(tick, 700L)
     }
+
+    /** 鏡片上的樣子（JJ 看過圖）。內容太長只放前面，全文在手機上。 */
+    private fun lens(j: Job, step: String, ms: Long = 0L) =
+        GlassesLink.showNotice(GlassesLink.Notice("Messenger　傳給 ${j.who}", if (j.text.length > 100) j.text.take(100) + "⋯" else j.text, step), ms)
+    private fun lensSay(big: String, small: String, ms: Long) = GlassesLink.showNotice(GlassesLink.Notice("", big, small), ms)
 
     private fun log(s: String) = DiagLog.add("Messenger", s)
     private fun go(n: Int) { step = n; stepAt = System.currentTimeMillis() }
@@ -177,6 +186,7 @@ object MsgDraft {
                 if (here() < 5_000L && rows.isEmpty()) return
                 log("3 名字對得上的有 ${rows.size} 個，請他自己點")
                 note(root)
+                if (inPocket()) return stop(if (rows.isEmpty()) "找不到「${j.who}」" else "叫「${j.who}」的有 ${rows.size} 個，要拿手機點")
                 byHand = true
                 stepAt = System.currentTimeMillis()
                 toast(s, if (rows.isEmpty()) "找不到完全一樣的名字，你點對的那個人" else "同名的有 ${rows.size} 個，你點對的那個人")
@@ -202,8 +212,9 @@ object MsgDraft {
                 log("5 對一次：字一樣=$ok 上面有這個名字=$name 傳送鈕=" + (send?.let { "有「${label(it)}」可按=${it.isClickable} " + place(it) } ?: "沒看到"))
                 if (send == null) note(root)
                 step = 0
-                if (!(ok && name && send != null)) { toast(s, "停在這裡，請你看一下對不對"); return }
+                if (!(ok && name && send != null)) return stop("打好了，可是對不上，請你看一下手機")
                 toast(s, "打好了。回 Claude 說「送出」才會傳")
+                lens(j, "說「送出」就傳，說「不要」就算了", 45_000L)
                 ready = j; readyAt = System.currentTimeMillis(); based = false
                 // 停兩秒半讓他看一眼，再回 Claude
                 holdUntil = System.currentTimeMillis() + 6_000L
@@ -236,6 +247,7 @@ object MsgDraft {
                 step = 0
                 holdUntil = System.currentTimeMillis() + 5_000L
                 toast(s, "送出去了")
+                lensSay("送出去了", "傳給 ${j.who}", 6_000L)
                 main.postDelayed({ if (!running) back?.invoke() }, 1_500L)
             }
         }
@@ -244,7 +256,15 @@ object MsgDraft {
     private val HINT = Regex("^(訊息|消息|Message|輸入訊息.*|Type a message.*)[….]*$", RegexOption.IGNORE_CASE)
 
     private fun stuck(s: AccessibilityService) { log("卡在第 $step 步"); root(s)?.let { note(it) }; stop("停在第 $step 步，沒做完") }
-    private fun stop(why: String) { step = 0; log("停止：$why"); svc?.let { toast(it, why) } }
+    private fun stop(why: String) {
+        step = 0; log("停止：$why"); svc?.let { toast(it, why) }
+        lensSay(why, "傳給 ${job?.who ?: ""} 的沒有送出", 8_000L)
+        // 口袋模式裡停在 Messenger 沒有人看得到，回 Claude
+        holdUntil = System.currentTimeMillis() + 5_000L
+        main.postDelayed({ if (!running && inPocket()) back?.invoke() }, 1_500L)
+    }
+    /** 現在是不是口袋模式（手機拿不到）。由 MirrorService 填。 */
+    var inPocket: () -> Boolean = { false }
     private fun toast(s: AccessibilityService, t: String) { try { Toast.makeText(s, t, Toast.LENGTH_LONG).show() } catch (_: Throwable) {} }
 
     // ───────── 看畫面 ─────────

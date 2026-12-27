@@ -3715,17 +3715,19 @@ class MirrorService : AccessibilityService() {
     private var draftWait = ""
     private var draftTop: Int? = null
 
-    /** 一個編號只做一次。口袋模式不做：手機在口袋裡打開 Messenger，布料會亂按到。 */
+    /** 一個編號只做一次。 */
     private fun handleDraft() {
         val j = scanDraft ?: return
         val done = Prefs.draftDone.split(",")
         if (j.id in done || MsgDraft.running) return
-        if (pocketView != null || !screenOn || !claudeOnScreen() || GlassesLink.callShowing() || PhotoAttach.running) {
-            if (draftWait != j.id) { draftWait = j.id; DiagLog.add("Messenger", "看到一份草稿（編號 ${j.id}），現在不做：" + (if (pocketView != null) "在口袋模式，離開口袋模式才做" else "手機在忙")) }
+        // 0.91.0：口袋模式也做。蓋在上面的那層還在，布料碰不到底下的 Messenger；鏡片上看得到傳給誰、寫什麼
+        if (!screenOn || !claudeOnScreen() || GlassesLink.callShowing() || PhotoAttach.running || GlassesLink.parked) {
+            if (draftWait != j.id) { draftWait = j.id; DiagLog.add("Messenger", "看到一份草稿（編號 ${j.id}），現在不做：" + (if (GlassesLink.parked) "鏡片在 Rokid 那邊" else "手機在忙")) }
             return
         }
         Prefs.draftDone = (done + j.id).filter { it.isNotEmpty() }.takeLast(30).joinToString(",")
         MsgDraft.back = { bringClaude(pocket = false) }
+        MsgDraft.inPocket = { pocketView != null }
         MsgDraft.start(this, j)
     }
 
