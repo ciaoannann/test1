@@ -550,8 +550,16 @@ class MirrorService : AccessibilityService() {
     private fun keepAlive() {
         try {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+            // 0.86.6（JJ 12-27 12:30「這通知可以一直擺在最上面那一欄嗎，像現在 Claude 就被擺在最上面」）：
+            // Android 只把「有底色的前景服務通知」排到最上面一區，而且重要性不能是最低。舊的類別是最低，建好之後程式不能調高，所以換一個新的。
+            // 不出聲、不震動、不跳出來，也註明不要轉到眼鏡這類別的裝置。
             nm.createNotificationChannel(
-                android.app.NotificationChannel("mirror_keep", "Claude 鏡像待命中", android.app.NotificationManager.IMPORTANCE_MIN)
+                android.app.NotificationChannel("mirror_top", "叫 Claude 的按鈕（常駐）", android.app.NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    setSound(null, null)
+                    enableVibration(false)
+                    enableLights(false)
+                    setShowBadge(false)
+                }
             )
             val open = android.app.PendingIntent.getActivity(
                 this, 10, Intent(this, MainActivity::class.java),
@@ -562,11 +570,17 @@ class MirrorService : AccessibilityService() {
                 this, 11, Intent(this, HeyActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION),
                 android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
             )
-            val n = android.app.Notification.Builder(this, "mirror_keep")
+            val n = android.app.Notification.Builder(this, "mirror_top")
                 .setSmallIcon(R.drawable.ic_stat_talk)
                 .setContentTitle("Claude 鏡像待命中")
                 .setContentText("點一下＝Hey Claude（開語音、進口袋模式）")
                 .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setLocalOnly(true)
+                .setShowWhen(false)
+                .setColor(0xFF1F5B3A.toInt())
+                .setColorized(true)
+                .setForegroundServiceBehavior(android.app.Notification.FOREGROUND_SERVICE_IMMEDIATE)
                 .setContentIntent(hey)
                 .addAction(android.app.Notification.Action.Builder(null, "叫 Claude", hey).build())
                 .addAction(android.app.Notification.Action.Builder(null, "打開 GlassTalk", open).build())
@@ -576,6 +590,7 @@ class MirrorService : AccessibilityService() {
             } else {
                 startForeground(4102, n)
             }
+            try { nm.deleteNotificationChannel("mirror_keep") } catch (_: Throwable) {}
             DiagLog.add("鏡像", "常駐通知已掛上（防止手機凍住 GlassTalk）")
         } catch (t: Throwable) {
             DiagLog.add("鏡像", "常駐通知掛不上：${t.javaClass.simpleName} ${(t.message ?: "").take(80)}")
