@@ -38,7 +38,7 @@ class LensLink(private val svc: HelperService) {
 
     companion object {
         const val PORT = 47820
-        const val VERSION = "0.37.3"
+        const val VERSION = "0.38.0"
         const val GREEN = 0xFF40FF5E.toInt()
         const val DIM = 0xFF1E8A32.toInt()
     }
@@ -742,8 +742,24 @@ class LensLink(private val svc: HelperService) {
                 m(1, 6, 1, 4); m(9, 6, 1, 4); m(2, 10, 1, 1); m(8, 10, 1, 1); m(3, 11, 5, 1)   // U 形托
                 m(5, 12, 1, 3); m(2, 15, 7, 1)                           // 腳
             }
+            // 0.38.0（JJ 12-27 13:07「我希望可以在鏡片上正確分出來」，13:11 看過圖）：語音開著、可是靜音中＝空心的麥克風加一條斜線。
+            // 什麼都沒畫＝語音沒開。斜線旁邊先擦掉一點，才看得清楚。
+            else if (c.optBoolean("mm")) {
+                x -= dp(4f)
+                x -= 11
+                fill.color = SC
+                fun m(l: Int, t: Int, rw: Int, rh: Int) = cv.drawRect((x + l).toFloat(), (iy + t).toFloat(), (x + l + rw).toFloat(), (iy + t + rh).toFloat(), fill)
+                m(4, 0, 3, 1); m(3, 1, 1, 8); m(7, 1, 1, 8); m(4, 9, 3, 1)
+                m(1, 6, 1, 4); m(9, 6, 1, 4); m(2, 10, 1, 1); m(8, 10, 1, 1); m(3, 11, 5, 1)
+                m(5, 12, 1, 3); m(2, 15, 7, 1)
+                line.color = Color.BLACK; line.strokeWidth = 3.4f
+                cv.drawLine((x - 1).toFloat(), (iy + 16).toFloat(), (x + 12).toFloat(), (iy - 1).toFloat(), line)
+                line.color = SC; line.strokeWidth = 1.7f
+                cv.drawLine((x - 1).toFloat(), (iy + 16).toFloat(), (x + 12).toFloat(), (iy - 1).toFloat(), line)
+                x -= 2          // 斜線會伸出來一點，扇形讓開
+            }
             if (temple) {
-                x -= if (c.optBoolean("mic")) 3 else 4   // 0.21.0：扇形到麥克風收緊（畫面上 5 格→3 格）；麥克風到口袋維持 5 格
+                x -= if (c.optBoolean("mic") || c.optBoolean("mm")) 3 else 4   // 0.21.0：扇形到麥克風收緊（畫面上 5 格→3 格）；麥克風到口袋維持 5 格
                 x -= 19
                 fill.color = SC
                 for (ry in WIFI.indices) for (rx in 0 until 19) if (WIFI[ry][rx] == '#')
