@@ -657,7 +657,7 @@ class MirrorService : AccessibilityService() {
         PhoneLook.check(applicationContext)
         LensRec.say = { t -> main.post { try { android.widget.Toast.makeText(this, t, android.widget.Toast.LENGTH_LONG).show() } catch (_: Throwable) {} } }
         LensVoice.onRec = { on ->
-            if (on) LensRec.start(applicationContext)
+            if (on) { LensRec.start(applicationContext); recPocket() }
             else if (LensRec.since == 0L) DiagLog.add("錄鏡片", "現在沒有在錄，這句不用做")
             else LensRec.stop(applicationContext)
         }
@@ -2596,6 +2596,19 @@ class MirrorService : AccessibilityService() {
         tapTimes.clear()
         if (GlassesLink.parked) doTripleToggle(false, now) else if (micHold) voiceUnmute(how)
         openVoice(how)
+    }
+
+    /**
+     * 0.94.1（JJ 12-27 17:00「錄鏡片應該就要自動處理到那個啊，口袋模式啊」）：說「錄鏡片」就自己把 Claude 叫出來、進口袋模式。
+     * 人在 Rokid 那邊就不動，錄的就是 Rokid 的畫面。靜音中的話照樣靜音，不幫他打開（所以不走 allIn）。
+     */
+    private fun recPocket() {
+        val mode = audioMode()
+        if (GlassesLink.parked || TalkState.running || Prefs.glassesOff || GlassCamera.on || GlassesLink.callShowing() ||
+            mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_RINGTONE) return
+        if (pocketView != null && claudeOnScreen()) return
+        lastToggleAt = System.currentTimeMillis()
+        openVoice("錄鏡片")
     }
 
     /** 手機亮起來 → 解鎖了 → Claude 在最前面 → 語音開著 → 口袋模式。哪一步本來就好了就跳過。 */

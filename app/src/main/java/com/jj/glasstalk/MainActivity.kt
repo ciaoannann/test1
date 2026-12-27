@@ -83,7 +83,7 @@ class MainActivity : Activity() {
             fun face() { b.text = if (LensRec.since != 0L) "停止錄鏡片，把影片拿回來" else "錄鏡片（最長五分鐘）" }
             face()
             LensRec.onChange = { runOnUiThread { face() } }
-            b.setOnClickListener { if (LensRec.since != 0L) { tapped("停止錄鏡片"); LensRec.stop(applicationContext) } else { tapped("錄鏡片"); LensRec.start(applicationContext) } }
+            b.setOnClickListener { if (LensRec.since != 0L) { tapped("停止錄鏡片"); LensRec.stop(applicationContext) } else { tapped("錄鏡片"); LensVoice.onRec?.invoke(true) ?: LensRec.start(applicationContext) } }
         }
         findViewById<Button>(R.id.btn_trust).let { b ->
             b.visibility = if (Prefs.trustPage.isNotEmpty()) View.VISIBLE else View.GONE
