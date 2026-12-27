@@ -10,9 +10,11 @@ import java.util.zip.ZipFile
  * 順便記下配對過的裝置各自是哪一類、現在連著沒（名字只留前三個字）。看完把暫存的檔刪掉。
  */
 object GmsLook {
-    private const val ID = "1227g1"
+    private const val ID = "1227g2"
     private const val GMS = "com.google.android.gms"
-    private const val MAX = 300
+    private const val MAX = 900
+    /** 第一輪找到的：gwnv 把裝置排成清單，gwis.e 是「不給選」的類別，gwnk 畫那一列。這輪把這幾個整個看完，連它們叫到的也看。 */
+    private val WANT = listOf("gwnv", "gwnm", "gwis", "gwnk")
 
     private fun put(t: String) = DiagLog.add("查清單", t.take(200))
     private fun root(cmd: String): String {
@@ -27,7 +29,7 @@ object GmsLook {
     fun once(ctx: Context) {
         if (Prefs.gmsLook == ID) return
         Thread {
-            try { Thread.sleep(35_000L); devices(ctx); code(ctx); Prefs.gmsLook = ID; put("看完了") }
+            try { Thread.sleep(35_000L); code(ctx); Prefs.gmsLook = ID; put("看完了") }
             catch (t: Throwable) { put("中斷：${t.javaClass.simpleName} ${(t.message ?: "").take(80)}") }
         }.start()
     }
@@ -68,8 +70,8 @@ object GmsLook {
                     for (e in it.entries()) {
                         if (!e.name.endsWith(".dex")) continue
                         val b = it.getInputStream(e).readBytes()
-                        if (!has(b, "getBondedDevices")) continue
-                        val trust = has(b, "trustagent")
+                        if (!has(b, "trustable_device") && !has(b, "TrustableDevice")) continue
+                        val trust = has(b, "trustable_device")
                         put("${File(a).name.take(24)} ${e.name} ${b.size / 1024}KB 有讀配對清單，提到 trustagent=$trust")
                         if (!trust || lines > MAX) continue
                         val f = File(dir, "x.dex"); f.writeBytes(b); f.setReadable(true, false)
@@ -104,9 +106,8 @@ object GmsLook {
             for (l in s) {
                 val k = l.indexOf('|'); if (k < 0) continue
                 val t = l.substring(k + 1).trim()
-                if (t.startsWith("[")) { flush(); name = t.substringAfter("] ").take(150); continue }
-                if (cur.size < 90 && !t.contains(": nop") && !t.contains(": move-result") ) cur.add(t.substringBefore(" // ").take(170))
-                if (t.contains("BluetoothAdapter;.getBondedDevices") || t.contains("BluetoothDevice;.getBluetoothClass") || t.contains("BluetoothClass;.")) keep = true
+                if (t.startsWith("[")) { flush(); name = t.substringAfter("] ").take(150); val k0 = name.substringBefore('.'); val k1 = name.substringBefore(':').substringBeforeLast('.'); keep = k0 in WANT || Regex("gw[in][a-z]").matches(k0) || k1.endsWith("TrustableDevice"); continue }
+                if (cur.size < 260 && !t.contains(": nop") && !t.contains(": move-result") ) cur.add(t.substringBefore(" // ").take(170))
             }
         }
         flush(); pr.waitFor()
