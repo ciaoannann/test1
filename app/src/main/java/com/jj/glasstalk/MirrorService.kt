@@ -3724,7 +3724,7 @@ class MirrorService : AccessibilityService() {
         if (!skipOwnText || cardText != null) {
             val text = cardText ?: node.text?.toString()?.trim()
             if (text != null && (cardText != null || (LensImage.name(text) == null && PhoneLook.parse(text) == null && MsgDraft.parse(text) == null)) && cardMark(node, cls, text)) {
-                if (shape.length < 1500) shape.append(" 卡片指令:").append(cardText.length)
+                if (shape.length < 1500) shape.append(" 卡片指令:").append(text.length)
             } else if (text != null && cardText == null && LensImage.name(text) != null) {
                 // 「鏡片圖：名字」那一行：不當字幕，記下名字，掃完去抓圖。
                 scanImage = LensImage.name(text)
