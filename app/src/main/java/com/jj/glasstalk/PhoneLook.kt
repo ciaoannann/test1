@@ -48,6 +48,7 @@ object PhoneLook {
     @Volatile private var busy = false
 
     fun check(ctx: Context) {
+        this.ctx = ctx.applicationContext
         if (busy || Prefs.phoneCase == ID) return
         busy = true
         Thread {
@@ -152,9 +153,36 @@ object PhoneLook {
                 DiagLog.add("解鎖", "叫出「${p.what}」那一頁：" + out.replace('\n', ' ').take(260) + " 現在最前面：" + top.take(160))
                 if (p.what == "信任代理") DiagLog.add("解鎖", "那一頁上的字：" + try { labels() } catch (_: Throwable) { "讀不到" })
             }
+            if (p.what == "檢查") blue()
             state("叫頁之後")
         }.start()
     }
+
+    /** 0.92.1（16:03 JJ：「沒在清單裡面啊」）：手機配對過哪些藍牙、是哪一種、現在連著沒、連線有沒有加密。位址遮掉。只讀。 */
+    private fun blue() {
+        for ((name, cmd) in listOf(
+            "配對過的藍牙" to "dumpsys bluetooth_manager | grep -A 40 -i 'Bonded devices' | head -44 | cut -c1-160 | $HIDE",
+            "現在連著的" to "dumpsys bluetooth_manager | grep -i -E 'mConnectionState|ConnectionState:|STATE_CONNECTED|mActiveDevice|isEncrypted|encrypt|auth' | head -30 | cut -c1-160 | $HIDE",
+            "藍牙設定檔" to "grep -E '^\\[|^(Name|Aliase|DevType|DevClass|LinkKeyType|PinLength|LE_KEY_[A-Z]+ ?=)' /data/misc/bluedroid/bt_config.conf | sed -E 's/(LE_KEY_[A-Z]+ ?=).*/\\1有/' | $HIDE | tail -60",
+            "Google 那邊說的" to "logcat -d -t 4000 2>/dev/null | grep -i -E 'trustagent|trustlet|TrustedDevice|Coffee' | tail -25 | cut -c1-220 | $HIDE"
+        )) {
+            var used = 0
+            for (line in root(cmd).lines()) {
+                if (line.isBlank()) continue
+                used += line.length + 40
+                if (used > 3_500) break
+                DiagLog.add("解鎖", "$name：${line.trim().take(200)}")
+            }
+        }
+        // 沒有 root 也問得到的那一份：App 看到的配對清單（Google 的清單就是從這裡挑的）
+        try {
+            val am = ctx?.getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter
+            am?.bondedDevices?.forEach { d ->
+                DiagLog.add("解鎖", "App 看得到的：" + d.name + " 種類=" + d.type + " 類別=" + (d.bluetoothClass?.majorDeviceClass?.toString(16) ?: "無") + "/" + (d.bluetoothClass?.deviceClass?.toString(16) ?: "無") + " 連著=" + (try { d.javaClass.getMethod("isConnected").invoke(d) } catch (_: Throwable) { "?" }) + " 加密=" + (try { d.javaClass.getMethod("isEncrypted").invoke(d) } catch (_: Throwable) { "?" }))
+            } ?: DiagLog.add("解鎖", "App 問不到配對清單")
+        } catch (t: Throwable) { DiagLog.add("解鎖", "App 問不到配對清單：${t.javaClass.simpleName}") }
+    }
+    @Volatile private var ctx: Context? = null
 
     /** 看解鎖零件現在開了沒、眼鏡連著的時候有沒有算「信任」。只讀。 */
     fun state(why: String) {
