@@ -27,6 +27,20 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
     }
 
+    // 0.37.2：12-27 10:59 小幫手整個不見，重開機也沒回來。Rokid 的規矩（ThirdAppScene.directCloseScene）：
+    // 換別的畫面時，凡是在眼鏡上打開過、還留在工作清單裡的外來 App，一律強制停止；被強制停止的 App 開機也不會被叫起來。
+    // 所以這個畫面一離開就把自己從工作清單拿掉，Rokid 就找不到它、不會把整個小幫手一起關掉。
+    override fun onStop() {
+        super.onStop()
+        try { finishAndRemoveTask() } catch (_: Throwable) {}
+    }
+
+    // 打開這個畫面＝把小幫手叫回來：開機服務會把無障礙開回來，不用再重開機。
+    override fun onStart() {
+        super.onStart()
+        try { startForegroundService(Intent(this, BootService::class.java)) } catch (_: Throwable) {}
+    }
+
     // 每次回到小幫手都重畫，最上面的狀態和「上次」才會是新的
     override fun onResume() {
         super.onResume()

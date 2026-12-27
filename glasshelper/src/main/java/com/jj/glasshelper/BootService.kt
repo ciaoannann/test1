@@ -106,6 +106,13 @@ class BootService : Service() {
         return true
     }
 
+    /** 小幫手自己前幾次是怎麼結束的（系統記的：當掉、被強制停止、更新…），開起來的時候跟手機說一次。 */
+    private fun lastEnds(): String = try {
+        val am = getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        val f = SimpleDateFormat("MM-dd HH:mm:ss", Locale.US)
+        am.getHistoricalProcessExitReasons(packageName, 0, 4).joinToString("; ") { "${f.format(Date(it.timestamp))} reason=${it.reason} ${(it.description ?: "").take(40)}" }
+    } catch (_: Throwable) { "" }
+
     private fun getprop(k: String): String = try {
         val p = Runtime.getRuntime().exec(arrayOf("getprop", k))
         p.inputStream.bufferedReader().use { it.readText().trim() }
@@ -187,6 +194,9 @@ class BootService : Service() {
         var okPort = 0       // 上次敲得開的埠
         var skip = 0
         var told = ""
+        var goneAt = 0L      // 小幫手的無障礙服務從什麼時候開始不見
+        var revived = 0
+        var ends = lastEnds()
         while (running) {
             try {
                 val write = canWrite()
@@ -205,7 +215,18 @@ class BootService : Service() {
                         Settings.Secure.putString(contentResolver, "enabled_accessibility_services", if (cur.isBlank()) me else "$cur:$me")
                         Settings.Secure.putInt(contentResolver, "accessibility_enabled", 1)
                         log("無障礙被關掉了，已開回來")
-                    }
+                    } else if (HelperService.running == null) {
+                        // 名單裡有、服務卻不在（當掉過的無障礙服務，系統不會自己叫回來）：滿 30 秒就關掉再開一次，最多三次
+                        val t = android.os.SystemClock.elapsedRealtime()
+                        if (goneAt == 0L) goneAt = t
+                        else if (t - goneAt > 30_000L && revived < 3) {
+                            revived++; goneAt = 0L
+                            log("無障礙開著、服務卻不在，關掉再開（第 $revived 次）")
+                            Settings.Secure.putString(contentResolver, "enabled_accessibility_services", cur.split(':').filter { ComponentName.unflattenFromString(it)?.flattenToString() != me }.joinToString(":"))
+                            Thread.sleep(1500)
+                            Settings.Secure.putString(contentResolver, "enabled_accessibility_services", cur)
+                        }
+                    } else { goneAt = 0L; revived = 0 }
                 }
                 val port = getprop("service.adb.tls.port").toIntOrNull()?.takeIf { it > 0 } ?: nsdPort
                 // 0.36.1：設定寫著「開」，不代表門真的開著。在 Hi Rokid 把眼鏡的 ADB 調試關掉再打開，偵錯程式會重新起來，
@@ -237,6 +258,7 @@ class BootService : Service() {
                 }
                 val state = "wifi=$wifi 無線偵錯=$on2 埠=$port 有人應=$open 權限=$write"
                 if (state != told && tell("adb on=$on2 port=$port open=$open wifi=$wifi write=$write")) told = state
+                if (ends.isNotEmpty() && tell("last ends: $ends")) ends = ""
                 if (n % 30 == 0) lastLine = ""
                 log(state)
                 if (open && wifi) {

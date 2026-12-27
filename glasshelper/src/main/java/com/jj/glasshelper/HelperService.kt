@@ -27,7 +27,8 @@ class HelperService : AccessibilityService() {
 
         fun note(c: Context, s: String) {
             // 0.37.1：以前只寫在眼鏡上，手機跟 Claude 都看不到卡在哪一步。也送一份給手機（配對碼本身從來不寫在這裡）。
-            try { running?.lens?.send("NOTE auto: " + s.replace('\n', ' ').take(200)) } catch (_: Throwable) {}
+            // 「畫面上有：」後面是鏡片上的字，只留在眼鏡，不送；按鍵計數、連線那種太吵，也不送。
+            if (!s.startsWith("鏡")) try { running?.lens?.send("NOTE auto: " + s.substringBefore("畫面上有").replace('\n', ' ').take(120)) } catch (_: Throwable) {}
             c.getSharedPreferences("helper", Context.MODE_PRIVATE).edit().putString("last", s).apply()
         }
     }
