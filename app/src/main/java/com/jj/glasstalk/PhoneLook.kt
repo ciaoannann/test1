@@ -1,0 +1,140 @@
+package com.jj.glasstalk
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import java.util.concurrent.TimeUnit
+
+/**
+ * 0.88.4（12-27 14:07，JJ：「你現在翻翻看有沒有吧」）：手機裡有沒有「延長解鎖」（以前叫 Smart Lock）。
+ * 大陸版小米把設定裡的入口拿掉了。這裡只看一次、只看不改：系統有沒有這個零件、Google 服務有沒有帶、
+ * 那一頁叫什麼名字、鎖定畫面認不認它。藍牙位址遮掉才寫進紀錄，鎖的密碼資料庫不碰。
+ *
+ * 找得到那一頁，主畫面才會多一顆「打開延長解鎖那一頁」，由 JJ 自己按、自己在裡面設。
+ */
+object PhoneLook {
+    private const val ID = "1227lock1"
+    private const val ACT_AGENT = "android.service.trust.TrustAgentService"
+    private const val GMS = "com.google.android.gms"
+    private const val HIDE = "sed -E 's/([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}/(位址)/g'"
+
+    private val LOOKS = listOf(
+        "系統" to "for k in ro.miui.ui.version.name ro.build.version.incremental ro.build.version.release ro.build.version.security_patch ro.miui.region ro.product.mod_device; do echo \"\$k=\$(getprop \$k)\"; done",
+        "解鎖零件現在的樣子" to "dumpsys trust 2>&1 | cut -c1-190 | head -45 | $HIDE",
+        "有哪些解鎖零件" to "cmd package query-services --components -a $ACT_AGENT 2>&1 | head -12",
+        "Google 服務版本" to "dumpsys package $GMS | grep -E 'versionName|firstInstall|lastUpdate' | head -4",
+        "Google 服務裡跟它有關的" to "dumpsys package $GMS | grep -i -o -E '[A-Za-z0-9_./]*trustagent[A-Za-z0-9_./]*' | sort -u | head -30",
+        "手機支援的功能" to "pm list features | grep -i -E 'lock|trust|face|finger' | head -12",
+        "設定裡藏著的頁" to "for p in \$(pm path com.android.settings | cut -d: -f2); do unzip -p \$p 'classes*.dex' 2>/dev/null | grep -a -o -i -E 'com/android/settings/[A-Za-z0-9_/]*(trustagent|smartlock|bluetoothunlock|bluetoothdeviceinfo)[A-Za-z0-9_/]*'; done | sort -u | head -30",
+        "鎖定畫面認不認" to "for p in \$(pm path com.android.systemui | cut -d: -f2); do unzip -p \$p 'classes*.dex' 2>/dev/null | grep -a -o -E 'getUserHasTrust|getUserCanSkipBouncer|onTrustManagedChanged|onTrustGrantedWithFlags|lock_screen_lock_after_timeout|power_button_instantly_locks|[A-Za-z]*Ble[A-Za-z]*Unlock[A-Za-z]*'; done | sort | uniq -c | sort -rn | head -24",
+        "系統核心裡的零件" to "for p in /system/framework/services.jar /system_ext/framework/miui-services.jar /system/system_ext/framework/miui-services.jar; do [ -f \$p ] && unzip -p \$p 'classes*.dex' 2>/dev/null | grep -a -o -E 'com/android/server/trust/[A-Za-z]+'; done | sort -u | head -20",
+        "鎖的設定" to "for k in lock_screen_lock_after_timeout bluetooth_unlock_status bluetooth_address_to_unlock bluetooth_name_to_unlock; do echo \"\$k=\$(settings get secure \$k)\"; done | $HIDE; echo \"screen_off_timeout=\$(settings get system screen_off_timeout)\"",
+        "鎖現在的狀態" to "dumpsys window policy | grep -i -E 'showing=|secure=|trust|inputRestricted' | cut -c1-160 | head -10",
+        "有沒有人管著鎖" to "dumpsys device_policy | grep -i -E 'keyguard|trust|maximumTimeToLock' | cut -c1-160 | head -10",
+        "root 跟外掛" to "su -v 2>&1 | head -1; ls /data/adb/modules 2>&1 | head -20; pm list packages | grep -i -E 'lsposed|customiuizer|xposed|cemiuiler|hyperceiler|magisk|kernelsu|apatch' | head"
+    )
+
+    /** 沒有網頁版說明：這幾個名字是別人在小米上叫出來過的（xda、xiaomi.eu），從新到舊。 */
+    private val KNOWN = listOf(
+        "$GMS.trustagent.GoogleTrustAgentPersonalUnlockingSettings",
+        "$GMS.auth.trustagent.GoogleTrustAgentPersonalUnlockingSettings",
+        "$GMS.trustagent.GoogleTrustAgentTrustedDevicesSettings",
+        "$GMS.auth.trustagent.GoogleTrustAgentTrustedDevicesSettings",
+        "$GMS.trustagent.TrustedDevicesIntroActivity",
+        "$GMS.trustagent.TrustAgentSearchEntryPointActivity"
+    )
+
+    @Volatile private var busy = false
+
+    fun check(ctx: Context) {
+        if (busy || Prefs.phoneCase == ID) return
+        busy = true
+        Thread {
+            try {
+                Thread.sleep(15_000L)
+                DiagLog.add("查解鎖", "開始翻（只看不改）")
+                for ((name, cmd) in LOOKS) write(name, root(cmd))
+                val page = pages(ctx)
+                Prefs.trustPage = page
+                write("那一頁", if (page.isEmpty()) "找不到" else "找到了：$page")
+                Prefs.phoneCase = ID
+                DiagLog.add("查解鎖", "看完了")
+            } catch (t: Throwable) {
+                DiagLog.add("查解鎖", "中斷：${t.javaClass.simpleName}")
+            } finally {
+                busy = false
+            }
+        }.start()
+    }
+
+    private fun write(name: String, out: String) {
+        if (out.isBlank()) { DiagLog.add("查解鎖", "$name：（空的）"); return }
+        var used = 0
+        for (line in out.lines()) {
+            if (line.isBlank()) continue
+            used += line.length + 40
+            if (used > 3_000) { DiagLog.add("查解鎖", "$name：（後面還有，太長不寫）"); break }
+            DiagLog.add("查解鎖", "$name：${line.trim().take(200)}")
+        }
+    }
+
+    private fun root(cmd: String): String = try {
+        val p = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
+        val sb = StringBuffer()
+        val t = Thread { try { sb.append(p.inputStream.bufferedReader().readText()) } catch (_: Throwable) {} }
+        t.start()
+        if (!p.waitFor(40, TimeUnit.SECONDS)) { p.destroyForcibly(); sb.append("\n（超過 40 秒，不等了）") }
+        t.join(1_000)
+        sb.toString().trim()
+    } catch (e: Throwable) {
+        "（問不到：${e.javaClass.simpleName}）"
+    }
+
+    /** 先問系統「這個零件自己說它的設定頁是哪一頁」，再對照別人用過的名字。回傳「套件/頁」，沒有就空的。 */
+    private fun pages(ctx: Context): String {
+        val pm = ctx.packageManager
+        val found = LinkedHashSet<String>()
+        try {
+            @Suppress("DEPRECATION")
+            val list = pm.queryIntentServices(Intent(ACT_AGENT), PackageManager.GET_META_DATA or PackageManager.MATCH_DISABLED_COMPONENTS)
+            for (r in list) {
+                val si = r.serviceInfo ?: continue
+                var page = ""
+                try {
+                    si.loadXmlMetaData(pm, "android.service.trust.trustagent")?.use { x ->
+                        while (x.next() != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+                            if (x.eventType != org.xmlpull.v1.XmlPullParser.START_TAG) continue
+                            for (i in 0 until x.attributeCount) if (x.getAttributeName(i) == "settingsActivity") page = x.getAttributeValue(i) ?: ""
+                        }
+                    }
+                } catch (_: Throwable) {}
+                write("零件", "${si.packageName}/${si.name} 開著=${si.enabled} 設定頁=${page.ifEmpty { "沒寫" }}")
+                if (si.packageName == GMS && page.isNotEmpty())
+                    found.add(if (page.contains('/')) page else "$GMS/$page")
+            }
+        } catch (t: Throwable) {
+            write("零件", "問不到：${t.javaClass.simpleName}")
+        }
+        for (k in KNOWN) {
+            try {
+                val a = pm.getActivityInfo(ComponentName(GMS, k), PackageManager.MATCH_DISABLED_COMPONENTS)
+                write("Google 的頁", "$k 開著=${a.enabled} 外面叫得動=${a.exported}")
+                found.add("$GMS/$k")
+            } catch (_: Throwable) {}
+        }
+        return found.firstOrNull { it.matches(Regex("[A-Za-z0-9_.]+/[A-Za-z0-9_.]+")) } ?: ""
+    }
+
+    /** JJ 自己按：把那一頁叫出來。只是打開，裡面要不要設由他決定。 */
+    fun open(done: (Boolean) -> Unit) {
+        val page = Prefs.trustPage
+        if (page.isEmpty()) { done(false); return }
+        Thread {
+            val out = root("am start -n $page")
+            val ok = !out.contains("Error") && !out.contains("Exception") && !out.contains("問不到")
+            DiagLog.add("查解鎖", "打開延長解鎖那一頁：" + (if (ok) "叫出來了" else "叫不出來") + "（" + out.replace('\n', ' ').take(160) + "）")
+            done(ok)
+        }.start()
+    }
+}

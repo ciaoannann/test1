@@ -79,6 +79,13 @@ class MainActivity : Activity() {
         }
         findViewById<Button>(R.id.btn_teach).setOnClickListener { tapped("讓 Claude 看懂畫面"); onTeachClicked() }
         findViewById<Button>(R.id.btn_photo).setOnClickListener { tapped("把最新的 Rokid 照片帶進通話"); onPhotoClicked() }
+        findViewById<Button>(R.id.btn_trust).let { b ->
+            b.visibility = if (Prefs.trustPage.isNotEmpty()) View.VISIBLE else View.GONE
+            b.setOnClickListener {
+                tapped("打開延長解鎖那一頁")
+                PhoneLook.open { ok -> runOnUiThread { if (!ok) toast("這一頁叫不出來，我從紀錄看原因") } }
+            }
+        }
         btnTalk.setOnClickListener { onTalkClicked() }
         btnSkip.setOnClickListener {
             if (TalkState.running) startService(TalkService.intent(this, TalkService.ACTION_SKIP))

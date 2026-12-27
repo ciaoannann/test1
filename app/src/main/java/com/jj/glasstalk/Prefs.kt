@@ -253,6 +253,14 @@ object Prefs {
         get() = sp.getString("glass_case", "") ?: ""
         set(v) = sp.edit().putString("glass_case", v).apply()
 
+    /** 手機有沒有「延長解鎖」查過了沒（只查一次），跟找到的那一頁。見 PhoneLook。 */
+    var phoneCase: String
+        get() = sp.getString("phone_case", "") ?: ""
+        set(v) = sp.edit().putString("phone_case", v).apply()
+    var trustPage: String
+        get() = sp.getString("trust_page", "") ?: ""
+        set(v) = sp.edit().putString("trust_page", v).apply()
+
     /** 控制中心裡有沒有「叫 Claude」那顆，見 HeyTile。 */
     var tileAdded: Boolean
         get() = sp.getBoolean("tile_added", false)

@@ -91,6 +91,13 @@
         android:text="回到 Claude App" />
 
     <Button
+        android:id="@+id/btn_trust"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:visibility="gone"
+        android:text="打開延長解鎖那一頁" />
+
+    <Button
         android:id="@+id/btn_photo"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

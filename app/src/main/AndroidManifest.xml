@@ -34,6 +34,10 @@
         <package android:name="com.rokid.sprite.aiapp" />
         <package android:name="com.anthropic.claude" />
         <package android:name="com.google.android.gm" />
+        <package android:name="com.google.android.gms" />
+        <intent>
+            <action android:name="android.service.trust.TrustAgentService" />
+        </intent>
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
