@@ -67,6 +67,8 @@ object LensVoice {
     // 一定要整句乾淨、只有這兩個字（12-26 21:17 JJ 決定的），前後多了別的字都不算
     private val ASK = Regex(PRE + "(傳|传|發|发)(一?個|则|則)?(訊息|讯息|信息|訊|讯|簡訊|messenger)" + END)
     private val HEY = Regex("^(hey|hi|嘿|嗨|黑|嗐)(claude|cloud|clout|cloude|clode|clawd|克勞德|克勞|克拉|克羅德|靠)$")
+    // 0.99.16：Claude 常把「Hey Claude」寫成「可以 cloud」（12-27 21:04 JJ 連三次都是）。中間、前後有別的字或逗號的不算
+    private val HEY2 = Regex("^\\s*可以 ?(cloud|claude|clout|clode)[\\s，,。.！!]*$", RegexOption.IGNORE_CASE)
     private val REC_ON = Regex(PRE + "(開始|來)?錄(一下|製)?" + WHAT + END)
     private val REC_OFF = Regex(PRE + "(先)?(停止|停|結束|不要|不用)(再)?(錄(影片?|製|" + WHAT + ")?|" + WHAT + "錄影)" + END + "|" + PRE + "(" + WHAT + ")?錄(好|完)" + END)
     private val HEAD = Regex(PRE + "(配|眼|重|再|口|扣|進|用|顯示|打開|開啟|關|收|隱藏|去|取|趣|到|回|切|退|換|先|靜|禁|淨|竟|敬|把|麥|不要|不用|停|別|暫).*$")
@@ -81,7 +83,7 @@ object LensVoice {
         val t = plain(text)
         if (t.length in 3..10 && MUTE_FIRST.containsMatchIn(text) && !t.contains("收音")) return Cmd.MUTE
         if (t.length > 24) return null
-        return if (ON.matches(t)) Cmd.SHOW else if (OFF.matches(t)) Cmd.HIDE else if (LEAVE.matches(t)) Cmd.LEAVE else if (MUTE.matches(t)) Cmd.MUTE else if (POCKET.matches(t)) Cmd.POCKET else if (PAIR.matches(t)) Cmd.PAIR else if (MSGR.matches(t)) Cmd.MESSENGER else if (HEY.matches(t)) Cmd.HEY else if (ASK.matches(t)) Cmd.MSG_ASK else if (REC_ON.matches(t)) Cmd.REC_ON else if (REC_OFF.matches(t)) Cmd.REC_OFF
+        return if (ON.matches(t)) Cmd.SHOW else if (OFF.matches(t)) Cmd.HIDE else if (LEAVE.matches(t)) Cmd.LEAVE else if (MUTE.matches(t)) Cmd.MUTE else if (POCKET.matches(t)) Cmd.POCKET else if (PAIR.matches(t)) Cmd.PAIR else if (MSGR.matches(t)) Cmd.MESSENGER else if (HEY.matches(t) || HEY2.matches(text)) Cmd.HEY else if (ASK.matches(t)) Cmd.MSG_ASK else if (REC_ON.matches(t)) Cmd.REC_ON else if (REC_OFF.matches(t)) Cmd.REC_OFF
             else if (cutOk() && LEAVE_CUT.matches(t)) Cmd.LEAVE else null
     }
 
