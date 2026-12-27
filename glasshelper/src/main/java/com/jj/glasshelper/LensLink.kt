@@ -38,7 +38,7 @@ class LensLink(private val svc: HelperService) {
 
     companion object {
         const val PORT = 47820
-        const val VERSION = "0.40.1"
+        const val VERSION = "0.40.2"
         const val GREEN = 0xFF40FF5E.toInt()
         const val DIM = 0xFF1E8A32.toInt()
     }
@@ -191,7 +191,7 @@ class LensLink(private val svc: HelperService) {
                 "HIDE" -> ui.post { hide("asked") }
                 "PAIR" -> ui.post { svc.openPair() }
                 // 訊息框讓開：要 JJ 看過圖說好才打開，手機沒說 ON 就跟以前一樣
-                "BOX" -> { boxOn = w.getOrNull(1) == "ON"; if (!boxOn) ui.post { msg.stop("switched off") } }
+                "BOX" -> { boxOn = w.getOrNull(1) == "ON"; w.getOrNull(2)?.toLongOrNull()?.let { msg.plainMs = it + 700L }; if (!boxOn) ui.post { msg.stop("switched off") } }
                 "CAM" -> when (w.getOrNull(1)) {
                     "OPEN" -> ui.post { hide("camera"); cam.open() }
                     "CLOSE" -> ui.post { cam.close("asked") }

@@ -30,6 +30,13 @@ class MsgBox(private val onHold: (Boolean, String) -> Unit) {
     private var since = 0L
     private var seen = false     // 有問到過「還在」，才能相信之後的「不在了」
 
+    /**
+     * 0.40.2：Hi Rokid 裡「顯示時長」設幾秒（手機查到了會送過來）。12-27 17:25 JJ 設 10 秒，我們照 5 秒算，太早回來，後面四秒被蓋住。
+     * 多留 0.7 秒給進出的動畫。框已經在鏡片上的時候送來，這一次就照新的算。
+     */
+    @Volatile var plainMs = PLAIN_MS
+        set(v) { field = v.coerceIn(2_000L, MAX_MS - 1_000L) }
+
     val holding get() = since != 0L
 
     /** 主執行緒叫。 */
@@ -51,7 +58,7 @@ class MsgBox(private val onHold: (Boolean, String) -> Unit) {
             val ms = SystemClock.uptimeMillis() - since
             val there = try { win?.refresh() ?: false } catch (_: Throwable) { false }
             if (there) seen = true
-            val over = if (seen) !there else ms >= PLAIN_MS
+            val over = if (seen) !there else ms >= plainMs
             if (over || ms >= MAX_MS) { stop("${ms}ms ${if (seen) "seen" else "timer"}"); return }
             h.postDelayed(this, TICK)
         }
