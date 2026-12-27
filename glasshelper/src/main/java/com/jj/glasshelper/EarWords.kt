@@ -38,6 +38,11 @@ object EarWords {
     private val RX6 = Regex("^$FILL(?:$HEI|$HAI) K (?:AH|IH|EH|ER|UH) (?:L|N(?: [DLTN])?) (?:AW|AO|OW|AA|AH)(?: (?:D|T|DH|N|L|R)(?: (?:AH|IH|ER))?)?$BACK$TAIL$")
     // 0.35.1：JJ 12-26 20:29:23 在桌面說的，L 聽成 R：[HH EY1 K R AW1 D]
     private val RX7 = Regex("^$FILL(?:$HEI|$HAI) (?:K|G) R (?:AW|AO|OW)(?: (?:D|T|DH))?$BACK$TAIL$")
+    // 0.44.1：12-27 JJ 鎖著手機試小幽靈，真的講過、沒認到的兩種：
+    // 21:04:54 [āi k è l ǎo sh ī]（Claude 聽成「克老師」）、21:05:33 [AH0 K R AW1 D]（Hey 的頭被吃掉，只剩一個輕輕的音）。
+    // 只收整句就是這樣的；前面完全沒有音的「Cloud」還是不算。拿以前 4897 句辨識結果對過，沒有一句被誤認
+    private val RX8 = Regex("^$FILL(?:$HEI|$HAI) k (?:e|uo|u) l (?:ao|ou|uo) (?:sh|s|x|zh) i$")
+    private val RX9 = Regex("^(?:AH|EH|UH|IH|ER|AE) K (?:L|R) (?:AW|AO|OW) (?:D|T|DH)$")
     // 12-26 21:17 JJ 決定：前面黏了別的字就不算（「干净一点，别连到别的字比较好」）。一定要整句乾淨才認，不要放寬
     private val NEAR2 = Regex("^$FILL(?:$HEI|$HAI) [kKg] .*$")
 
@@ -51,7 +56,7 @@ object EarWords {
 
     fun hit(t: String): Boolean {
         val f = fold(t)
-        if (RX2.matches(f) || RX3.matches(f) || RX5.matches(f) || RX6.matches(f) || RX7.matches(f)) return true
+        if (RX2.matches(f) || RX3.matches(f) || RX5.matches(f) || RX6.matches(f) || RX7.matches(f) || RX8.matches(f) || RX9.matches(f)) return true
         if (RX4.matches(f) && !DENY.containsMatchIn(f)) return true
         if (!RX.matches(f) || DENY.containsMatchIn(f)) return false
         // 「會…的」是第四聲，「回」是第二聲：後半是中文腔的時候，要「回」才算（會考的、會靠的不算）
