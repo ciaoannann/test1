@@ -662,6 +662,7 @@ class MirrorService : AccessibilityService() {
             else LensRec.stop(applicationContext)
         }
         LensRec.resume(applicationContext)
+        ProbeLook.once(applicationContext)
         LensVoice.onMessenger = { main.post { openMessenger("用講的") } }
         // 只這一次：JJ 14:12「我畫面開著，你試試吧，我現在畫面放在桌面上」
         if (Prefs.msgDemo != "1227m") { Prefs.msgDemo = "1227m"; main.postDelayed({ openMessenger("裝好之後示範一次") }, 6_000L) }
@@ -686,6 +687,7 @@ class MirrorService : AccessibilityService() {
         HelperLink.onKey = { key -> Temple.fromHelperLink(key) }
         HelperLink.onState = { main.post { GlassesLink.helperChanged() }; if (!HelperLink.connected) GlassCamera.linkLost() }
         HelperLink.onCam = { GlassCamera.fromHelper(it) }
+        HelperLink.onBox = { boxHold(it) }
         HelperLink.onTriple = { main.postDelayed({ onHelperTriple() }, 250L) }
         HelperLink.filesDir = filesDir
         HelperLink.appCtx = applicationContext
@@ -797,6 +799,7 @@ class MirrorService : AccessibilityService() {
         HelperLink.onKey = null
         HelperLink.onState = null
         HelperLink.onCam = null
+        HelperLink.onBox = null
         HelperLink.onTriple = null
         main.removeCallbacks(awayWatch)
         // 系統麥克風是我們關的話，GlassTalk 停掉之前一定要開回來，不能留著

@@ -363,7 +363,10 @@ object HelperLink {
                     l.startsWith("NOTE auto: 鏡腿：") || l.startsWith("NOTE auto: 鏡片連線") -> {}
                     l.startsWith("NOTE auto: ") -> DiagLog.add("小幫手畫面", "小幫手自動步驟：${l.substring(11).substringBefore("畫面上有").take(120)}")
                     l.startsWith("NOTE ") -> DiagLog.add("小幫手畫面", "小幫手回報：${l.substring(5).take(140)}")
-                    l.startsWith("HELLO ") -> { helperInfo = l.substring(6).take(60); DiagLog.add("小幫手畫面", "小幫手：$helperInfo"); appCtx?.let { GlassBoot.check(it) }; if (wantEar()) ear(true) }
+                    l.startsWith("HELLO ") -> { helperInfo = l.substring(6).take(60); DiagLog.add("小幫手畫面", "小幫手：$helperInfo"); appCtx?.let { GlassBoot.check(it) }; if (wantEar()) ear(true)
+                        // 0.94.0（JJ 12-27 16:52「訊息傳來，螢幕暫時讓給 Rokid」）：Rokid 的訊息框跳出來就讓開，收掉就拿回來。只知道有沒有跳，不看內容
+                        if (helperAtLeast(0, 37)) { send("BOX ON"); DiagLog.add("訊息框", "請小幫手開始看：有訊息框就讓開") }
+                    }
                     l.startsWith("SNAP ") -> gotSnap(l)
                     l.startsWith("EAR ") -> gotEar(l.substring(4))
                     l.startsWith("WEAR ") -> {

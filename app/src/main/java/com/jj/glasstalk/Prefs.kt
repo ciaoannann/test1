@@ -262,6 +262,10 @@ object Prefs {
         set(v) = sp.edit().putString("trust_page", v).apply()
 
     /** 做過的 Messenger 草稿編號，見 MsgDraft。 */
+    var probeLook: String
+        get() = sp.getString("probe_look", "") ?: ""
+        set(v) = sp.edit().putString("probe_look", v).apply()
+
     /** 正在錄鏡片的話是開始的時間，見 LensRec。 */
     var recSince: Long
         get() = sp.getLong("rec_since", 0L)
