@@ -55,7 +55,7 @@ object MsgDraft {
 
     private const val WAIT_OK = 5 * 60_000L
     private val PRE = "^(好|嗯|對|那|可以|幫我|帮我|請|请|就)*"
-    private val END = "(吧|啊|啦|了|喔|哦|出去|囉|喽|給他|给他|給她|给她)*$"
+    private val END = "(吧|啊|啦|了|喔|哦|去|囉|喽|給他|给他|給她|给她)*$"
     private val OK = Regex(PRE + "(送出|傳送|传送|發送|发送|傳出|传出)" + END)
     private val NO = Regex(PRE + "((先)?(不要|別|别|不用)(送出|送|傳送|傳|传)?|取消)" + END)
     private fun plain(t: String) = t.filter { it.isLetterOrDigit() }
@@ -67,15 +67,15 @@ object MsgDraft {
     private val watch = BubbleWatch { answer(it) }
 
     /** 每次讀完 Claude 畫面都來看一下。line＝草稿那一行還在不在畫面上、它下面有哪些他的泡泡。 */
-    fun heard(s: AccessibilityService, flow: List<Transcript.Block>, below: List<String>?) {
+    fun heard(s: AccessibilityService, flow: List<Transcript.Block>, below: List<String>?, atEnd: () -> Boolean) {
         val j = ready ?: return
         if (running) return
         if (System.currentTimeMillis() - readyAt > WAIT_OK) { ready = null; log("等了五分鐘沒有說「送出」，不等了（草稿還在 Messenger 裡）"); return }
         if (flow.isEmpty()) return
-        if (!based) { based = true; watch.reset(flow); return }
+        if (!based) { based = true; watch.reset(flow); lastBefore = flow.lastOrNull { it.user }?.text ?: ""; return }
         val r = watch.next(flow)
         val said = r.fresh.mapNotNull { answer(it.text) }.lastOrNull()
-            ?: if (!r.aligned) below?.mapNotNull { answer(it) }?.lastOrNull() else null
+            ?: if (!r.aligned) jumped(flow, below, atEnd) else null
         when (said) {
             null -> return
             false -> { ready = null; log("他說不要，不送（草稿還在 Messenger 裡）"); toast(s, "好，不送") }
@@ -90,6 +90,20 @@ object MsgDraft {
         }
     }
     private var pressed = false
+    private var lastBefore = ""
+
+    /**
+     * 打字送出一句，Claude App 會把那顆泡泡推到最上面，前面的字全部不見，跟之前的畫面接不起來。
+     * 這時候要嘛草稿那一行還看得到、泡泡在它下面；要嘛對話停在最底、最後一顆泡泡就是這句、而且跟草稿打好之前的最後一顆不一樣。
+     * 往上捲看到以前講過的「送出」，不會停在最底，所以不算。
+     */
+    private fun jumped(flow: List<Transcript.Block>, below: List<String>?, atEnd: () -> Boolean): Boolean? {
+        if (below != null) return below.mapNotNull { answer(it) }.lastOrNull()
+        val last = flow.lastOrNull { it.user }?.text ?: return null
+        if (last == lastBefore) return null
+        val a = answer(last) ?: return null
+        return if (atEnd()) a else null
+    }
 
     fun start(s: AccessibilityService, j: Job) {
         if (running) return

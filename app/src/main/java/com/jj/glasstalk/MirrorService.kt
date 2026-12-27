@@ -1481,7 +1481,7 @@ class MirrorService : AccessibilityService() {
         PhotoVoice.heard(spoken, blocks, transcript.lastSyncReset, talking(), wasAtEnd)
         // 0.76.0：「正在做事」那一排右半邊的字（跟左半邊同一個高度）不是對話，聽口令的時候拿掉。字幕照舊
         val flow = flowAll.filter { (top, b) -> b.user || stepTops.none { kotlin.math.abs(it - top) <= 4 } }.map { it.second }
-        MsgDraft.heard(this, flow, draftTop?.let { y -> flowAll.filter { (top, b) -> b.user && top > y }.map { it.second.text } })
+        MsgDraft.heard(this, flow, draftTop?.let { y -> flowAll.filter { (top, b) -> b.user && top > y }.map { it.second.text } }, { endState() == true })
         LensVoice.heard(spoken, blocks, transcript.lastSyncReset, talking(), pocketView != null, flow, wasAtEnd)
         // 0.78.0：不在口袋模式的時候，記住這次對話是不是停在最底，下次多出一句口令時用得到。畫面有變才去看
         // 0.80.0：在口袋模式的時候把上次的記號也清掉。12-26 19:02 他剛離開口袋模式，畫面沒變，就一直沿用「不在最底」，
