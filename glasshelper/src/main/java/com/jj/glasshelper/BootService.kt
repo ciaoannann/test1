@@ -93,16 +93,32 @@ class BootService : Service() {
         cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true }
     } catch (_: Exception) { false }
 
+    /** 敲敲看自己的這個埠有沒有人聽。只連得上就好，不送任何東西。 */
+    private fun knock(port: Int): Boolean = try {
+        java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", port), 1500); true }
+    } catch (_: Exception) { false }
+
+    /** 跟手機上的 GlassTalk 說一聲（寫進它的紀錄），還沒連上就回 false，下次再說。 */
+    private fun tell(s: String): Boolean {
+        val l = HelperService.running?.lens ?: return false
+        if (!l.connected()) return false
+        l.send("NOTE $s")
+        return true
+    }
+
     private fun getprop(k: String): String = try {
         val p = Runtime.getRuntime().exec(arrayOf("getprop", k))
         p.inputStream.bufferedReader().use { it.readText().trim() }
     } catch (_: Exception) { "" }
 
     /** 用區域網路的服務探索找自己的無線偵錯連線埠（讀系統屬性讀不到的時候的備案）。 */
+    private var nsdL: NsdManager.DiscoveryListener? = null
+
     private fun startNsd() {
         try {
             val nsd = getSystemService(Context.NSD_SERVICE) as NsdManager
-            nsd.discoverServices("_adb-tls-connect._tcp", NsdManager.PROTOCOL_DNS_SD, object : NsdManager.DiscoveryListener {
+            nsdL?.let { try { nsd.stopServiceDiscovery(it) } catch (_: Exception) {} }
+            val l = object : NsdManager.DiscoveryListener {
                 override fun onDiscoveryStarted(t: String?) {}
                 override fun onDiscoveryStopped(t: String?) {}
                 override fun onStartDiscoveryFailed(t: String?, e: Int) { log("nsd start failed $e") }
@@ -120,7 +136,9 @@ class BootService : Service() {
                     } catch (_: Exception) {
                     }
                 }
-            })
+            }
+            nsdL = l
+            nsd.discoverServices("_adb-tls-connect._tcp", NsdManager.PROTOCOL_DNS_SD, l)
         } catch (e: Exception) {
             log("nsd failed: ${e.javaClass.simpleName}")
         }
@@ -164,6 +182,11 @@ class BootService : Service() {
         startNsd()
         var sock: DatagramSocket? = null
         var n = 0
+        var deadAt = 0L      // 從什麼時候開始沒人應（0 = 有人應）
+        var fixes = 0
+        var okPort = 0       // 上次敲得開的埠
+        var skip = 0
+        var told = ""
         while (running) {
             try {
                 val write = canWrite()
@@ -185,10 +208,38 @@ class BootService : Service() {
                     }
                 }
                 val port = getprop("service.adb.tls.port").toIntOrNull()?.takeIf { it > 0 } ?: nsdPort
-                val state = "wifi=$wifi 無線偵錯=${Settings.Global.getInt(contentResolver, "adb_wifi_enabled", 0)} 埠=$port 權限=$write"
+                // 0.36.1：設定寫著「開」，不代表門真的開著。在 Hi Rokid 把眼鏡的 ADB 調試關掉再打開，偵錯程式會重新起來，
+                // 舊的埠就沒人聽了，這裡卻還一直報舊的。所以自己敲敲看；一直沒人應，就關掉再打開一次，換新的埠。
+                val on2 = Settings.Global.getInt(contentResolver, "adb_wifi_enabled", 0)
+                // 敲得開之後，一分鐘左右敲一次就好；埠換了就馬上敲
+                val open = if (port > 0 && port == okPort && skip > 0) { skip--; true } else {
+                    val k = port > 0 && knock(port)
+                    okPort = if (k) port else 0
+                    skip = if (k) 3 else 0
+                    k
+                }
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (open) { deadAt = 0L; fixes = 0 } else if (!wifi) { deadAt = 0L; fixes = 0 } else if (on2 == 1 && deadAt == 0L) deadAt = now
+                // 剛打開的時候要等一下才找得到埠，所以沒人應滿 40 秒才動手；最多三次，還是不行就不再試（等 Wi-Fi 斷了再連上才重算）
+                if (write && wifi && on2 == 1 && deadAt > 0L && now - deadAt >= 40_000L && fixes < 3) {
+                    fixes++
+                    deadAt = 0L
+                    log("無線偵錯寫著開，可是埠 $port 沒人應，關掉再打開（第 $fixes 次）")
+                    tell("adb port $port dead, reopening ($fixes)")
+                    Settings.Global.putInt(contentResolver, "adb_wifi_enabled", 0)
+                    Thread.sleep(2000)
+                    nsdPort = 0
+                    Settings.Global.putInt(contentResolver, "adb_wifi_enabled", 1)
+                    Thread.sleep(3000)
+                    startNsd()
+                    n++
+                    continue
+                }
+                val state = "wifi=$wifi 無線偵錯=$on2 埠=$port 有人應=$open 權限=$write"
+                if (state != told && tell("adb on=$on2 port=$port open=$open wifi=$wifi write=$write")) told = state
                 if (n % 30 == 0) lastLine = ""
                 log(state)
-                if (port > 0 && wifi) {
+                if (open && wifi) {
                     if (sock == null || sock.isClosed) sock = DatagramSocket().apply { broadcast = true }
                     val b = "GT1 P $port".toByteArray()
                     // 47812 是手機上的 GlassTalk 在聽，47813 是 Rokid 探測在聽（探測開著的時候）

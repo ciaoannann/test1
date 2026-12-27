@@ -209,7 +209,8 @@ class HelperService : AccessibilityService() {
     private var scrolls = 0
     private var lastAct = 0L
 
-    private var lens: LensLink? = null
+    @Volatile var lens: LensLink? = null
+        private set
 
     override fun onServiceConnected() {
         running = this
