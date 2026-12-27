@@ -20,6 +20,7 @@ object DiagLog {
     private const val FILE_NAME = "glasstalk-log.txt"
     private const val OLD_FILE_NAME = "glasstalk-log.old.txt"
     private const val MAX_BYTES = 200_000L
+    private const val KEEP_BYTES = 60_000L
     private const val SHARE_MAX_CHARS = 30_000
 
     private val timeFmt = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US)
@@ -40,8 +41,11 @@ object DiagLog {
                 val file = File(base, FILE_NAME)
                 if (file.length() > MAX_BYTES) {
                     val old = File(base, OLD_FILE_NAME)
+                    // 0.99.12：換新檔的時候把最後一段帶過去。12-27 20:24 JJ 說「又沒反應」，那幾秒剛好在換檔前，遠端只拿得到新的那一份，查不到
+                    val tail = tailOf(file)
                     old.delete()
                     file.renameTo(old)
+                    if (tail.isNotEmpty()) File(base, FILE_NAME).writeBytes(tail)
                 }
                 File(base, FILE_NAME).appendText(line)
             } catch (_: Throwable) {
@@ -49,6 +53,18 @@ object DiagLog {
             }
         }
     }
+
+    /** 檔案最後 KEEP_BYTES 這一段，從完整的一行開始。讀不到就空的。 */
+    private fun tailOf(f: File): ByteArray = try {
+        java.io.RandomAccessFile(f, "r").use { r ->
+            val from = maxOf(0L, r.length() - KEEP_BYTES)
+            val b = ByteArray((r.length() - from).toInt())
+            r.seek(from)
+            r.readFully(b)
+            val cut = if (from == 0L) 0 else b.indexOf('\n'.code.toByte()) + 1
+            b.copyOfRange(cut, b.size)
+        }
+    } catch (_: Throwable) { ByteArray(0) }
 
     /** 接下來要寫一大段：先換一個新檔，免得寫到一半換檔、前半段抓不到。 */
     fun roll() {

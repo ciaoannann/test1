@@ -1868,6 +1868,14 @@ class MirrorService : AccessibilityService() {
         DiagLog.add("麥克風對照", "重開前最後看到的是「" + (if (p[0] == "1") "收音" else "靜音") + "」，接回來")
     }
 
+    /** 手機螢幕關著：讀不到 Claude 那顆鈕，照最後看到的、加上系統的麥克風有沒有被我們關著來畫。語音不在的時候不動（那時本來就不畫）。 */
+    private fun micWhileDark() {
+        if (!AwayEar.voice || !(callActive() || someoneRecording())) return
+        val was = micShown
+        showMic(MicTruth.away(System.currentTimeMillis(), true, sysMuted))
+        if (micShown != was) DiagLog.add("麥克風", "手機螢幕關著，麥克風圖跟著換：$was → $micShown（系統的麥克風${if (sysMuted) "關著" else "開著"}）")
+    }
+
     /**
      * 只看不按：把 Claude 通話畫面那顆麥克風鈕目前的狀態記下來，有變才記一行。
      * 用來對照「它顯示開／關」跟「Claude 實際聽不聽得到」是不是一致（例如 Claude 自己在講話時會不會顯示成關）。
@@ -2072,6 +2080,9 @@ class MirrorService : AccessibilityService() {
                     GlassesBattery.state()?.let { GlassesLink.setLiveBattery(it.num, it.charging) }
                 }
             } catch (t: Throwable) { DiagLog.error("電量", "更新眼鏡電量的時候出錯", t) }
+            // 0.99.12（JJ 12-27 20:36「為什麼現在右下角是沒有麥克風？」）：手機螢幕關著的時候沒有人去看麥克風，那顆圖就停在關螢幕前的樣子。
+            // 那次是關著螢幕從 Rokid 那邊回來：系統的麥克風 20:36:18 打開了，鏡片還畫著斜線。只改圖，不動麥克風。
+            try { if (!screenOn) micWhileDark() } catch (t: Throwable) { DiagLog.error("麥克風", "螢幕關著更新麥克風圖的時候出錯", t) }
             // 語音開著、小幫手還沒在聽的時候看勤一點，一離開 Claude 就換它聽
             main.postDelayed(this, if (AwayEar.voice && !AwayEar.on) 350L else 1000L)
         }
