@@ -56,7 +56,7 @@ object LensVoice {
     private val PAIR = Regex(PRE + "((重新|再)?配對(一下)?(我的)?眼(鏡|睛)|眼(鏡|睛)(重新)?配對)(一下)?" + END)
     private val MSGR = Regex(PRE + "(幫我)?(打開|開啟|開|叫出來|叫出|叫)(一下|個|一個)?(臉書的?|fb)?(messenger|messager|massenger|mesenger|messengers)" + END)
     private val REC_ON = Regex(PRE + "(開始|來)?錄(一下|製)?" + WHAT + END)
-    private val REC_OFF = Regex(PRE + "(先)?(停止|停|結束|不要|不用)(再)?(錄(影|製|" + WHAT + ")?|" + WHAT + "錄影)" + END + "|" + PRE + "(" + WHAT + ")?錄(好|完)" + END)
+    private val REC_OFF = Regex(PRE + "(先)?(停止|停|結束|不要|不用)(再)?(錄(影片?|製|" + WHAT + ")?|" + WHAT + "錄影)" + END + "|" + PRE + "(" + WHAT + ")?錄(好|完)" + END)
     private val HEAD = Regex(PRE + "(配|眼|重|再|口|扣|進|用|顯示|打開|開啟|關|收|隱藏|去|取|趣|到|回|切|退|換|先|靜|禁|淨|竟|敬|把|麥|不要|不用|停|別|暫).*$")
 
     private fun plain(t: String) = buildString { for (c in t.lowercase()) if (c.isLetterOrDigit()) append(MAP[c] ?: c) }
