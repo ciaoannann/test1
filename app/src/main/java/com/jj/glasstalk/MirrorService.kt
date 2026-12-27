@@ -77,6 +77,9 @@ class MirrorService : AccessibilityService() {
         /** 常駐通知重貼一次（控制中心的按鈕加進去之後，通知上就不用再問了）。 */
         @Volatile var onNote: (() -> Unit)? = null
         private const val ACT_MIC = "com.jj.glasstalk.MIC"
+        /** 給控制中心那顆麥克風用：現在的狀態、按下去要做的事。 */
+        @Volatile var micNow = MicTruth.Show.NONE
+        @Volatile var onMic: (() -> Unit)? = null
 
         /** Claude App 的套件名稱開頭。只處理這個開頭的 App，其他 App 的事件直接丟掉。 */
         private const val CLAUDE_PKG_PREFIX = "com.anthropic"
@@ -632,6 +635,7 @@ class MirrorService : AccessibilityService() {
         HelperLink.onEar = { main.post { voiceBack() } }
         onButton = { main.post { buttonHey() } }
         onNote = { main.post { keepAlive() } }
+        onMic = { main.post { buttonMic() } }
         try { restoreMic() } catch (_: Throwable) {}
         HelperLink.onRec = { main.post { voiceUnmute("收音") } }
         HelperLink.wantEar = { GlassesLink.parked || Prefs.micHold || AwayEar.on || RestEar.on }
@@ -760,6 +764,8 @@ class MirrorService : AccessibilityService() {
         HelperLink.stop()
         onButton = null
         onNote = null
+        onMic = null
+        micNow = MicTruth.Show.NONE
         HelperLink.onKey = null
         HelperLink.onState = null
         HelperLink.onCam = null
@@ -1757,7 +1763,7 @@ class MirrorService : AccessibilityService() {
     private var micShown = MicTruth.Show.NONE
     private fun showMic(s: MicTruth.Show) {
         GlassesLink.setStatusIcons(mic = s == MicTruth.Show.ON, micOff = s == MicTruth.Show.OFF)
-        if (s != micShown) { micShown = s; keepAlive() }      // 通知上那顆「靜音／收音」跟著換
+        if (s != micShown) { micShown = s; micNow = s; keepAlive(); MicTile.refresh(this) }      // 通知上那顆「靜音／收音」跟著換
     }
 
     private val micBtnReceiver = object : BroadcastReceiver() {
@@ -1772,12 +1778,12 @@ class MirrorService : AccessibilityService() {
     private fun buttonMic() {
         val live = AwayEar.voice && (callActive() || someoneRecording())
         if (!live || TalkState.running || GlassesLink.parked || GlassesLink.callShowing()) {
-            DiagLog.add("麥克風", "按了通知的麥克風鈕，現在不能動（語音開著=$live 在 Rokid 那邊=${GlassesLink.parked}）")
+            DiagLog.add("麥克風", "按了麥克風鈕，現在不能動（語音開著=$live 在 Rokid 那邊=${GlassesLink.parked}）")
             noteMicState()
             return
         }
         if (sysMuted || MicTruth.buttonOff) {
-            DiagLog.add("麥克風", "按了通知的「收音」")
+            DiagLog.add("麥克風", "按了「收音」")
             micHold = false
             main.removeCallbacks(muteWatch)
             if (sysMuted) sysMute(false, "按了「收音」")
@@ -1785,7 +1791,11 @@ class MirrorService : AccessibilityService() {
                 // 是在 Claude 裡面關的，要回到 Claude 才開得了：把它叫回來，看得到那顆鈕就按開
                 mutedByUs = true
                 val r = setCallMute(false)
-                if (mutedByUs && screenOn && !claudeOnScreen()) { DiagLog.add("麥克風", "那次是按 Claude 的鈕關的，要回到 Claude 才開得了：叫它回來"); bringClaude(pocket = false) }
+                if (mutedByUs && screenOn && !claudeOnScreen()) { DiagLog.add("麥克風", "那次是按 Claude 的鈕關的，要回到 Claude 才開得了：叫它回來")
+                    // 通知欄還蓋著的話看不到那顆鈕，先收起來
+                    try { performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE) } catch (_: Throwable) {}
+                    bringClaude(pocket = false)
+                }
                 else DiagLog.add("麥克風", r)
             }
             if (!AwayEar.on) HelperLink.ear(false)
@@ -1794,7 +1804,7 @@ class MirrorService : AccessibilityService() {
             micHoldAt = System.currentTimeMillis()
             micGoneAt = 0L
             val r = if (screenOn && claudeOnScreen()) setCallMute(true) else "讀不到 Claude 畫面"
-            DiagLog.add("麥克風", "按了通知的「靜音」：$r")
+            DiagLog.add("麥克風", "按了「靜音」：$r")
             mutedByBtn = true
             if (!mutedByUs) sysMute(true, "現在按不到 Claude 的麥克風鈕")
             if (HelperLink.canHearRec()) HelperLink.ear(true)
