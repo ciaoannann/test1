@@ -177,7 +177,12 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
                 if (db > max(gate, peak - DROP_DB)) { loudN++; quietN = 0 } else quietN++
                 if (quietN < QUIET) continue
                 talking = false
-                if (cur.size > MAX_FRAMES) { tooLong++; cur.clear(); continue }
+                if (cur.size > MAX_FRAMES) {
+                    tooLong++
+                    // 0.41.0：「傳訊息給誰，說什麼」整句常常超過 4.5 秒。太長的只聽開頭 2.6 秒，只認這一種
+                    if (loudN >= MIN_LOUD && EarWords.cmd(decode(asr, cur.take(26))) == "msg") { hits++; say("EAR cmd msg long lens=$lensWas db=${peak.toInt()}") }
+                    cur.clear(); continue
+                }
                 if (loudN < MIN_LOUD) { cur.clear(); continue }
                 val c0 = SystemClock.elapsedRealtime()
                 val heard = decode(asr, cur)
@@ -186,7 +191,7 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
                 tried++
                 if (EarWords.hit(heard)) { hits++; say("EAR hit ms=${SystemClock.elapsedRealtime() - c0} lens=$lensWas db=${peak.toInt()} [$heard]") }
                 else if (EarWords.rec(heard)) { hits++; say("EAR rec ms=${SystemClock.elapsedRealtime() - c0} lens=$lensWas db=${peak.toInt()} [$heard]") }
-                else if (EarWords.cmd(heard) != null) { hits++; say("EAR cmd ${EarWords.cmd(heard)} ms=${SystemClock.elapsedRealtime() - c0} lens=$lensWas db=${peak.toInt()} [$heard]") }
+                else if (EarWords.cmd(heard) != null) { hits++; say("EAR cmd ${EarWords.cmd(heard)} ms=${SystemClock.elapsedRealtime() - c0} lens=$lensWas db=${peak.toInt()}" + (if (EarWords.cmd(heard) == "msg") "" else " [$heard]")) }
                 else if (EarWords.near(heard)) say("EAR near lens=$lensWas db=${peak.toInt()} [$heard]")
                 // 別的話：內容不送，只說有一段、多長、多大聲、第幾秒，才分得出是沒聽到還是沒認出來
                 // 0.36.0：只在前半分鐘說，不然靜音的時候整晚都在寫，把前面的紀錄洗掉（12-26 晚上就是這樣）

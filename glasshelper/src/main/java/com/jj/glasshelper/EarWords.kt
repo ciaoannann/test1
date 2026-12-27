@@ -98,6 +98,13 @@ object EarWords {
     // 0.40.1：12-27 17:08:05 JJ 在 Rokid 那邊說停止，聽成 [t íng zh ǐ l ù y ǐng p iān]（停止錄影片），沒認到
     private val RECOFF = Regex("^$PRE(?:(?:t|q) ing (?:zh|z|j) i|j ie sh u|b u y (?:ao|ong))(?: z ai)? (?:$LU (?:$PIAN|y (?:ing|in|ang)(?: p (?:ian|in|iang))?|(?:zh|z) i)|l u)$END|^$PRE(?:$PIAN )?l u (?:h ao|w an)$END")
 
+    // 0.41.0：「傳訊息給誰（說什麼）」「打開 Messenger」（JJ 12-27 15:57「你就先呼叫吧」、16:46「以后想做什么都叫小帮手听啊」）。
+    // 只要認得開頭，後面的名字跟內容不管、也不寫進紀錄；Claude 自己會聽到整句。「傳訊息給我」「他傳訊息給…」不算
+    private const val PRE_M = "(?:(?:h ao|a|en|e|o|ei|n a|w o y ao|w o x iang|(?:n i )?b ang w o|q ing|x ian|x iang|m a f an(?: n i)?) )*"
+    private const val MSGR = "(?:(?:w o )?m (?:ei|ai|ie|en|e|an|ian) (?:s|sh|c|z) (?:en|un|eng|i|e|an) (?:zh|j|z) (?:e|en|i|u|iu|ei)|M (?:EH|EY|IH|AE) [SFZ](?: [A-Z]{1,2}){1,4})"
+    private val MSG = Regex("^$PRE_M(?:ch|c|sh|t|zh) uan (?:(?:y i )?(?:g e|g ei|g ao|f eng) )?(?:(?:x|j|q) (?:un|uan|ing|in|ue|iong)(?: (?:x|j) i)?|$MSGR|m an zh e) g ei (?!w o(?: |$))\\S+(?: .*)?$")
+    private val MSGR_OPEN = Regex("^$PRE(?:(?:d|b) a k ai|k ai q i|j iao|j iu) $MSGR(?: ch u l ai)?$END")
+
     private fun mute(t: String, f: String): Boolean {
         if (MICOFF.matches(f)) return true
         if (!MUTE2.matches(f)) return false
@@ -122,6 +129,8 @@ object EarWords {
             LEAVE.matches(f) -> "leave"
             RECON.matches(f) -> "recon"
             RECOFF.matches(f) -> "recoff"
+            MSG.matches(f) -> "msg"
+            MSGR_OPEN.matches(f) -> "msgr"
             else -> null
         }
     }

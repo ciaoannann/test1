@@ -14,8 +14,8 @@ android {
         // 裝在眼鏡上的（眼鏡是 Android 12 左右），所以最低版本放低一點
         minSdk = 26
         targetSdk = 32
-        versionCode = 59
-        versionName = "0.40.2"
+        versionCode = 60
+        versionName = "0.41.0"
         ndk { abiFilters += "arm64-v8a" }
     }
 
