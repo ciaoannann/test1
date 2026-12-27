@@ -23,6 +23,8 @@ object HelperLink {
     @Volatile var onTriple: (() -> Unit)? = null
     @Volatile var onState: (() -> Unit)? = null
     @Volatile var onCam: ((String) -> Unit)? = null
+    /** 0.85.0：眼鏡上的小幫手說 Rokid 的訊息框跳出來了（true）、收掉了（false）。只有「有沒有跳」，沒有訊息內容。 */
+    @Volatile var onBox: ((Boolean) -> Unit)? = null
     @Volatile var helperInfo = ""
         private set
 
@@ -361,6 +363,11 @@ object HelperLink {
                     l.startsWith("WEAR ") -> {
                         val w = !l.startsWith("WEAR 0")
                         if (w != RestEar.worn) { RestEar.worn = w; DiagLog.add("小幫手畫面", if (w) "眼鏡戴上了" else "眼鏡拿下來了") }
+                    }
+                    l.startsWith("MSG ") -> {
+                        val on = l.startsWith("MSG 1")
+                        DiagLog.add("訊息框", if (on) "Rokid 的訊息框跳出來了，鏡片先讓開（${l.substring(6).take(40)}）" else "訊息框收掉了，鏡片拿回來（${l.substring(6).take(40)}）")
+                        try { onBox?.invoke(on) } catch (_: Throwable) {}
                     }
                     l.startsWith("CAM ") -> try { onCam?.invoke(l.substring(4)) } catch (_: Throwable) {}
                     l.startsWith("GOTIMG ") -> DiagLog.add("小幫手畫面", "小幫手收到圖了：${l.substring(7).take(80)}")

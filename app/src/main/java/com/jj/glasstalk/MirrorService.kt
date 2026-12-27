@@ -1260,8 +1260,8 @@ class MirrorService : AccessibilityService() {
             note = "採用，之後用每秒 ${Prefs.measuredRateX10 / 10.0} 個字"
         }
         DiagLog.add("語速", "出聲結束：${"%.1f".format(seconds)} 秒，這段 Claude 的字 $chars 個，每秒 ${"%.1f".format(rate)} 個（$note）")
-        // 聲音停了：還沒放出來的字不用再等
-        if (Prefs.mirrorTranscript && Prefs.mirrorAutoRate && transcript.pending()) {
+        // 聲音停了：還沒放出來的字不用再等（訊息框還在鏡片上的話就照停）
+        if (boxUntil <= System.currentTimeMillis() && Prefs.mirrorTranscript && Prefs.mirrorAutoRate && transcript.pending()) {
             main.removeCallbacks(revealRunnable)
             revealWaiting = false
             transcript.revealAll()
@@ -1273,6 +1273,7 @@ class MirrorService : AccessibilityService() {
 
     private val transcript = Transcript()
     private val stuckGuard = StuckGuard()
+    private val STUCK_GUARD = false
     private var transcriptBack = 0
     private var transcriptLive = ""
     private var transcriptStep = ""
@@ -1281,6 +1282,19 @@ class MirrorService : AccessibilityService() {
     private var transcriptChangedAt = 0L
     private var transcriptHidden = false
     private var transcriptLogAt = 0L
+    private var boxUntil = 0L
+
+    /** 訊息框跳出來／收掉。收掉就馬上接著放。 */
+    private fun boxHold(on: Boolean) {
+        main.post {
+            boxUntil = if (on) System.currentTimeMillis() + 30_000L else 0L
+            if (!on && revealWaiting) {
+                main.removeCallbacks(revealRunnable)
+                main.postDelayed(revealRunnable, 300L)
+            }
+        }
+    }
+
     private var revealWaiting = false
     private val revealRunnable = Runnable {
         revealWaiting = false
@@ -1342,7 +1356,8 @@ class MirrorService : AccessibilityService() {
         if (!lowestIsStep) step = ""
         val countBefore = transcript.entries.size
         var changed = transcript.sync(blocks, captionsOn())
-        if (stuckGuard.stuck(System.currentTimeMillis(), pocketView != null, transcript.entries, blocks)) {
+        // JJ 12-26 21:25：「那不用改了」。這道保險先關著，等他說要才打開（改成 true）
+        if (STUCK_GUARD && stuckGuard.stuck(System.currentTimeMillis(), pocketView != null, transcript.entries, blocks)) {
             DiagLog.add("鏡像", "字幕卡住了：新的話一直排到舊話前面（共 ${transcript.entries.size} 筆）。重新接上")
             transcript.entries.clear()
             transcript.sync(blocks, captionsOn())
@@ -1501,6 +1516,14 @@ class MirrorService : AccessibilityService() {
 
     /** 放出下一句，並排好再過多久放下一句（大約是這一句唸完的時間）。 */
     private fun revealStep() {
+        // 0.85.0：Rokid 的訊息框正在鏡片上，字幕先停住，框收掉再接著放（最多停 30 秒，免得沒收到「收掉了」就一直停著）
+        val hold = boxUntil - System.currentTimeMillis()
+        if (hold > 0) {
+            revealWaiting = true
+            main.removeCallbacks(revealRunnable)
+            main.postDelayed(revealRunnable, hold)
+            return
+        }
         val wait = transcript.revealNext(effectiveRate())
         showTranscript()
         if (transcript.pending()) {
