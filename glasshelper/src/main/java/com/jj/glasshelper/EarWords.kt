@@ -95,7 +95,8 @@ object EarWords {
     // 「停止囉」「不要囉」不能算，所以後面沒說錄什麼的時候，「錄」一定要是 l u
     private const val LU = "(?:l|n|r) (?:u|ou|uo)"
     private val RECON = Regex("^$PRE(?:(?:k|p|t) ai sh i |l ai )?(?:$LU|(?:b|d) u(?= y i x ia))$YX $PIAN$END")
-    private val RECOFF = Regex("^$PRE(?:(?:t|q) ing (?:zh|z|j) i|j ie sh u|b u y (?:ao|ong))(?: z ai)? (?:$LU (?:$PIAN|y (?:ing|in|ang)|(?:zh|z) i)|l u)$END|^$PRE(?:$PIAN )?l u (?:h ao|w an)$END")
+    // 0.40.1：12-27 17:08:05 JJ 在 Rokid 那邊說停止，聽成 [t íng zh ǐ l ù y ǐng p iān]（停止錄影片），沒認到
+    private val RECOFF = Regex("^$PRE(?:(?:t|q) ing (?:zh|z|j) i|j ie sh u|b u y (?:ao|ong))(?: z ai)? (?:$LU (?:$PIAN|y (?:ing|in|ang)(?: p (?:ian|in|iang))?|(?:zh|z) i)|l u)$END|^$PRE(?:$PIAN )?l u (?:h ao|w an)$END")
 
     private fun mute(t: String, f: String): Boolean {
         if (MICOFF.matches(f)) return true
