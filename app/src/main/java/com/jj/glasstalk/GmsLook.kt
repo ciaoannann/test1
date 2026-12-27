@@ -10,11 +10,15 @@ import java.util.zip.ZipFile
  * 順便記下配對過的裝置各自是哪一類、現在連著沒（名字只留前三個字）。看完把暫存的檔刪掉。
  */
 object GmsLook {
-    private const val ID = "1227g3"
+    private const val ID = "1227g4"
     private const val GMS = "com.google.android.gms"
     private const val MAX = 1500
     /** 第一輪找到的：gwnv 把裝置排成清單，gwis.e 是「不給選」的類別，gwnk 畫那一列。這輪把這幾個整個看完，連它們叫到的也看。 */
-    private val WANT = listOf("gwqc", "gwnv", "gwis", "gwnu", "gwnt", "gwnn")
+    private val WANT = setOf("gwis", "gwno", "gwnp", "gwnq", "gwnr", "gwns", "gwmw", "gwmy")
+    /** 記住哪些裝置、什麼時候算「信任」的那幾段。 */
+    private val NEEDLE = listOf("auth_trust_agent_pref_trusted_bluetooth", "Lgwis;.e:", "Lgwqc;.i:")
+    /** 上面那幾段用到的小零件（預設值就寫在裡面），第二輪再看。 */
+    private val more = LinkedHashSet<String>()
 
     private fun put(t: String) = DiagLog.add("查清單", t.take(200))
     private fun root(cmd: String): String {
@@ -64,20 +68,30 @@ object GmsLook {
             }
             put("Google 的程式 ${apks.size} 包")
             var lines = 0; var hit = 0
+            val dexes = ArrayList<File>()
             for (a in apks) {
                 val z = try { ZipFile(a) } catch (_: Throwable) { continue }
                 z.use {
                     for (e in it.entries()) {
                         if (!e.name.endsWith(".dex")) continue
                         val b = it.getInputStream(e).readBytes()
-                        if (!has(b, "trustable_device") && !has(b, "TrustableDevice")) continue
-                        val trust = has(b, "trustable_device")
-                        put("${File(a).name.take(24)} ${e.name} ${b.size / 1024}KB 有讀配對清單，提到 trustagent=$trust")
-                        if (!trust || lines > MAX) continue
-                        val f = File(dir, "x.dex"); f.writeBytes(b); f.setReadable(true, false)
-                        val r = dump(f, MAX - lines); lines += r; if (r > 0) hit++
-                        f.delete()
+                        if (!has(b, "Lgwis;")) continue
+                        put("${File(a).name.take(24)} ${e.name} ${b.size / 1024}KB")
+                        dexes.add(File(dir, "x${dexes.size}.dex").apply { writeBytes(b); setReadable(true, false) })
                     }
+                }
+            }
+            for (f in dexes) { val r = dump(f, MAX - lines, WANT, NEEDLE); lines += r; if (r > 0) hit++ }
+            val second = more.filter { it !in WANT }.take(60).toSet()
+            put("第二輪：" + second.joinToString(" "))
+            // 這些小零件可能在別包裡：整個 Google 主程式再翻一次，只拆有提到它們的
+            if (second.isNotEmpty()) ZipFile(info.sourceDir).use {
+                for (e in it.entries()) {
+                    if (!e.name.endsWith(".dex") || lines >= MAX) continue
+                    val b = it.getInputStream(e).readBytes()
+                    if (second.none { c -> has(b, "L$c;") }) continue
+                    val f = File(dir, "y.dex"); f.writeBytes(b); f.setReadable(true, false)
+                    lines += dump(f, MAX - lines, second, emptyList()); f.delete()
                 }
             }
             put("找到 $hit 份、寫了 $lines 行")
@@ -85,7 +99,7 @@ object GmsLook {
     }
 
     /** 把這一份程式拆成一段一段，只留「讀配對清單」或「看藍牙類別」、而且跟信任裝置有關的那幾段。 */
-    private fun dump(f: File, room: Int): Int {
+    private fun dump(f: File, room: Int, want: Set<String>, needles: List<String>): Int {
         var p: Process? = null
         for (w in listOf(listOf("/apex/com.android.art/bin/dexdump", "-d", f.path), listOf("su", "-c", "/apex/com.android.art/bin/dexdump -d ${f.path}"), listOf("su", "-c", "dexdump -d ${f.path}"))) {
             try {
@@ -99,6 +113,8 @@ object GmsLook {
         val pr = p ?: run { put("手機上沒有拆程式的工具"); return 0 }
         var n = 0; val cur = ArrayList<String>(); var keep = false; var name = ""
         fun flush() {
+            if (keep && needles.isNotEmpty() && name.startsWith("gwis."))
+                for (l in cur) Regex("L([a-z]{3,5});").findAll(l).forEach { more.add(it.groupValues[1]) }
             if (keep && n < room) { put("段 $name"); n++; for (c in cur.chunked(6)) { if (n >= room) break; DiagLog.add("查清單", c.joinToString(" ; ").take(900)); n += c.size } }
             cur.clear(); keep = false
         }
@@ -106,8 +122,8 @@ object GmsLook {
             for (l in s) {
                 val k = l.indexOf('|'); if (k < 0) continue
                 val t = l.substring(k + 1).trim()
-                if (t.startsWith("[")) { flush(); name = t.substringAfter("] ").take(150); val k0 = name.substringBefore('.'); val k1 = name.substringBefore(':').substringBeforeLast('.'); keep = k0 in WANT; continue }
-                if (cur.size < 260 && !t.contains(": nop") && !t.contains(": move-result") ) cur.add(t.substringBefore(" // ").take(170))
+                if (t.startsWith("[")) { flush(); name = t.substringAfter("] ").take(150); val k0 = name.substringBefore('.'); val k1 = name.substringBefore(':').substringBeforeLast('.'); keep = k0 in want; continue }
+                if (cur.size < 260 && !t.contains(": nop") && !t.contains(": move-result") ) { cur.add(t.substringBefore(" // ").take(170)); if (needles.any { t.contains(it) }) keep = true }
             }
         }
         flush(); pr.waitFor()
