@@ -16,7 +16,7 @@ import android.view.accessibility.AccessibilityNodeInfo
  */
 class MsgBox(private val onHold: (Boolean, String) -> Unit) {
     companion object {
-        private const val PKG = RokidCam.PKG
+        private const val PKG = "com.rokid.os.sprite.assistserver"
         private const val TICK = 300L
         private const val PLAIN_MS = 5_600L   // Rokid 平常放 5 秒，加上進出的動畫
         private const val MAX_MS = 30_000L    // 不管怎樣，最多讓這麼久
