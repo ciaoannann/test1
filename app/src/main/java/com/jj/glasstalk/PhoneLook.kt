@@ -150,6 +150,15 @@ object PhoneLook {
                     "am start --user 0 -f 0x10008000 -n com.android.settings/.SubSettings -a android.intent.action.MAIN --es ':settings:show_fragment' 'com.android.settings.security.trustagent.TrustAgentSettings' --es ':settings:show_fragment_title' '信任代理' 2>&1"
                 else "am start --user 0 -f 0x10008000 -n ${Prefs.trustPage.ifEmpty { "$GMS/" + KNOWN[0] }} 2>&1"
 
+    /** 不用密碼的鎖定畫面（眼鏡連著、Google 幫忙維持解鎖）往上滑開。要密碼的時候不叫這個。 */
+    fun slideOpen() {
+        Thread {
+            val t0 = System.currentTimeMillis()
+            val out = root("wm dismiss-keyguard")
+            DiagLog.add("解鎖", "手機不用密碼，替他滑開（${System.currentTimeMillis() - t0} 毫秒）" + (if (out.isEmpty()) "" else "：" + out.take(120)))
+        }.start()
+    }
+
     /** 桌面按鈕用：只把那一頁打開，開不起來就講。 */
     fun open(ctx: Context, what: String) {
         this.ctx = ctx

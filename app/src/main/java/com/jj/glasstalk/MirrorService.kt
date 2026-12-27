@@ -2653,10 +2653,13 @@ class MirrorService : AccessibilityService() {
         } catch (t: Throwable) { DiagLog.error("口袋", "叫不亮手機螢幕", t) }
         val until = System.currentTimeMillis() + 30_000L
         var told = false
+        var slid = false
         main.postDelayed(object : Runnable {
             override fun run() {
                 if (my != voiceJob) return
                 if (km.isKeyguardLocked) {
+                    // 0.99.10：連著眼鏡、不用密碼的時候，只差往上滑那一下，替他滑開。要密碼的一律不碰，等他按指紋
+                    if (!slid && !km.isDeviceLocked) { slid = true; PhoneLook.slideOpen() }
                     // 鎖著的手機不去硬開。他按一下指紋，後面的就接著做
                     if (!told) {
                         told = true
