@@ -240,6 +240,8 @@ object HelperLink {
     fun canHearCmd() = out != null && helperAtLeast(0, 31)
     /** 0.80.0：小幫手會畫「只留眼鏡電量」那一種（0.32.0 起）。 */
     fun canRest() = helperAtLeast(0, 32)
+    /** 0.99.0：聽得到「送出」「不要」（0.43.0 起）。 */
+    fun canHearSend() = out != null && helperAtLeast(0, 43)
     fun canHearRec() = out != null && helperAtLeast(0, 27)
     @Volatile var earOn = false
         private set

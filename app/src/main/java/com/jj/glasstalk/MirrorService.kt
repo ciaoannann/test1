@@ -664,6 +664,7 @@ class MirrorService : AccessibilityService() {
         LensRec.resume(applicationContext)
         ProbeLook.once(applicationContext)
         MsgLook.once(applicationContext)
+        LensVoice.onAsk = { main.post { if (pocketView == null) { askWhenBack = System.currentTimeMillis(); claudePocket("傳訊息") } else MsgDraft.ask() } }
         LensVoice.onMessenger = { main.post { openMessenger("用講的") } }
         // 只這一次：JJ 14:12「我畫面開著，你試試吧，我現在畫面放在桌面上」
         if (Prefs.msgDemo != "1227m") { Prefs.msgDemo = "1227m"; main.postDelayed({ openMessenger("裝好之後示範一次") }, 6_000L) }
@@ -1496,6 +1497,7 @@ class MirrorService : AccessibilityService() {
         // 0.69.3：對話沒停在最底時，清單最下面那一段會比「正在講的那一行」還低，上面切清單的規矩就把那一行切掉了，等於沒聽到。
         // 這裡只給旁聽跟捲動用，另外找一次；字幕用的 live 不動。
         val spoken = live.ifEmpty { spokenLine(texts, tops, lefts, listEnd, screen, width) }
+        MsgDraft.spoke(spoken)
         PhotoVoice.heard(spoken, blocks, transcript.lastSyncReset, talking(), wasAtEnd)
         // 0.76.0：「正在做事」那一排右半邊的字（跟左半邊同一個高度）不是對話，聽口令的時候拿掉。字幕照舊
         val flow = flowAll.filter { (top, b) -> b.user || stepTops.none { kotlin.math.abs(it - top) <= 4 } }.map { it.second }
@@ -2010,12 +2012,14 @@ class MirrorService : AccessibilityService() {
         if (c == "recoff") { LensVoice.fromHelper(LensVoice.Cmd.REC_OFF, pocketView != null); return }
         // 0.96.0（JJ 12-27 15:57「很多功能都要在 Claude 上面，你就先呼叫吧」、17:35「畫面不用在 Claude 吧，自己會回 Claude 吧」）
         if (c == "msgr") { LensVoice.fromHelper(LensVoice.Cmd.MESSENGER, pocketView != null); return }
-        if (c == "msg") {
+        // 0.99.0：有草稿在等的時候才理這兩句
+        if (c == "send" || c == "nosend") { MsgDraft.fromHelper(this, c == "send"); return }
+        if (c == "msg" || c == "msgq") {
             when {
                 // 人在 Rokid 那邊、或語音沒開：Claude 沒聽到那句，先一路叫回來，再說一次
-                GlassesLink.parked || RestEar.on -> { DiagLog.add("訊息", "聽到「傳訊息給…」（小幫手聽到的）：Claude 那時候沒在聽，先叫回來，要再說一次"); allIn("傳訊息") }
+                GlassesLink.parked || RestEar.on -> { DiagLog.add("訊息", "聽到「傳訊息給…」（小幫手聽到的）：Claude 那時候沒在聽，先叫回來，要再說一次"); askWhenBack = System.currentTimeMillis(); allIn("傳訊息") }
                 micHold -> DiagLog.add("訊息", "聽到「傳訊息給…」，可是現在靜音，Claude 沒聽到，不動")
-                AwayEar.on -> { DiagLog.add("訊息", "聽到「傳訊息給…」（小幫手聽到的）：把 Claude 叫到最前面"); claudePocket("傳訊息") }
+                AwayEar.on -> { DiagLog.add("訊息", "聽到「傳訊息給…」（小幫手聽到的）：把 Claude 叫到最前面"); if (c == "msgq") askWhenBack = System.currentTimeMillis(); claudePocket("傳訊息") }
             }
             return
         }
@@ -2618,11 +2622,20 @@ class MirrorService : AccessibilityService() {
      * 0.94.1（JJ 12-27 17:00「錄鏡片應該就要自動處理到那個啊，口袋模式啊」）：說「錄鏡片」就自己把 Claude 叫出來、進口袋模式。
      * 人在 Rokid 那邊就不動，錄的就是 Rokid 的畫面。靜音中的話照樣靜音，不幫他打開（所以不走 allIn）。
      */
+    /** 說了「傳訊息」、正在叫 Claude 回來：進了口袋模式就在鏡片上問一句。 */
+    private var askWhenBack = 0L
+    private fun askNow() {
+        if (askWhenBack == 0L) return
+        val fresh = System.currentTimeMillis() - askWhenBack < 40_000L
+        askWhenBack = 0L
+        if (fresh) main.postDelayed({ MsgDraft.ask() }, 700L)
+    }
+
     private fun claudePocket(how: String) {
         val mode = audioMode()
         if (GlassesLink.parked || TalkState.running || Prefs.glassesOff || GlassCamera.on || GlassesLink.callShowing() ||
             mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_RINGTONE) return
-        if (pocketView != null && claudeOnScreen()) return
+        if (pocketView != null && claudeOnScreen()) { askNow(); return }
         lastToggleAt = System.currentTimeMillis()
         openVoice(how)
     }
@@ -3444,6 +3457,7 @@ class MirrorService : AccessibilityService() {
             lastFreshAt = System.currentTimeMillis()
             Prefs.pocketAliveAt = lastFreshAt
             DiagLog.add("口袋", "進入口袋模式")
+            askNow()
             GlassesLink.setStatusIcons(pocket = true)
             startWatching()
         } catch (t: Throwable) {
@@ -3788,6 +3802,7 @@ class MirrorService : AccessibilityService() {
         Prefs.draftDone = (done + j.id).filter { it.isNotEmpty() }.takeLast(30).joinToString(",")
         MsgDraft.back = { bringClaude(pocket = false) }
         MsgDraft.inPocket = { pocketView != null }
+        MsgDraft.canStay = { HelperLink.canHearSend() && AwayEar.voice && !micHold }
         MsgDraft.start(this, j)
     }
 

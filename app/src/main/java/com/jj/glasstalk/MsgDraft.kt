@@ -56,6 +56,21 @@ object MsgDraft {
     /** 正在 Messenger 裡做事（或剛做完正要回 Claude）：這幾秒 Claude 不在最前面是我們造成的。 */
     fun holding() = running || System.currentTimeMillis() < holdUntil
 
+    private const val STAY_MS = 45_000L
+    /** 打好之後正停在 Messenger 等他說送出。 */
+    @Volatile var staying = false
+        private set
+    /** 小幫手現在聽不聽得到「送出」。由 MirrorService 填。 */
+    var canStay: () -> Boolean = { false }
+
+    /** 小幫手聽到「送出」（true）或「不要」（false）。沒有草稿在等就不理。回傳有沒有用到。 */
+    fun fromHelper(s: AccessibilityService, yes: Boolean): Boolean {
+        val j = ready ?: return false
+        if (running || System.currentTimeMillis() - readyAt > WAIT_OK) return false
+        reply(s, j, yes, "小幫手聽到的")
+        return true
+    }
+
     /** 叫 Claude 回來。由 MirrorService 填。 */
     var back: (() -> Unit)? = null
 
@@ -109,17 +124,27 @@ object MsgDraft {
             ?: if (!r.aligned) jumped(flow, below, atEnd) else null
         when (said) {
             null -> { if (r.aligned && r.fresh.isNotEmpty()) GlassesLink.showNotice(null); return }     // 他講別的了，字幕放回來；草稿還是等著
-            false -> { ready = null; lensSay("好，不送", "傳給 ${j.who} 的還在 Messenger 裡", 4_000L); log("他說不要，不送（草稿還在 Messenger 裡）"); toast(s, "好，不送") }
-            true -> {
-                ready = null
-                svc = s; job = j; t0 = System.currentTimeMillis(); pressed = false
-                log("聽到「送出」（編號 ${j.id}）：回 Messenger 對一次再按")
-                lens(j, "正在送出⋯")
-                go(11)
-                OpenApp.messenger()
-                main.postDelayed(tick, 500L)
-            }
+            else -> reply(s, j, said, "字幕")
         }
+    }
+
+    private fun reply(s: AccessibilityService, j: Job, yes: Boolean, how: String) {
+        ready = null
+        val here = staying
+        staying = false
+        if (!yes) {
+            lensSay("好，不送", "傳給 ${j.who} 的還在 Messenger 裡", 4_000L)
+            log("他說不要（$how），不送（草稿還在 Messenger 裡）")
+            toast(s, "好，不送")
+            if (here) { holdUntil = System.currentTimeMillis() + 5_000L; main.postDelayed({ if (!running) back?.invoke() }, 1_200L) }
+            return
+        }
+        svc = s; job = j; t0 = System.currentTimeMillis(); pressed = false
+        log("聽到「送出」（編號 ${j.id}，$how）：" + (if (here) "就在 Messenger，對一次再按" else "回 Messenger 對一次再按"))
+        lens(j, "正在送出⋯")
+        go(11)
+        if (!here) OpenApp.messenger()
+        main.postDelayed(tick, if (here) 100L else 500L)
     }
     private var pressed = false
     private var lastBefore = ""
@@ -139,7 +164,7 @@ object MsgDraft {
 
     fun start(s: AccessibilityService, j: Job) {
         if (running) return
-        svc = s; job = j; ready = null; based = false; backs = 0; byHand = false; noted = false; typedAt = 0L
+        svc = s; job = j; ready = null; staying = false; based = false; backs = 0; byHand = false; noted = false; typedAt = 0L
         t0 = System.currentTimeMillis()
         log("開始：打一份草稿（編號 ${j.id}，名字 ${j.who.length} 字、內容 ${j.text.length} 字）")
         lens(j, "正在打字⋯")
@@ -152,6 +177,20 @@ object MsgDraft {
     private fun lens(j: Job, step: String, ms: Long = 0L) =
         GlassesLink.showNotice(GlassesLink.Notice("Messenger　傳給 ${j.who}", if (j.text.length > 100) j.text.take(100) + "⋯" else j.text, step), ms)
     private fun lensSay(big: String, small: String, ms: Long) = GlassesLink.showNotice(GlassesLink.Notice("", big, small), ms)
+
+    /** 0.99.0（JJ 12-27 18:12「那畫面應該是要有一個開始輸入要講什麼之類的吧」）：說「傳訊息」之後，鏡片問一句。他一開口講別的就收掉。 */
+    fun ask() {
+        if (running || ready != null) return
+        askAt = System.currentTimeMillis()
+        GlassesLink.showNotice(GlassesLink.Notice("傳訊息", "用什麼傳？傳給誰？說什麼？", "例：用 Messenger 傳給小明，說我晚點到"), 15_000L)
+    }
+    private var askAt = 0L
+    /** 字幕上出現他新講的話：問的那一句收掉，讓他看自己講的。 */
+    fun spoke(line: String) {
+        if (askAt == 0L) return
+        if (System.currentTimeMillis() - askAt > 15_000L) { askAt = 0L; return }
+        if (line.isNotBlank() && System.currentTimeMillis() - askAt > 2_500L && !running && ready == null) { askAt = 0L; GlassesLink.showNotice(null) }
+    }
 
     private fun log(s: String) = DiagLog.add("Messenger", s)
     private fun go(n: Int) { step = n; stepAt = System.currentTimeMillis() }
@@ -259,9 +298,15 @@ object MsgDraft {
                 toast(s, "打好了。回 Claude 說「送出」才會傳")
                 lens(j, "說「送出」就傳，說「不要」就算了", 45_000L)
                 ready = j; readyAt = System.currentTimeMillis()
-                // 停兩秒半讓他看一眼，再回 Claude
-                holdUntil = System.currentTimeMillis() + 6_000L
-                main.postDelayed({ if (!running) back?.invoke() }, 2_500L)
+                // 0.99.0（JJ 12-27 18:07「那你就這樣子吧」）：小幫手聽得到「送出」的話就停在 Messenger 等，不用跳來跳去。
+                // 45 秒沒說就回 Claude，之後照舊看字幕等。小幫手聽不到的時候（沒連上、語音沒開）照舊馬上回去
+                val stay = canStay()
+                val wait = if (stay) STAY_MS else 2_500L
+                staying = stay
+                holdUntil = System.currentTimeMillis() + wait + 3_500L
+                val mine = j.id
+                main.postDelayed({ if (!running && (!stay || staying) && job?.id == mine) { staying = false; back?.invoke() } }, wait)
+                if (stay) log("停在 Messenger 等「送出」（小幫手在聽）")
             }
             // 11. 說了「送出」：對得上才按，只按一次
             11 -> {

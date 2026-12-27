@@ -25,7 +25,10 @@ object LensVoice {
     /** 0.77.0：說「口袋模式」「進口袋」就進口袋模式（JJ 12-26 16:25）。沒碰手機卻被「長按解除」的時候，也是說一句就回得去。 */
     var onPocket: (() -> Unit)? = null
 
-    enum class Cmd { SHOW, HIDE, LEAVE, MUTE, POCKET, PAIR, MESSENGER, REC_ON, REC_OFF, HEY }
+    enum class Cmd { SHOW, HIDE, LEAVE, MUTE, POCKET, PAIR, MESSENGER, REC_ON, REC_OFF, HEY, MSG_ASK }
+
+    /** 0.99.0：只說「傳訊息」，見 MsgDraft.ask。 */
+    var onAsk: (() -> Unit)? = null
 
     /** 0.93.0：說「錄鏡片」「停止錄鏡片」，見 LensRec。 */
     var onRec: ((Boolean) -> Unit)? = null
@@ -60,6 +63,7 @@ object LensVoice {
     private val MSGR = Regex(PRE + "(幫我)?(打開|開啟|開|叫出來|叫出|叫)(一下|個|一個)?(臉書的?|fb)?(messenger|messager|massenger|mesenger|messengers)" + END)
     // 0.97.0（JJ 12-27 18:02「為什麼 Hey Claude 沒有用啊？」）：手機停在 Claude、不在口袋模式的時候，小幫手沒在聽，要看字幕認。
     // 一定要整句乾淨、只有這兩個字（12-26 21:17 JJ 決定的），前後多了別的字都不算
+    private val ASK = Regex(PRE + "(傳|传|發|发)(一?個|则|則)?(訊息|讯息|信息|訊|讯|簡訊|messenger)" + END)
     private val HEY = Regex("^(hey|hi|嘿|嗨|黑|嗐)(claude|cloud|clout|cloude|clode|clawd|克勞德|克勞|克拉|克羅德|靠)$")
     private val REC_ON = Regex(PRE + "(開始|來)?錄(一下|製)?" + WHAT + END)
     private val REC_OFF = Regex(PRE + "(先)?(停止|停|結束|不要|不用)(再)?(錄(影片?|製|" + WHAT + ")?|" + WHAT + "錄影)" + END + "|" + PRE + "(" + WHAT + ")?錄(好|完)" + END)
@@ -75,7 +79,7 @@ object LensVoice {
         val t = plain(text)
         if (t.length in 3..10 && MUTE_FIRST.containsMatchIn(text) && !t.contains("收音")) return Cmd.MUTE
         if (t.length > 24) return null
-        return if (ON.matches(t)) Cmd.SHOW else if (OFF.matches(t)) Cmd.HIDE else if (LEAVE.matches(t)) Cmd.LEAVE else if (MUTE.matches(t)) Cmd.MUTE else if (POCKET.matches(t)) Cmd.POCKET else if (PAIR.matches(t)) Cmd.PAIR else if (MSGR.matches(t)) Cmd.MESSENGER else if (HEY.matches(t)) Cmd.HEY else if (REC_ON.matches(t)) Cmd.REC_ON else if (REC_OFF.matches(t)) Cmd.REC_OFF
+        return if (ON.matches(t)) Cmd.SHOW else if (OFF.matches(t)) Cmd.HIDE else if (LEAVE.matches(t)) Cmd.LEAVE else if (MUTE.matches(t)) Cmd.MUTE else if (POCKET.matches(t)) Cmd.POCKET else if (PAIR.matches(t)) Cmd.PAIR else if (MSGR.matches(t)) Cmd.MESSENGER else if (HEY.matches(t)) Cmd.HEY else if (ASK.matches(t)) Cmd.MSG_ASK else if (REC_ON.matches(t)) Cmd.REC_ON else if (REC_OFF.matches(t)) Cmd.REC_OFF
             else if (cutOk() && LEAVE_CUT.matches(t)) Cmd.LEAVE else null
     }
 
@@ -220,6 +224,7 @@ object LensVoice {
                 DiagLog.add("叫App", "聽到「打開 Messenger」（$how）")
                 onMessenger?.invoke()
             }
+            Cmd.MSG_ASK -> { DiagLog.add("訊息", "聽到「傳訊息」（$how）：問他用什麼、給誰、說什麼"); onAsk?.invoke() }
             Cmd.HEY -> {
                 if (pocket) return
                 DiagLog.add("口袋", "聽到「Hey Claude」（$how）：Claude 就在畫面上，進口袋模式")
