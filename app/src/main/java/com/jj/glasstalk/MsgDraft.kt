@@ -58,8 +58,19 @@ object MsgDraft {
     private val END = "(吧|啊|啦|了|喔|哦|去|囉|喽|給他|给他|給她|给她)*$"
     private val OK = Regex(PRE + "(送出|傳送|传送|發送|发送|傳出|传出)" + END)
     private val NO = Regex(PRE + "((先)?(不要|別|别|不用)(送出|送|傳送|傳|传)?|取消)" + END)
+    // 0.96.1：12-27 17:44 JJ 說了好幾次「送出」，字幕都寫成「上图」，手機就一直沒傳。
+    // 草稿在等他的時候，整句就是這幾個很像的音，也算「送出」（只在等的時候才會問到這裡）
+    private val LIKE = Regex(PRE + "[上送宋松鬆聳耸尚][圖图出初處处廚厨土兔除楚]" + END)
+    // 「送出吧，我一直說送出誒」：開頭就是送出，後面沒有不要、沒有在問，也算
+    private val OK_LONG = Regex(PRE + "(送出|傳送|传送|發送|发送)(?!.*(不|別|别|等|先|嗎|吗|沒|没|怎|什麼|什么|會|会|如果|才|就)).*$")
     private fun plain(t: String) = t.filter { it.isLetterOrDigit() }
-    fun answer(t: String): Boolean? { val p = plain(t); return if (p.length > 12) null else if (OK.matches(p)) true else if (NO.matches(p)) false else null }
+    fun answer(t: String): Boolean? {
+        val p = plain(t)
+        return if (p.length > 24) null
+        else if (p.length <= 12 && NO.matches(p)) false
+        else if (p.length <= 12 && (OK.matches(p) || LIKE.matches(p))) true
+        else if (OK_LONG.matches(p)) true else null
+    }
 
     private var ready: Job? = null
     private var readyAt = 0L
