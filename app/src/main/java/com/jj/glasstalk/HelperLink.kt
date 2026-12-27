@@ -243,6 +243,10 @@ object HelperLink {
     /** 0.99.0：聽得到「送出」「不要」（0.43.0 起）。 */
     fun canHearSend() = out != null && helperAtLeast(0, 43)
     fun canHearRec() = out != null && helperAtLeast(0, 27)
+    /** 0.99.15：會畫小幽靈「我在聽」（0.44.0 起）。ms 是最多留多久，手機會提早叫它走。 */
+    fun canGhost() = out != null && helperAtLeast(0, 44) && !imageLive()
+    fun ghost(on: Boolean, ms: Long = 0L) =
+        if (on) send("GHOST ON $ms " + android.util.Base64.encodeToString("我在聽".toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)) else send("GHOST OFF")
     @Volatile var earOn = false
         private set
     fun canRestEar() = out != null && helperAtLeast(0, 34)

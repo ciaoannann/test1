@@ -24,6 +24,8 @@ object LensVoice {
 
     /** 0.77.0：說「口袋模式」「進口袋」就進口袋模式（JJ 12-26 16:25）。沒碰手機卻被「長按解除」的時候，也是說一句就回得去。 */
     var onPocket: (() -> Unit)? = null
+    /** 0.99.15：聽到「Hey Claude」，已經在口袋模式也會叫（鏡片跳小幽靈用）。 */
+    var onHey: (() -> Unit)? = null
 
     enum class Cmd { SHOW, HIDE, LEAVE, MUTE, POCKET, PAIR, MESSENGER, REC_ON, REC_OFF, HEY, MSG_ASK }
 
@@ -226,6 +228,7 @@ object LensVoice {
             }
             Cmd.MSG_ASK -> { DiagLog.add("訊息", "聽到「傳訊息」（$how）：問他用什麼、給誰、說什麼"); onAsk?.invoke() }
             Cmd.HEY -> {
+                onHey?.invoke()
                 if (pocket) return
                 DiagLog.add("口袋", "聽到「Hey Claude」（$how）：Claude 就在畫面上，進口袋模式")
                 onPocket?.invoke()

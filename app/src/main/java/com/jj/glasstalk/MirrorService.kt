@@ -649,6 +649,7 @@ class MirrorService : AccessibilityService() {
         main.postDelayed(awayWatch, 1500L)
         LensVoice.onMute = { main.post { voiceMute() } }
         LensVoice.onPocket = { main.post { voicePocket() } }
+        LensVoice.onHey = { main.post { ghostCall() } }
         RokidTurn.leave = { rokidLeave() }
         RokidTurn.back = { rokidBack() }
         RokidTurn.onPhone = { val m = audioMode(); m == AudioManager.MODE_IN_CALL || m == AudioManager.MODE_RINGTONE }
@@ -2537,9 +2538,60 @@ class MirrorService : AccessibilityService() {
         return true
     }
 
+    // ── 0.99.15：喊「Hey Claude」，鏡片跳出小幽靈「我在聽」（JJ 12-27 20:45 想的，20:53 選的樣子）──
+    // 只有 Claude 真的聽得到了才出來：語音開著、麥克風沒關。還沒好（語音沒開、麥克風還關著）就等到好了才出來，最多等 20 秒。
+    // 出來之後至少轉一輪（2.1 秒）；Claude 有新的字、或你又開始講話，就讓開；都沒有就五秒自己走。
+    private var ghostAskAt = 0L
+    private var ghostAt = 0L
+    private var ghostSeen = 0
+    private fun claudeLines() = transcript.entries.count { !it.user }
+    private fun claudeHears() = AwayEar.voice && (callActive() || someoneRecording()) && !sysMuted && !micHold && !MicTruth.buttonOff
+
+    private fun ghostCall() {
+        val now = System.currentTimeMillis()
+        if (!HelperLink.canGhost() || !Prefs.mirrorTranscript) return
+        if (now - ghostAskAt < 8_000L || ghostAt != 0L) return        // 同一句，小幫手跟字幕都會看到
+        ghostAskAt = now
+        main.removeCallbacks(ghostTick)
+        main.postDelayed(ghostTick, 60L)      // 等這一句該做的（從 Rokid 回來、開麥克風）先做
+    }
+
+    private fun ghostStop(why: String) {
+        if (ghostAt != 0L) { HelperLink.ghost(false); DiagLog.add("小幽靈", "走了：$why（${System.currentTimeMillis() - ghostAt} 毫秒）") }
+        ghostAt = 0L
+        main.removeCallbacks(ghostTick)
+    }
+
+    private val ghostTick = object : Runnable {
+        override fun run() {
+            val now = System.currentTimeMillis()
+            val no = GlassesLink.parked || GlassesLink.callShowing() || TalkState.running || Prefs.glassesOff || GlassCamera.on ||
+                PhotoAttach.holding() || MsgDraft.holding() || HelperLink.imageLive()
+            if (ghostAt == 0L) {
+                if (no) { DiagLog.add("小幽靈", "這次不出來（鏡片現在給別的用）"); return }
+                if (now - ghostAskAt > 20_000L) { DiagLog.add("小幽靈", "等了 20 秒 Claude 還聽不到，不出來"); return }
+                if (claudeHears()) {
+                    ghostAt = now
+                    ghostSeen = claudeLines()
+                    HelperLink.ghost(true, 6_000L)
+                    DiagLog.add("小幽靈", "出來：我在聽（喊完 ${now - ghostAskAt} 毫秒）")
+                }
+            } else {
+                val age = now - ghostAt
+                val live = transcriptLive.trim()
+                if (no) { ghostStop("鏡片要給別的用"); return }
+                if (age > 5_000L) { ghostStop("時間到"); return }
+                if (age > 2_100L && claudeLines() > ghostSeen) { ghostStop("Claude 有新的字"); return }
+                if (age > 2_100L && live.isNotEmpty() && LensVoice.parse(live) != LensVoice.Cmd.HEY) { ghostStop("你在講話"); return }
+            }
+            main.postDelayed(this, 150L)
+        }
+    }
+
     /** 0.73.0：人在 Rokid 那邊，小幫手聽到「回 Claude」。跟連點三下回來走同一段。 */
     private fun voiceBack() {
         val now = System.currentTimeMillis()
+        ghostCall()
         // 0.82.0：語音沒開、小幫手在等這一句：一路做到底
         if (RestEar.on && !GlassesLink.parked) { allIn("Hey Claude"); return }
         // 0.99.11：手機螢幕關著、或停在鎖定畫面。12-27 19:45 JJ 關著螢幕喊了兩次，小幫手都聽到了，這裡卻沒有這一條，什麼都沒做
