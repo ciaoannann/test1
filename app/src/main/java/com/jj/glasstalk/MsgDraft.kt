@@ -13,8 +13,10 @@ import android.widget.Toast
  * 0.89.0（12-27 14:50，JJ：「手機打開 messenger，找到某某，傳訊息 claude test 給他」）。
  *
  * Claude 在文字回覆裡單獨寫一行「Messenger 草稿 編號：名字｜內容」，GlassTalk 就打開 Messenger（主要的那個）、
- * 搜尋名字、點進去、把字打進打字框，然後**停住**。傳送那顆鈕這裡只找、不按：要不要送由 JJ 自己按。
- * 所以就算畫面上出現別人寫的同樣一行，最多也只是打開一份草稿，送不出去。
+ * 找到名字、點進去、把字打進打字框，然後回到 Claude 等。
+ * 0.90.0（15:24 JJ：「我都看到畫面了，只差送出」）：他自己在 Claude 裡打字或用講的說「送出」，才去按傳送。
+ * 只認「他自己的泡泡、而且是草稿打好之後才新長出來的」；Claude 寫的、別人寫的、以前的都不算。
+ * 按之前再對一次：打字框的字一模一樣、上面的名字也對，少一樣就不按。五分鐘沒說就算了，草稿留在 Messenger 裡。
  *
  * 一個編號只做一次。只用到搜尋框、搜尋結果的名字、打字框；對話內容不留、不寫進紀錄，紀錄裡也沒有名字跟訊息的字。
  * 同名的有兩個以上就不猜，停下來請他自己點。打字框裡本來就有字也不蓋掉。
@@ -44,10 +46,54 @@ object MsgDraft {
     private var byHand = false
     private var noted = false
     val running get() = step != 0
+    private var holdUntil = 0L
+    /** 正在 Messenger 裡做事（或剛做完正要回 Claude）：這幾秒 Claude 不在最前面是我們造成的。 */
+    fun holding() = running || System.currentTimeMillis() < holdUntil
+
+    /** 叫 Claude 回來。由 MirrorService 填。 */
+    var back: (() -> Unit)? = null
+
+    private const val WAIT_OK = 5 * 60_000L
+    private val PRE = "^(好|嗯|對|那|可以|幫我|帮我|請|请|就)*"
+    private val END = "(吧|啊|啦|了|喔|哦|出去|囉|喽|給他|给他|給她|给她)*$"
+    private val OK = Regex(PRE + "(送出|傳送|传送|發送|发送|傳出|传出)" + END)
+    private val NO = Regex(PRE + "((先)?(不要|別|别|不用)(送出|送|傳送|傳|传)?|取消)" + END)
+    private fun plain(t: String) = t.filter { it.isLetterOrDigit() }
+    fun answer(t: String): Boolean? { val p = plain(t); return if (p.length > 12) null else if (OK.matches(p)) true else if (NO.matches(p)) false else null }
+
+    private var ready: Job? = null
+    private var readyAt = 0L
+    private var based = false
+    private val watch = BubbleWatch { answer(it) }
+
+    /** 每次讀完 Claude 畫面都來看一下。line＝草稿那一行還在不在畫面上、它下面有哪些他的泡泡。 */
+    fun heard(s: AccessibilityService, flow: List<Transcript.Block>, below: List<String>?) {
+        val j = ready ?: return
+        if (running) return
+        if (System.currentTimeMillis() - readyAt > WAIT_OK) { ready = null; log("等了五分鐘沒有說「送出」，不等了（草稿還在 Messenger 裡）"); return }
+        if (flow.isEmpty()) return
+        if (!based) { based = true; watch.reset(flow); return }
+        val r = watch.next(flow)
+        val said = r.fresh.mapNotNull { answer(it.text) }.lastOrNull()
+            ?: if (!r.aligned) below?.mapNotNull { answer(it) }?.lastOrNull() else null
+        when (said) {
+            null -> return
+            false -> { ready = null; log("他說不要，不送（草稿還在 Messenger 裡）"); toast(s, "好，不送") }
+            true -> {
+                ready = null
+                svc = s; job = j; t0 = System.currentTimeMillis(); pressed = false
+                log("聽到「送出」（編號 ${j.id}）：回 Messenger 對一次再按")
+                go(11)
+                OpenApp.messenger()
+                main.postDelayed(tick, 500L)
+            }
+        }
+    }
+    private var pressed = false
 
     fun start(s: AccessibilityService, j: Job) {
         if (running) return
-        svc = s; job = j; backs = 0; byHand = false; noted = false; typedAt = 0L
+        svc = s; job = j; ready = null; backs = 0; byHand = false; noted = false; typedAt = 0L
         t0 = System.currentTimeMillis()
         log("開始：打一份草稿（編號 ${j.id}，名字 ${j.who.length} 字、內容 ${j.text.length} 字）")
         go(1)
@@ -142,7 +188,41 @@ object MsgDraft {
                 log("5 對一次：字一樣=$ok 上面有這個名字=$name 傳送鈕=" + (send?.let { "有「${label(it)}」可按=${it.isClickable} " + place(it) } ?: "沒看到"))
                 if (send == null) note(root)
                 step = 0
-                toast(s, if (ok && name) "打好了，看清楚再按傳送" else "停在這裡，請你看一下對不對")
+                if (!(ok && name && send != null)) { toast(s, "停在這裡，請你看一下對不對"); return }
+                toast(s, "打好了。回 Claude 說「送出」才會傳")
+                ready = j; readyAt = System.currentTimeMillis(); based = false
+                // 停兩秒半讓他看一眼，再回 Claude
+                holdUntil = System.currentTimeMillis() + 6_000L
+                main.postDelayed({ if (!running) back?.invoke() }, 2_500L)
+            }
+            // 11. 說了「送出」：對得上才按，只按一次
+            11 -> {
+                if (here() < 900L) return
+                val c = composer(root) ?: return
+                val same = c.text?.toString() == j.text
+                val name = first(root) { n -> top(n) < height(root) * 0.2 && label(n).contains(j.who) } != null
+                if (!same || !name) {
+                    if (here() < 4_000L) return
+                    log("11 對不上，不按（字一樣=$same 名字對=$name）")
+                    return stop("對不上，沒有送出，請你看一下")
+                }
+                val send = first(root) { n -> SEND.matches(label(n)) && n.isClickable } ?: return
+                pressed = true
+                val hit = press(send)
+                log("11 按了傳送（成功=$hit）${took()}")
+                if (hit) go(12) else stop("傳送鈕按不下去，沒有送出")
+            }
+            // 12. 打字框空了，才算真的送出去
+            12 -> {
+                if (here() < 400L) return
+                val c = composer(root) ?: return
+                val left = if (Build.VERSION.SDK_INT >= 26 && c.isShowingHintText) "" else c.text?.toString().orEmpty()
+                if (left == j.text) return
+                log("12 打字框空了，送出去了${took()}")
+                step = 0
+                holdUntil = System.currentTimeMillis() + 5_000L
+                toast(s, "送出去了")
+                main.postDelayed({ if (!running) back?.invoke() }, 1_500L)
             }
         }
     }

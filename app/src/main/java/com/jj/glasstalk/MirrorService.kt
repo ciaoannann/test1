@@ -277,7 +277,7 @@ class MirrorService : AccessibilityService() {
     private fun systemCoverHold(): Boolean {
         if (pocketView == null) { sysCoverSince = 0L; phoneHoldNoted = false; return false }
         // 0.68.0：我們自己去選照片的那幾秒，也不算離開 Claude
-        if (PhotoAttach.holding()) { sysCoverSince = 0L; return true }
+        if ((PhotoAttach.holding() || MsgDraft.holding())) { sysCoverSince = 0L; return true }
         // 0.66.0：一般電話進來、講電話、剛掛掉的那 20 秒，蓋在 Claude 上面的是來電／通話畫面或系統畫面，
         // 一樣不算「離開 Claude App」。12-25 實測：電話一結束口袋模式就被踢掉，鏡片空掉，要自己再進一次。
         if (GlassesLink.callShowing() || System.currentTimeMillis() - callEndedAt < CALL_END_HOLD_MS) {
@@ -856,7 +856,7 @@ class MirrorService : AccessibilityService() {
             // 0.64.2：撐著的這幾秒，如果手機正插著電（＝充電動畫），鏡片上的字也先留著不清，不然會空一下像閃了一下。
             // 「讀不到 Claude 幾秒就清空鏡片」是 12-21 JJ 要的（離開 Claude 去看別的，舊字不要擋在眼前），那條照舊；
             // 這裡只幫充電動畫開例外：人沒離開，字還有用。
-            if (!(hold && (GlassesLink.phoneCharging() || PhotoAttach.holding()))) hintIfTalkingOffScreen()
+            if (!(hold && (GlassesLink.phoneCharging() || (PhotoAttach.holding() || MsgDraft.holding())))) hintIfTalkingOffScreen()
             if (quietScan) return
             issue("找不到 Claude 視窗")
             if (hold) return
@@ -886,6 +886,7 @@ class MirrorService : AccessibilityService() {
         scanCard = null
         scanImage = null
         scanDraft = null
+        draftTop = null
         collect(root, texts, tops, lefts, bottoms, shape, intArrayOf(0))
         handleLensCard()
         handleLensImage()
@@ -1480,6 +1481,7 @@ class MirrorService : AccessibilityService() {
         PhotoVoice.heard(spoken, blocks, transcript.lastSyncReset, talking(), wasAtEnd)
         // 0.76.0：「正在做事」那一排右半邊的字（跟左半邊同一個高度）不是對話，聽口令的時候拿掉。字幕照舊
         val flow = flowAll.filter { (top, b) -> b.user || stepTops.none { kotlin.math.abs(it - top) <= 4 } }.map { it.second }
+        MsgDraft.heard(this, flow, draftTop?.let { y -> flowAll.filter { (top, b) -> b.user && top > y }.map { it.second.text } })
         LensVoice.heard(spoken, blocks, transcript.lastSyncReset, talking(), pocketView != null, flow, wasAtEnd)
         // 0.78.0：不在口袋模式的時候，記住這次對話是不是停在最底，下次多出一句口令時用得到。畫面有變才去看
         // 0.80.0：在口袋模式的時候把上次的記號也清掉。12-26 19:02 他剛離開口袋模式，畫面沒變，就一直沿用「不在最底」，
@@ -1546,7 +1548,7 @@ class MirrorService : AccessibilityService() {
         }
         speechLast = line
         if (now > speechUntil || now - speechFrom > 15_000L || now - lastFollowAt < 300L) return
-        if (PhotoAttach.holding() || GlassCamera.on) return
+        if ((PhotoAttach.holding() || MsgDraft.holding()) || GlassCamera.on) return
         lastFollowAt = now
         try {
             val root = findClaudeRoot() ?: return
@@ -1571,7 +1573,7 @@ class MirrorService : AccessibilityService() {
      */
     private fun followBottom() {
         if (!captionsOn() || transcriptBack != 0) return
-        if (pocketView == null && (PhotoAttach.holding() || GlassCamera.on)) return
+        if (pocketView == null && ((PhotoAttach.holding() || MsgDraft.holding()) || GlassCamera.on)) return
         val now = System.currentTimeMillis()
         if (now - lastFollowAt < 700L) return
         lastFollowAt = now
@@ -3654,6 +3656,8 @@ class MirrorService : AccessibilityService() {
             } else if (text != null && cardText == null && MsgDraft.parse(text) != null) {
                 // 「Messenger 草稿 編號：名字｜內容」那一行：不當字幕，見 MsgDraft
                 scanDraft = MsgDraft.parse(text)
+                node.getBoundsInScreen(bounds)
+                draftTop = bounds.top
                 if (shape.length < 1500) shape.append(" 訊息草稿")
             } else if (text != null && LensCard.isMarker(text)) {
                 // Claude 寫給眼鏡的那一行：不當字幕，記下來，掃完交給小幫手畫卡片。
@@ -3707,6 +3711,7 @@ class MirrorService : AccessibilityService() {
 
     private var scanDraft: MsgDraft.Job? = null
     private var draftWait = ""
+    private var draftTop: Int? = null
 
     /** 一個編號只做一次。口袋模式不做：手機在口袋裡打開 Messenger，布料會亂按到。 */
     private fun handleDraft() {
@@ -3718,6 +3723,7 @@ class MirrorService : AccessibilityService() {
             return
         }
         Prefs.draftDone = (done + j.id).filter { it.isNotEmpty() }.takeLast(30).joinToString(",")
+        MsgDraft.back = { bringClaude(pocket = false) }
         MsgDraft.start(this, j)
     }
 
