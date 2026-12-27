@@ -2820,6 +2820,12 @@ class MirrorService : AccessibilityService() {
             val park = !GlassesLink.parked
             DiagLog.add("鏡腿", (if (park) "連點三下：退出鏡片，交還給 Rokid" else "連點三下：回到鏡片") + "（三下的間隔：$lastTripleGaps）")
             doTripleToggle(park, now)
+            // 0.99.13（JJ 12-27 20:42「回來點三下是不是就是需要像 Hey Claude 的那種效果？」）：
+            // 以前點三下回來只把鏡片跟麥克風叫回來，手機停在哪就是哪，字幕沒得放、口袋模式也沒有。改成跟說「Hey Claude」走同一段。
+            if (!park && Prefs.mirrorTranscript) {
+                val mode = audioMode()
+                if (mode != AudioManager.MODE_IN_CALL && mode != AudioManager.MODE_RINGTONE) openVoice("連點三下回來")
+            }
             return
         }
         // 退下的時候，鏡腿的其他動作是給 Rokid 用的，不要跟著翻頁
