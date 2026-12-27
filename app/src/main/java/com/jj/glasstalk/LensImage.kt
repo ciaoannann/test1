@@ -10,6 +10,13 @@ package com.jj.glasstalk
 object LensImage {
     private val RE = Regex("^鏡片圖\\s*[：:]\\s*([a-z0-9][a-z0-9-]{0,30})\\s*$")
 
+    /**
+     * 0.99.2（12-27 18:20 JJ：兩張圖都沒看到）：Claude 會把回覆收成一張卡片（整顆按鈕），字只剩開頭那一段、後面還多幾個字，
+     * 原本整句比對就對不上。卡片以這一行開頭就認；名字後面可以用「。」收尾，免得黏到後面多出來的字。
+     */
+    private val CARD = Regex("^鏡片圖\\s*[：:]\\s*([a-z0-9][a-z0-9-]{0,30})")
+    fun cardName(text: String): String? = CARD.find(text.trim())?.groupValues?.get(1)
+
     fun name(text: String): String? = RE.find(text.trim())?.groupValues?.get(1)
 
     fun url(name: String) = "https://raw.githubusercontent.com/ciaoannann/test1/lensimg/$name.png"
