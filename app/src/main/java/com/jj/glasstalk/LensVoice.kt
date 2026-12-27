@@ -22,7 +22,7 @@ object LensVoice {
     /** 0.77.0：說「口袋模式」「進口袋」就進口袋模式（JJ 12-26 16:25）。沒碰手機卻被「長按解除」的時候，也是說一句就回得去。 */
     var onPocket: (() -> Unit)? = null
 
-    enum class Cmd { SHOW, HIDE, LEAVE, MUTE, POCKET, PAIR, MESSENGER, REC_ON, REC_OFF }
+    enum class Cmd { SHOW, HIDE, LEAVE, MUTE, POCKET, PAIR, MESSENGER, REC_ON, REC_OFF, HEY }
 
     /** 0.93.0：說「錄鏡片」「停止錄鏡片」，見 LensRec。 */
     var onRec: ((Boolean) -> Unit)? = null
@@ -35,7 +35,7 @@ object LensVoice {
 
     private val MAP = mapOf('显' to '顯', '镜' to '鏡', '关' to '關', '闭' to '閉', '画' to '畫', '开' to '開', '启' to '啟', '帮' to '幫',
         '请' to '請', '进' to '進', '净' to '淨', '静' to '靜', '经' to '經', '隐' to '隱', '烦' to '煩', '诶' to '誒', '个' to '個', '来' to '來',
-        '边' to '邊', '换' to '換', '带' to '帶', '乐' to '樂', '罗' to '羅', '这' to '這', '变' to '變', '麦' to '麥', '风' to '風', '别' to '別', '听' to '聽', '试' to '試', '对' to '對', '连' to '連', '吗' to '嗎', '录' to '錄', '结' to '結', '制' to '製')
+        '边' to '邊', '换' to '換', '带' to '帶', '乐' to '樂', '罗' to '羅', '这' to '這', '变' to '變', '麦' to '麥', '风' to '風', '别' to '別', '听' to '聽', '试' to '試', '对' to '對', '连' to '連', '吗' to '嗎', '录' to '錄', '劳' to '勞', '结' to '結', '制' to '製')
     private const val PRE = "^(嗯|呃|啊|欸|誒|喔|哦|噢|好|那個|那|我要|我想|幫我|帶我|請|麻煩|你)*"
     // 語音常把「鏡片」聽成同音的字，一起收
     private const val WHAT = "(鏡片|晶片|進片|竟片|淨片|靜片|經片|景片|鏡面|字幕)(的)?(畫面|字幕)?"
@@ -55,6 +55,9 @@ object LensVoice {
     private val POCKET = Regex(PRE + "((進入|進到|進去|進|打開|開啟|開|切到|切回|切換到|換到|換成|回到|回|用)(一下)?" + KD + "([模魔摸膜][式是試事])?|" + KD + "[模魔摸膜][式是試事])(裡面|裡|里面|里)?" + END)
     private val PAIR = Regex(PRE + "((重新|再)?配對(一下)?(我的)?眼(鏡|睛)|眼(鏡|睛)(重新)?配對)(一下)?" + END)
     private val MSGR = Regex(PRE + "(幫我)?(打開|開啟|開|叫出來|叫出|叫)(一下|個|一個)?(臉書的?|fb)?(messenger|messager|massenger|mesenger|messengers)" + END)
+    // 0.97.0（JJ 12-27 18:02「為什麼 Hey Claude 沒有用啊？」）：手機停在 Claude、不在口袋模式的時候，小幫手沒在聽，要看字幕認。
+    // 一定要整句乾淨、只有這兩個字（12-26 21:17 JJ 決定的），前後多了別的字都不算
+    private val HEY = Regex("^(hey|hi|嘿|嗨|黑|嗐)(claude|cloud|clout|cloude|clode|clawd|克勞德|克勞|克拉|克羅德|靠)$")
     private val REC_ON = Regex(PRE + "(開始|來)?錄(一下|製)?" + WHAT + END)
     private val REC_OFF = Regex(PRE + "(先)?(停止|停|結束|不要|不用)(再)?(錄(影片?|製|" + WHAT + ")?|" + WHAT + "錄影)" + END + "|" + PRE + "(" + WHAT + ")?錄(好|完)" + END)
     private val HEAD = Regex(PRE + "(配|眼|重|再|口|扣|進|用|顯示|打開|開啟|關|收|隱藏|去|取|趣|到|回|切|退|換|先|靜|禁|淨|竟|敬|把|麥|不要|不用|停|別|暫).*$")
@@ -69,7 +72,7 @@ object LensVoice {
         val t = plain(text)
         if (t.length in 3..10 && MUTE_FIRST.containsMatchIn(text) && !t.contains("收音")) return Cmd.MUTE
         if (t.length > 24) return null
-        return if (ON.matches(t)) Cmd.SHOW else if (OFF.matches(t)) Cmd.HIDE else if (LEAVE.matches(t)) Cmd.LEAVE else if (MUTE.matches(t)) Cmd.MUTE else if (POCKET.matches(t)) Cmd.POCKET else if (PAIR.matches(t)) Cmd.PAIR else if (MSGR.matches(t)) Cmd.MESSENGER else if (REC_ON.matches(t)) Cmd.REC_ON else if (REC_OFF.matches(t)) Cmd.REC_OFF
+        return if (ON.matches(t)) Cmd.SHOW else if (OFF.matches(t)) Cmd.HIDE else if (LEAVE.matches(t)) Cmd.LEAVE else if (MUTE.matches(t)) Cmd.MUTE else if (POCKET.matches(t)) Cmd.POCKET else if (PAIR.matches(t)) Cmd.PAIR else if (MSGR.matches(t)) Cmd.MESSENGER else if (HEY.matches(t)) Cmd.HEY else if (REC_ON.matches(t)) Cmd.REC_ON else if (REC_OFF.matches(t)) Cmd.REC_OFF
             else if (cutOk() && LEAVE_CUT.matches(t)) Cmd.LEAVE else null
     }
 
@@ -208,6 +211,11 @@ object LensVoice {
                 msgrAt = now
                 DiagLog.add("叫App", "聽到「打開 Messenger」（$how）")
                 onMessenger?.invoke()
+            }
+            Cmd.HEY -> {
+                if (pocket) return
+                DiagLog.add("口袋", "聽到「Hey Claude」（$how）：Claude 就在畫面上，進口袋模式")
+                onPocket?.invoke()
             }
             Cmd.POCKET -> {
                 if (pocket) { DiagLog.add("口袋", "聽到「口袋模式」（$how）：已經在口袋模式了"); return }
