@@ -27,6 +27,9 @@ object MicTruth {
     /** GlassTalk 被重開：把重開前最後看到的接回來。 */
     fun restore(on: Boolean) { known = true; lastOn = on }
 
+    /** Claude 那顆鈕是不是關著（照最後看到的）。沒看過就 false。 */
+    val buttonOff get() = known && !lastOn
+
     /** 我們自己動了麥克風（按 Claude 那顆、或關開系統的麥克風）。離開期間動過的，不拿來算準不準。 */
     fun touched(now: Long) { touchedAt = now }
 

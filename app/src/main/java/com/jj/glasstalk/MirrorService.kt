@@ -76,6 +76,7 @@ class MirrorService : AccessibilityService() {
         @Volatile var onButton: (() -> Unit)? = null
         /** 常駐通知重貼一次（控制中心的按鈕加進去之後，通知上就不用再問了）。 */
         @Volatile var onNote: (() -> Unit)? = null
+        private const val ACT_MIC = "com.jj.glasstalk.MIC"
 
         /** Claude App 的套件名稱開頭。只處理這個開頭的 App，其他 App 的事件直接丟掉。 */
         private const val CLAUDE_PKG_PREFIX = "com.anthropic"
@@ -549,6 +550,7 @@ class MirrorService : AccessibilityService() {
      * 被凍住的時候回到 Claude，鏡像收不到畫面變化，字幕和口袋按鈕就都不出來。
      * 有常駐通知的 App 手機不會凍。
      */
+    private var noted = false
     private fun keepAlive() {
         try {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
@@ -579,7 +581,11 @@ class MirrorService : AccessibilityService() {
             val n = android.app.Notification.Builder(this, "mirror_top")
                 .setSmallIcon(R.drawable.ic_stat_talk)
                 .setContentTitle("Claude 鏡像待命中")
-                .setContentText("點一下＝Hey Claude（開語音、進口袋模式）")
+                .setContentText(when (micShown) {
+                    MicTruth.Show.ON -> "Claude 有在聽"
+                    MicTruth.Show.OFF -> "靜音中，Claude 聽不到"
+                    MicTruth.Show.NONE -> "點一下＝Hey Claude（開語音、進口袋模式）"
+                })
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setLocalOnly(true)
@@ -588,6 +594,12 @@ class MirrorService : AccessibilityService() {
                 .setColorized(true)
                 .setForegroundServiceBehavior(android.app.Notification.FOREGROUND_SERVICE_IMMEDIATE)
                 .setContentIntent(hey)
+                // 語音開著才有這一顆：照現在的狀態，寫「靜音」或「收音」
+                .apply {
+                    if (micShown != MicTruth.Show.NONE) addAction(android.app.Notification.Action.Builder(null, if (micShown == MicTruth.Show.ON) "靜音" else "收音",
+                        android.app.PendingIntent.getBroadcast(this@MirrorService, 14, Intent(ACT_MIC).setPackage(packageName),
+                            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)).build())
+                }
                 .addAction(android.app.Notification.Action.Builder(null, "叫 Claude", hey).build())
                 .addAction(android.app.Notification.Action.Builder(null, "打開 GlassTalk", open).build())
                 .apply { if (!Prefs.tileAdded) addAction(android.app.Notification.Action.Builder(null, "放進控制中心", add).build()) }
@@ -598,7 +610,7 @@ class MirrorService : AccessibilityService() {
                 startForeground(4102, n)
             }
             try { nm.deleteNotificationChannel("mirror_keep") } catch (_: Throwable) {}
-            DiagLog.add("鏡像", "常駐通知已掛上（防止手機凍住 GlassTalk）")
+            if (!noted) { noted = true; DiagLog.add("鏡像", "常駐通知已掛上（防止手機凍住 GlassTalk）") }
         } catch (t: Throwable) {
             DiagLog.add("鏡像", "常駐通知掛不上：${t.javaClass.simpleName} ${(t.message ?: "").take(80)}")
         }
@@ -660,6 +672,8 @@ class MirrorService : AccessibilityService() {
             filter.addAction(Intent.ACTION_SCREEN_ON)
             filter.addAction(Intent.ACTION_USER_PRESENT)
             registerReceiver(screenReceiver, filter)
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(micBtnReceiver, IntentFilter(ACT_MIC), Context.RECEIVER_NOT_EXPORTED)
+            else @Suppress("UnspecifiedRegisterReceiverFlag") registerReceiver(micBtnReceiver, IntentFilter(ACT_MIC))
         } catch (_: Throwable) {
         }
         try {
@@ -761,6 +775,7 @@ class MirrorService : AccessibilityService() {
         main.removeCallbacks(pollRunnable)
         try {
             unregisterReceiver(screenReceiver)
+            try { unregisterReceiver(micBtnReceiver) } catch (_: Throwable) {}
         } catch (_: Throwable) {
         }
         main.removeCallbacks(foregroundWatch)
@@ -1735,9 +1750,57 @@ class MirrorService : AccessibilityService() {
     private var lastMuteFixAt = 0L
     private var muteWatchUntil = 0L
     private var lastMicSeen = ""
+    /** 這次的靜音是按通知的鈕關的（小幫手斷線也開得回來，不用替他打開）。 */
+    private var mutedByBtn = false
     private var micKept = ""
     private var micKeptAt = 0L
-    private fun showMic(s: MicTruth.Show) = GlassesLink.setStatusIcons(mic = s == MicTruth.Show.ON, micOff = s == MicTruth.Show.OFF)
+    private var micShown = MicTruth.Show.NONE
+    private fun showMic(s: MicTruth.Show) {
+        GlassesLink.setStatusIcons(mic = s == MicTruth.Show.ON, micOff = s == MicTruth.Show.OFF)
+        if (s != micShown) { micShown = s; keepAlive() }      // 通知上那顆「靜音／收音」跟著換
+    }
+
+    private val micBtnReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: Intent?) { main.post { try { buttonMic() } catch (t: Throwable) { DiagLog.error("麥克風", "通知的按鈕出錯", t) } } }
+    }
+
+    /**
+     * 0.88.0（JJ 12-27 13:33「因為點不到啊，除非整個拉去點」13:35「可以加，因為我覺得手機上操作也是需要的」）：
+     * 通知上的「靜音／收音」。在別的 App 也能按，不用回到 Claude。
+     * 按不到 Claude 那顆鈕的時候，關開的是整支手機的麥克風；回到 Claude 再換成按那顆鈕（見 awayTick）。
+     */
+    private fun buttonMic() {
+        val live = AwayEar.voice && (callActive() || someoneRecording())
+        if (!live || TalkState.running || GlassesLink.parked || GlassesLink.callShowing()) {
+            DiagLog.add("麥克風", "按了通知的麥克風鈕，現在不能動（語音開著=$live 在 Rokid 那邊=${GlassesLink.parked}）")
+            noteMicState()
+            return
+        }
+        if (sysMuted || MicTruth.buttonOff) {
+            DiagLog.add("麥克風", "按了通知的「收音」")
+            micHold = false
+            main.removeCallbacks(muteWatch)
+            if (sysMuted) sysMute(false, "按了「收音」")
+            if (MicTruth.buttonOff) {
+                // 是在 Claude 裡面關的，要回到 Claude 才開得了：把它叫回來，看得到那顆鈕就按開
+                mutedByUs = true
+                val r = setCallMute(false)
+                if (mutedByUs && screenOn && !claudeOnScreen()) { DiagLog.add("麥克風", "那次是按 Claude 的鈕關的，要回到 Claude 才開得了：叫它回來"); bringClaude(pocket = false) }
+                else DiagLog.add("麥克風", r)
+            }
+            if (!AwayEar.on) HelperLink.ear(false)
+        } else {
+            micHold = true
+            micHoldAt = System.currentTimeMillis()
+            micGoneAt = 0L
+            val r = if (screenOn && claudeOnScreen()) setCallMute(true) else "讀不到 Claude 畫面"
+            DiagLog.add("麥克風", "按了通知的「靜音」：$r")
+            mutedByBtn = true
+            if (!mutedByUs) sysMute(true, "現在按不到 Claude 的麥克風鈕")
+            if (HelperLink.canHearRec()) HelperLink.ear(true)
+        }
+        noteMicState()
+    }
 
     /** GlassTalk 剛被重開、手機正好停在別的 App：把重開前十分鐘內最後看到的麥克風狀態接回來。 */
     private fun restoreMic() {
@@ -1865,6 +1928,7 @@ class MirrorService : AccessibilityService() {
 
     /** 從手機系統關／開麥克風。停在別的 App 的時候按不到 Claude 那顆鈕，又不想把他正在看的畫面切走，才用這個。 */
     private fun sysMute(off: Boolean, why: String) {
+        if (!off) mutedByBtn = false
         val r = try {
             val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
             am.isMicrophoneMute = off
@@ -1972,7 +2036,7 @@ class MirrorService : AccessibilityService() {
         if (!comm) { if (quietSince == 0L) quietSince = now } else quietSince = 0L
         if (quietSince != 0L && now - quietSince > 10_000L) { quietSince = 0L; micHold = false; sysMute(false, "語音已經結束"); HelperLink.ear(false); return }
         if (!HelperLink.canHearRec()) { if (deafSince == 0L) deafSince = now } else deafSince = 0L
-        if (deafSince != 0L && now - deafSince > 20_000L) { deafSince = 0L; micHold = false; sysMute(false, "小幫手斷線，聽不到「收音」了"); return }
+        if (deafSince != 0L && now - deafSince > 20_000L && !mutedByBtn) { deafSince = 0L; micHold = false; sysMute(false, "小幫手斷線，聽不到「收音」了"); return }
         if (now - sysMuteAt > 3_600_000L) { micHold = false; sysMute(false, "關了一小時"); return }
         if (!micHold) { if (!GlassesLink.parked) sysMute(false, "已經不用靜音"); return }
         // 他自己回到 Claude 了：換成按 Claude 那顆麥克風鈕，系統的開回來
