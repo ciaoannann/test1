@@ -22,10 +22,15 @@ import android.widget.Toast
  * 同名的有兩個以上就不猜，停下來請他自己點。打字框裡本來就有字也不蓋掉。
  */
 object MsgDraft {
-    class Job(val id: String, val who: String, val text: String)
+    class Job(val id: String, val who: String, val text: String, val go: Boolean = false)
 
-    private val RE = Regex("^Messenger ?草稿 ?([a-z0-9]{1,10}) ?[：:] ?([^｜|\\n]{1,30}?) ?[｜|] ?([^\\n]{1,500})$")
-    fun parse(line: String): Job? = RE.find(line.trim())?.let { Job(it.groupValues[1], it.groupValues[2].trim(), it.groupValues[3].trim()) }
+    // 0.96.2：「Messenger 送出 編號：名字｜內容」＝JJ 看過同一個人、同一段字，而且已經說了「送出」，打好就直接傳（12-27 17:52：
+    // 他說對了「送出」，卻因為打字框裡有上次留下的字停住了）。畫面上這 15 分鐘內沒看過他說「送出」的泡泡，就只當草稿，照樣等他說
+    private val RE = Regex("^Messenger ?(草稿|送出) ?([a-z0-9]{1,10}) ?[：:] ?([^｜|\\n]{1,30}?) ?[｜|] ?([^\\n]{1,500})$")
+    fun parse(line: String): Job? = RE.find(line.trim())?.let { Job(it.groupValues[2], it.groupValues[3].trim(), it.groupValues[4].trim(), it.groupValues[1] == "送出") }
+
+    /** 最後一次在畫面上看到他自己說「送出」的泡泡。 */
+    @Volatile private var yesAt = 0L
 
     private const val PKG = "com.facebook.orca"
     private const val TICK = 200L
@@ -79,6 +84,7 @@ object MsgDraft {
 
     /** 每次讀完 Claude 畫面都來看一下。line＝草稿那一行還在不在畫面上、它下面有哪些他的泡泡。 */
     fun heard(s: AccessibilityService, flow: List<Transcript.Block>, below: List<String>?, atEnd: () -> Boolean) {
+        if (!running && flow.any { it.user && answer(it.text) == true }) yesAt = System.currentTimeMillis()
         // 「本來有哪些話」在離開 Claude 之前就記好。鏡片一說打好了，他可能馬上就說「送出」，那時候還沒回到 Claude
         if (running && !based && step <= 5 && flow.isNotEmpty()) { based = true; watch.reset(flow); lastBefore = flow.lastOrNull { it.user }?.text ?: ""; return }
         val j = ready ?: return
@@ -208,8 +214,12 @@ object MsgDraft {
                 val c = composer(root) ?: return
                 val had = if (Build.VERSION.SDK_INT >= 26 && c.isShowingHintText) "" else c.text?.toString().orEmpty()
                 if (had.isNotEmpty() && had != j.text && had.length > 3 && !had.equals("Aa", true) && !HINT.matches(had)) {
-                    log("4 打字框裡本來就有 ${had.length} 個字，不蓋掉")
-                    return stop("打字框裡已經有字，我沒有動它")
+                    // 上次打的同一段還留在裡面（標點、空白可能被 Messenger 換過）：不算別人的字，照樣重打
+                    if (plain(had) != plain(j.text)) {
+                        log("4 打字框裡本來就有 ${had.length} 個字，不蓋掉")
+                        return stop("打字框裡已經有字，我沒有動它")
+                    }
+                    log("4 上次的同一段還在（${had.length} 個字，要打的是 ${j.text.length} 個字），重打一次")
                 }
                 if (type(c, j.text)) { log("4 內容打進去了${took()}"); go(5) }
             }
@@ -224,6 +234,14 @@ object MsgDraft {
                 if (send == null) note(root)
                 step = 0
                 if (!(ok && name && send != null)) return stop("打好了，可是對不上，請你看一下手機")
+                if (j.go && System.currentTimeMillis() - yesAt < 15 * 60_000L) {
+                    log("他已經說過「送出」：直接去按（編號 ${j.id}）")
+                    yesAt = 0L; pressed = false
+                    lens(j, "正在送出⋯")
+                    go(11)
+                    main.postDelayed(tick, TICK)
+                    return
+                }
                 toast(s, "打好了。回 Claude 說「送出」才會傳")
                 lens(j, "說「送出」就傳，說「不要」就算了", 45_000L)
                 ready = j; readyAt = System.currentTimeMillis()
