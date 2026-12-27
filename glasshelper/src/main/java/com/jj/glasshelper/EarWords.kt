@@ -91,6 +91,12 @@ object EarWords {
     private val MUTE_TONE_MORE = Regex("^(?:(?:j|x|q) (?:\u00ecng|\u01d0ng|i\u00e0ng|\u00ecn|\u01d0n|i\u00e0n) y (?:\u012bn|\u00edn|\u01d0n|\u012bng|\u00e1n|\u0101n|\u00fan|\u00f9n))$")
     private val MICOFF = Regex("^$PRE(?:g uan(?: d iao| b i)?$YX m [ae]i [kc] e f eng|m [ae]i [kc] e f eng (?:g uan(?: d iao| b i| q i l ai| sh ang)?))$END")
 
+    // 0.40.0：錄鏡片（JJ 12-27 16:42「小帮手不是听吗？」）。手機那邊認的說法見 GlassTalk 的 LensVoice，兩邊要一起改。
+    // 「停止囉」「不要囉」不能算，所以後面沒說錄什麼的時候，「錄」一定要是 l u
+    private const val LU = "(?:l|n|r) (?:u|ou|uo)"
+    private val RECON = Regex("^$PRE(?:(?:k|p|t) ai sh i |l ai )?(?:$LU|(?:b|d) u(?= y i x ia))$YX $PIAN$END")
+    private val RECOFF = Regex("^$PRE(?:(?:t|q) ing (?:zh|z|j) i|j ie sh u|b u y (?:ao|ong))(?: z ai)? (?:$LU (?:$PIAN|y (?:ing|in|ang)|(?:zh|z) i)|l u)$END|^$PRE(?:$PIAN )?l u (?:h ao|w an)$END")
+
     private fun mute(t: String, f: String): Boolean {
         if (MICOFF.matches(f)) return true
         if (!MUTE2.matches(f)) return false
@@ -113,12 +119,14 @@ object EarWords {
             HIDE.matches(f) -> "hide"
             POCKET.matches(f) -> "pocket"
             LEAVE.matches(f) -> "leave"
+            RECON.matches(f) -> "recon"
+            RECOFF.matches(f) -> "recoff"
             else -> null
         }
     }
 
     // 很像口令、又沒認到的短句：只把聽到的音寫進紀錄，之後照他真正的唸法調
-    private val NEAR4 = Regex("^$PRE(?:(?:j|x|q|zh) (?:ing|iang|in|ian) y (?:in|ing|un|an|ang)(?: \\S+){0,2}|(?:x ian sh i|d a k ai|g uan)(?: \\S+){1,4} p (?:ian|in|iang)|k ou d ai m \\S+ .*|q u (?:R|L|r uo|l uo|w a|l ou) .*)$")
+    private val NEAR4 = Regex("^$PRE(?:(?:j|x|q|zh) (?:ing|iang|in|ian) y (?:in|ing|un|an|ang)(?: \\S+){0,2}|(?:x ian sh i|d a k ai|g uan)(?: \\S+){1,4} p (?:ian|in|iang)|(?:k ai sh i |t ing zh i |j ie sh u )?(?:l|n|r) \\S+(?: \\S+){0,3} p (?:ian|in|iang)|k ou d ai m \\S+ .*|q u (?:R|L|r uo|l uo|w a|l ou) .*)$")
 
     // 0.34.1：12-26 19:49 他停在桌面說了幾次「進口袋」，小幫手試了四次都沒認到，紀錄裡也看不出聽成什麼
     private val NEAR5 = Regex("^(?:\\S+ ){0,3}(?:k|h|t) ou (?:d|t) ai(?: \\S+){0,5}$|^(?:\\S+ ){0,2}(?:j|x|q) (?:in|ing) (?:k|h) ou(?: \\S+){0,4}$")
