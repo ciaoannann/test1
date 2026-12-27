@@ -657,7 +657,7 @@ class MirrorService : AccessibilityService() {
         PhoneLook.check(applicationContext)
         LensRec.say = { t -> main.post { try { android.widget.Toast.makeText(this, t, android.widget.Toast.LENGTH_LONG).show() } catch (_: Throwable) {} } }
         LensVoice.onRec = { on ->
-            if (on) { LensRec.start(applicationContext); recPocket() }
+            if (on) { LensRec.start(applicationContext); claudePocket("錄鏡片") }
             else if (LensRec.since == 0L) DiagLog.add("錄鏡片", "現在沒有在錄，這句不用做")
             else LensRec.stop(applicationContext)
         }
@@ -2005,6 +2005,17 @@ class MirrorService : AccessibilityService() {
         // 0.93.1：錄鏡片不用 Claude 在畫面上，手機鎖著、停在別的 App、在 Rokid 那邊都照做
         if (c == "recon") { LensVoice.fromHelper(LensVoice.Cmd.REC_ON, pocketView != null); return }
         if (c == "recoff") { LensVoice.fromHelper(LensVoice.Cmd.REC_OFF, pocketView != null); return }
+        // 0.96.0（JJ 12-27 15:57「很多功能都要在 Claude 上面，你就先呼叫吧」、17:35「畫面不用在 Claude 吧，自己會回 Claude 吧」）
+        if (c == "msgr") { LensVoice.fromHelper(LensVoice.Cmd.MESSENGER, pocketView != null); return }
+        if (c == "msg") {
+            when {
+                // 人在 Rokid 那邊、或語音沒開：Claude 沒聽到那句，先一路叫回來，再說一次
+                GlassesLink.parked || RestEar.on -> { DiagLog.add("訊息", "聽到「傳訊息給…」（小幫手聽到的）：Claude 那時候沒在聽，先叫回來，要再說一次"); allIn("傳訊息") }
+                micHold -> DiagLog.add("訊息", "聽到「傳訊息給…」，可是現在靜音，Claude 沒聽到，不動")
+                AwayEar.on -> { DiagLog.add("訊息", "聽到「傳訊息給…」（小幫手聽到的）：把 Claude 叫到最前面"); claudePocket("傳訊息") }
+            }
+            return
+        }
         if (!AwayEar.on && !micHold) return
         if (GlassesLink.parked || GlassesLink.callShowing() || TalkState.running || Prefs.glassesOff) return
         val front = screenOn && claudeOnScreen()
@@ -2604,13 +2615,13 @@ class MirrorService : AccessibilityService() {
      * 0.94.1（JJ 12-27 17:00「錄鏡片應該就要自動處理到那個啊，口袋模式啊」）：說「錄鏡片」就自己把 Claude 叫出來、進口袋模式。
      * 人在 Rokid 那邊就不動，錄的就是 Rokid 的畫面。靜音中的話照樣靜音，不幫他打開（所以不走 allIn）。
      */
-    private fun recPocket() {
+    private fun claudePocket(how: String) {
         val mode = audioMode()
         if (GlassesLink.parked || TalkState.running || Prefs.glassesOff || GlassCamera.on || GlassesLink.callShowing() ||
             mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_RINGTONE) return
         if (pocketView != null && claudeOnScreen()) return
         lastToggleAt = System.currentTimeMillis()
-        openVoice("錄鏡片")
+        openVoice(how)
     }
 
     /** 手機亮起來 → 解鎖了 → Claude 在最前面 → 語音開著 → 口袋模式。哪一步本來就好了就跳過。 */
