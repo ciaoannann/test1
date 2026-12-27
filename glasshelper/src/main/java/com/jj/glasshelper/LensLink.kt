@@ -38,7 +38,7 @@ class LensLink(private val svc: HelperService) {
 
     companion object {
         const val PORT = 47820
-        const val VERSION = "0.41.0"
+        const val VERSION = "0.42.0"
         const val GREEN = 0xFF40FF5E.toInt()
         const val DIM = 0xFF1E8A32.toInt()
     }
@@ -49,6 +49,7 @@ class LensLink(private val svc: HelperService) {
     private val ui = Handler(Looper.getMainLooper())
     private var view: LensView? = null
     private val hider = Runnable { hide("timeout") }
+    private val orphan = Runnable { hide("link lost") }
     /** 0.23.0：替手機打開／關掉 Rokid 自己的拍照頁 */
     val cam = RokidCam(svc) { send(it) }
     /** 0.25.0：人在 Rokid 那邊時，聽「回 Claude」這一句 */
@@ -156,7 +157,9 @@ class LensLink(private val svc: HelperService) {
                     try { s?.close() } catch (_: Exception) {}
                 }
             }
-            if (did) ui.post { hide("link lost") }
+            // 0.42.0（JJ 12-27 18:07「為什麼畫面又跳到 Rokid？你在裝東西啊？」）：手機那邊斷線多半是在裝新版，幾秒就回來。
+            // 先把原本的畫面留著 15 秒，接回來就換成新的；真的沒回來才收掉
+            if (did) ui.post { ui.removeCallbacks(orphan); ui.postDelayed(orphan, 15_000L) }
             tries++
             // 沒人在聽的時候不要一直敲：前一分鐘每 3 秒，之後每 10 秒
             try { Thread.sleep(if (tries < 20) 3000L else 10_000L) } catch (_: Exception) { break }
@@ -274,6 +277,7 @@ class LensLink(private val svc: HelperService) {
     // ── 下面都在主執行緒 ──
 
     private fun show(text: String, bm: Bitmap?, ms: Long, wake: Boolean, cap: org.json.JSONObject? = null) {
+        ui.removeCallbacks(orphan)
         try {
             val wm = svc.getSystemService(Context.WINDOW_SERVICE) as WindowManager
             // 畫面上有東西要看的時候才不讓鏡片睡著；內容是空的（全黑）就照眼鏡平常的規矩讓它睡
@@ -382,6 +386,7 @@ class LensLink(private val svc: HelperService) {
     private var rxOn = false
 
     private fun hide(why: String) {
+        ui.removeCallbacks(orphan)
         ui.removeCallbacks(hider)
         val v = view ?: return
         view = null
