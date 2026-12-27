@@ -1526,9 +1526,9 @@ class MirrorService : AccessibilityService() {
     }
 
     /** 鏡片現在要不要放字幕：口袋模式，或 JJ 說了「顯示鏡片」（0.70.0）。 */
-    // 0.98.0（JJ 12-27 18:07「對啊，那你就這樣子吧」）：語音開著，停在 Claude 就有字幕，不用先進口袋模式。
-    // 說「關掉鏡片」就收起來，到這通語音結束為止。手機拿在手上的時候不要一直幫他捲到最底（那是口袋模式跟「顯示鏡片」才做）
-    private fun captionsOn() = pocketView != null || LensVoice.showing || (!LensVoice.hidden && talking())
+    // 0.99.14（JJ 12-27 20:51「不是口袋模式的時候是不顯示字的，這是原本的。那我現在有顯示鏡片和關閉鏡片來區隔」
+    // 「我看手機的時候那一行字會干擾我」）：0.98.0 改成語音開著就有字幕，是錯的，改回原本的。
+    private fun captionsOn() = pocketView != null || LensVoice.showing
     private fun followOn() = pocketView != null || LensVoice.showing
 
     /** 「正在講的那一行」左右兩邊留的空一樣寬（像 84 跟 1356），浮在麥克風上面，不跟著對話捲。清單以外的那些裡面找。 */
