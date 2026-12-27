@@ -99,7 +99,7 @@ object GmsLook {
         val pr = p ?: run { put("手機上沒有拆程式的工具"); return 0 }
         var n = 0; val cur = ArrayList<String>(); var keep = false; var name = ""
         fun flush() {
-            if (keep && n < room) { put("段 $name"); n++; for (l in cur) { if (n >= room) break; put(l); n++ } }
+            if (keep && n < room) { put("段 $name"); n++; for (c in cur.chunked(6)) { if (n >= room) break; DiagLog.add("查清單", c.joinToString(" ; ").take(900)); n += c.size } }
             cur.clear(); keep = false
         }
         pr.inputStream.bufferedReader().useLines { s ->
