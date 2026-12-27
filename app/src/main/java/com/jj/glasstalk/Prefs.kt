@@ -262,6 +262,11 @@ object Prefs {
         set(v) = sp.edit().putString("trust_page", v).apply()
 
     /** 做過的 Messenger 草稿編號，見 MsgDraft。 */
+    /** 正在錄鏡片的話是開始的時間，見 LensRec。 */
+    var recSince: Long
+        get() = sp.getLong("rec_since", 0L)
+        set(v) = sp.edit().putLong("rec_since", v).apply()
+
     var draftDone: String
         get() = sp.getString("draft_done", "") ?: ""
         set(v) = sp.edit().putString("draft_done", v).apply()

@@ -656,7 +656,12 @@ class MirrorService : AccessibilityService() {
         DiagLog.add("鏡像", "無障礙服務已啟動")
         PhoneLook.check(applicationContext)
         LensRec.say = { t -> main.post { try { android.widget.Toast.makeText(this, t, android.widget.Toast.LENGTH_LONG).show() } catch (_: Throwable) {} } }
-        LensVoice.onRec = { on -> if (on) LensRec.start(applicationContext) else LensRec.stop(applicationContext) }
+        LensVoice.onRec = { on ->
+            if (on) LensRec.start(applicationContext)
+            else if (LensRec.since == 0L) DiagLog.add("錄鏡片", "現在沒有在錄，這句不用做")
+            else LensRec.stop(applicationContext)
+        }
+        LensRec.resume(applicationContext)
         LensVoice.onMessenger = { main.post { openMessenger("用講的") } }
         // 只這一次：JJ 14:12「我畫面開著，你試試吧，我現在畫面放在桌面上」
         if (Prefs.msgDemo != "1227m") { Prefs.msgDemo = "1227m"; main.postDelayed({ openMessenger("裝好之後示範一次") }, 6_000L) }
@@ -1993,6 +1998,9 @@ class MirrorService : AccessibilityService() {
         // 0.81.0：在 Rokid 那邊（或剛叫醒 Rokid 助理）說「進口袋」：一路做到底，見 allIn
         if (c == "pocket" && (GlassesLink.parked || RestEar.on)) { allIn("進口袋"); return }
         if (c == "leave" && GlassesLink.parked && RokidTurn.mine) { RokidTurn.stay(); return }
+        // 0.93.1：錄鏡片不用 Claude 在畫面上，手機鎖著、停在別的 App、在 Rokid 那邊都照做
+        if (c == "recon") { LensVoice.fromHelper(LensVoice.Cmd.REC_ON, pocketView != null); return }
+        if (c == "recoff") { LensVoice.fromHelper(LensVoice.Cmd.REC_OFF, pocketView != null); return }
         if (!AwayEar.on && !micHold) return
         if (GlassesLink.parked || GlassesLink.callShowing() || TalkState.running || Prefs.glassesOff) return
         val front = screenOn && claudeOnScreen()
