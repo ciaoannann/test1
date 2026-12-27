@@ -26,6 +26,8 @@ class HelperService : AccessibilityService() {
         }
 
         fun note(c: Context, s: String) {
+            // 0.37.1：以前只寫在眼鏡上，手機跟 Claude 都看不到卡在哪一步。也送一份給手機（配對碼本身從來不寫在這裡）。
+            try { running?.lens?.send("NOTE auto: " + s.replace('\n', ' ').take(200)) } catch (_: Throwable) {}
             c.getSharedPreferences("helper", Context.MODE_PRIVATE).edit().putString("last", s).apply()
         }
     }
@@ -188,12 +190,37 @@ class HelperService : AccessibilityService() {
     private val h = Handler(Looper.getMainLooper())
 
     // 有些頁面打開之後不會再送事件過來，所以上膛期間每 0.7 秒自己看一次
+    // 0.37.1：12-27 JJ 點了「打開配對碼畫面」兩次都沒成，紀錄裡兩次都是最後一次碰鏡腿之後十一秒鏡片就熄了，
+    // 而這裡要一頁一頁往下捲，十一秒捲不完。所以自動動作的這段時間撐著鏡片，做完就放掉（最多一分鐘）。
+    private var lit: android.os.PowerManager.WakeLock? = null
+    private fun keepLit(on: Boolean) {
+        try {
+            if (on) {
+                if (lit?.isHeld == true) return
+                val pm = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+                @Suppress("DEPRECATION")
+                lit = pm.newWakeLock(android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK or android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP, "glasshelper:auto").apply { setReferenceCounted(false); acquire(65_000L) }
+            } else { lit?.let { if (it.isHeld) it.release() }; lit = null }
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** 手機說要重新配對：自己打開開發者選項，後面跟點星號那一行一樣。主執行緒叫。 */
+    fun openPair() {
+        arm("pair")
+        try {
+            startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            note(this, "打開開發者選項，去找配對碼")
+        } catch (e: Throwable) { note(this, "開發者選項打不開：${e.javaClass.simpleName}") }
+    }
+
     private val ticker = object : Runnable {
         override fun run() {
-            if (action.isEmpty()) return
+            if (action.isEmpty()) { keepLit(false); return }
             if (System.currentTimeMillis() > until) {
                 note(this@HelperService, "「$action」等太久沒做完，停了。")
                 action = ""; scrolls = 0
+                keepLit(false)
                 return
             }
             if (!busy) try { step() } catch (ex: Exception) { note(this@HelperService, "出錯：${ex.javaClass.simpleName}") }
@@ -203,6 +230,7 @@ class HelperService : AccessibilityService() {
 
     fun kick() {
         h.removeCallbacks(ticker)
+        h.post { keepLit(true) }
         h.postDelayed(ticker, 800)
     }
     private var busy = false
@@ -233,7 +261,7 @@ class HelperService : AccessibilityService() {
     override fun onAccessibilityEvent(e: AccessibilityEvent?) {
         // 設定頁的動作由 ticker 定時做，這裡不用處理；拍照頁開著的時候要知道它開了沒、收了沒
         if (e != null) try { lens?.cam?.event(e) } catch (_: Throwable) {}
-        if (e != null) try { lens?.msg?.event(e) } catch (_: Throwable) {}
+        if (e != null && lens?.boxOn == true) try { lens?.msg?.event(e) } catch (_: Throwable) {}
     }
 
     private fun find(root: AccessibilityNodeInfo, words: List<String>): AccessibilityNodeInfo? {

@@ -90,6 +90,7 @@ class LensLink(private val svc: HelperService) {
      * 只是藏起來（視窗還在），內容照收、鏡腿照舊歸我們，框收掉馬上是最新的畫面。手機聽到 MSG 1 會先停住放字。
      */
     private var held = false
+    @Volatile var boxOn = false
     val msg = MsgBox { on, why ->
         held = on
         view?.visibility = if (on) View.INVISIBLE else View.VISIBLE
@@ -188,6 +189,9 @@ class LensLink(private val svc: HelperService) {
                 "PING" -> send("PONG " + w.getOrElse(1) { "" })
                 "STAT" -> send("STAT " + stat())
                 "HIDE" -> ui.post { hide("asked") }
+                "PAIR" -> ui.post { svc.openPair() }
+                // 訊息框讓開：要 JJ 看過圖說好才打開，手機沒說 ON 就跟以前一樣
+                "BOX" -> { boxOn = w.getOrNull(1) == "ON"; if (!boxOn) ui.post { msg.stop("switched off") } }
                 "CAM" -> when (w.getOrNull(1)) {
                     "OPEN" -> ui.post { hide("camera"); cam.open() }
                     "CLOSE" -> ui.post { cam.close("asked") }
