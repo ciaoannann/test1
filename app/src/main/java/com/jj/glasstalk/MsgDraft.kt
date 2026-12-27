@@ -27,7 +27,8 @@ object MsgDraft {
 
     private const val PKG = "com.facebook.orca"
     private const val TICK = 200L
-    private val SEARCH = Regex("^(搜尋|搜索|搜寻|Search|詢問 ?Meta ?AI.*|询问 ?Meta ?AI.*|Ask Meta AI.*|.{0,8}(搜尋|搜索|Search))$", RegexOption.IGNORE_CASE)
+    private val SEARCH = Regex("(搜尋|搜索|搜寻|Search|Meta ?AI)", RegexOption.IGNORE_CASE)
+    private val BACK = Regex("^(返回|上一頁|返回上一頁|Back|向上瀏覽|Navigate up)$", RegexOption.IGNORE_CASE)
     private val SEND = Regex("^(傳送|发送|發送|送出|Send)$", RegexOption.IGNORE_CASE)
     // 搜尋結果裡，這些小標題以下的是陌生人、群組、訊息內容，不算
     private val OTHERS = Regex("^(更多用戶|更多用户|更多人.*|其他(用戶|用户|人).*|More people.*|群組|群组|Groups?|群組聊天|頁面|粉絲專頁|Pages?|訊息|消息|Messages?|Instagram.*|Facebook.*|頻道|Channels?)$", RegexOption.IGNORE_CASE)
@@ -41,11 +42,12 @@ object MsgDraft {
     private var backs = 0
     private var typedAt = 0L
     private var byHand = false
+    private var noted = false
     val running get() = step != 0
 
     fun start(s: AccessibilityService, j: Job) {
         if (running) return
-        svc = s; job = j; backs = 0; byHand = false; typedAt = 0L
+        svc = s; job = j; backs = 0; byHand = false; noted = false; typedAt = 0L
         t0 = System.currentTimeMillis()
         log("開始：打一份草稿（編號 ${j.id}，名字 ${j.who.length} 字、內容 ${j.text.length} 字）")
         go(1)
@@ -77,18 +79,25 @@ object MsgDraft {
             return
         }
         when (step) {
-            // 1. 聊天首頁的搜尋。停在某個對話裡的話看不到，按「返回」退出來，最多三次
+            // 1. 聊天首頁。他就在清單上的話直接點他，不用搜尋；不在才按搜尋。
+            // 12-27 15:09 第一次試：搜尋框寫的是「萬事問 Meta AI 或搜尋」，不認得，就按了返回，結果退出 Messenger。
+            // 所以現在確定停在別的頁面（有打字框、或左上角有返回）才按返回。
             1 -> {
                 if (here() < 900L + backs * 900L) return
-                // 已經在搜尋畫面（上次停在那裡）
-                val e = edit(root, top = true)
-                if (e != null && composer(root) == null) { log("1 已經在搜尋畫面${took()}"); go(2); return }
-                val b = first(root) { n -> !n.isEditable && label(n).let { it.isNotEmpty() && it.length <= 30 && SEARCH.matches(it) } && top(n) < height(root) * 0.35 }
-                if (b != null && composer(root) == null) {
-                    if (press(b)) { log("1 按了搜尋${took()}"); go(2) }
-                    return
+                val talking = composer(root) != null
+                if (!talking) {
+                    val e = edit(root, top = true)
+                    if (e != null) { log("1 已經在搜尋畫面${took()}"); go(2); return }
+                    val listed = rows(root, j.who, list = true)
+                    if (listed.size == 1) {
+                        if (press(listed[0])) { log("1 就在聊天清單上，直接點進去${took()}"); go(4); return }
+                    } else if (listed.size > 1) log("1 清單上名字一樣的有 ${listed.size} 個，改用搜尋")
+                    val b = first(root) { n -> !n.isEditable && label(n).let { it.length in 2..30 && SEARCH.containsMatchIn(it) } && top(n) < height(root) * 0.35 } ?: searchByPlace(root)
+                    if (b != null && press(b)) { log("1 按了搜尋${took()}"); go(2); return }
                 }
-                if (backs < 3) { backs++; log("1 這一頁沒有搜尋，按返回（第 $backs 次）"); s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK) }
+                if (!noted) { noted = true; note(root) }
+                val inside = talking || first(root) { n -> BACK.matches(label(n)) && top(n) < height(root) * 0.15 } != null
+                if (inside && backs < 3) { backs++; log("1 停在別的頁面，按返回（第 $backs 次）"); s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK) }
             }
             // 2. 把名字打進搜尋框
             2 -> {
@@ -171,14 +180,28 @@ object MsgDraft {
     private fun composer(r: AccessibilityNodeInfo) = first(r) { it.isEditable && top(it) >= height(r) * 0.3 }
 
     /** 名字完全一樣的人，一列算一個。陌生人、群組那幾段不算。 */
-    private fun rows(r: AccessibilityNodeInfo, who: String): List<AccessibilityNodeInfo> {
-        val stopAt = ArrayList<AccessibilityNodeInfo>().also { all(r, 0, it) { n -> OTHERS.matches(label(n)) && top(n) > height(r) * 0.2 } }.minOfOrNull { top(it) } ?: Int.MAX_VALUE
+    private fun rows(r: AccessibilityNodeInfo, who: String, list: Boolean = false): List<AccessibilityNodeInfo> {
+        // 聊天清單：上面那排圓圈（限時動態、在線上的人）也有名字，那排不算。清單的名字在大頭貼右邊，或整列是一個東西
+        val h = height(r); r.getBoundsInScreen(box); val w = box.width()
+        val stopAt = if (list) Int.MAX_VALUE else ArrayList<AccessibilityNodeInfo>().also { all(r, 0, it) { n -> OTHERS.matches(label(n)) && top(n) > height(r) * 0.2 } }.minOfOrNull { top(it) } ?: Int.MAX_VALUE
         val hits = ArrayList<AccessibilityNodeInfo>()
-        all(r, 0, hits) { n -> !n.isEditable && mid(n) < stopAt && same(label(n), who) }
+        all(r, 0, hits) { n -> !n.isEditable && mid(n) < stopAt && same(label(n), who) && (!list || inList(n, w, h)) }
         val out = ArrayList<AccessibilityNodeInfo>()
         for (h in hits) { val y = mid(h); if (out.none { kotlin.math.abs(mid(it) - y) < 90 }) out.add(h) }
         return out
     }
+    private fun inList(n: AccessibilityNodeInfo, w: Int, h: Int): Boolean {
+        n.getBoundsInScreen(box)
+        if (box.top < h * 0.2 || box.bottom > h * 0.94) return false
+        return box.width() > w * 0.7 || (box.left > w * 0.18 && box.left < w * 0.3)
+    }
+
+    /** 認不出名稱的話，照位置找：畫面上方、幾乎跟畫面一樣寬的那一條。 */
+    private fun searchByPlace(r: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        val h = height(r); r.getBoundsInScreen(box); val w = box.width()
+        return first(r) { n -> n.getBoundsInScreen(box); n.isClickable && box.width() > w * 0.75 && box.top > h * 0.07 && box.bottom < h * 0.2 && box.height() < h * 0.08 }
+    }
+
     fun same(label: String, who: String): Boolean {
         val l = label.trim()
         if (l.equals(who, true)) return true
@@ -208,7 +231,7 @@ object MsgDraft {
         val sb = StringBuilder()
         for (n in l.take(60)) {
             val t = label(n)
-            val known = SEARCH.matches(t) || SEND.matches(t) || OTHERS.matches(t)
+            val known = (t.length <= 20 && SEARCH.containsMatchIn(t)) || BACK.matches(t) || SEND.matches(t) || OTHERS.matches(t)
             sb.append(n.className?.toString()?.substringAfterLast('.')).append(place(n))
             if (n.isClickable) sb.append("可按"); if (n.isEditable) sb.append("可打字"); if (n.isScrollable) sb.append("可捲")
             if (t.isNotEmpty()) sb.append(if (known) "「$t」" else ":${t.length}字")
