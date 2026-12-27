@@ -22,11 +22,14 @@ object LensVoice {
     /** 0.77.0：說「口袋模式」「進口袋」就進口袋模式（JJ 12-26 16:25）。沒碰手機卻被「長按解除」的時候，也是說一句就回得去。 */
     var onPocket: (() -> Unit)? = null
 
-    enum class Cmd { SHOW, HIDE, LEAVE, MUTE, POCKET }
+    enum class Cmd { SHOW, HIDE, LEAVE, MUTE, POCKET, PAIR }
+
+    /** 0.86.3：說「配對眼鏡」，眼鏡自己打開配對碼那一頁、手機自己拿碼配（12-27 JJ 用手配了一個早上）。 */
+    var onPair: (() -> Unit)? = null
 
     private val MAP = mapOf('显' to '顯', '镜' to '鏡', '关' to '關', '闭' to '閉', '画' to '畫', '开' to '開', '启' to '啟', '帮' to '幫',
         '请' to '請', '进' to '進', '净' to '淨', '静' to '靜', '经' to '經', '隐' to '隱', '烦' to '煩', '诶' to '誒', '个' to '個', '来' to '來',
-        '边' to '邊', '换' to '換', '带' to '帶', '乐' to '樂', '罗' to '羅', '这' to '這', '变' to '變', '麦' to '麥', '风' to '風', '别' to '別', '听' to '聽', '试' to '試')
+        '边' to '邊', '换' to '換', '带' to '帶', '乐' to '樂', '罗' to '羅', '这' to '這', '变' to '變', '麦' to '麥', '风' to '風', '别' to '別', '听' to '聽', '试' to '試', '对' to '對', '连' to '連')
     private const val PRE = "^(嗯|呃|啊|欸|誒|喔|哦|噢|好|那個|那|我要|我想|幫我|帶我|請|麻煩|你)*"
     // 語音常把「鏡片」聽成同音的字，一起收
     private const val WHAT = "(鏡片|晶片|進片|竟片|淨片|靜片|經片|景片|鏡面|字幕)(的)?(畫面|字幕)?"
@@ -44,7 +47,8 @@ object LensVoice {
     private val MUTE = Regex(PRE + "(先)?(靜音|禁音|淨音|竟音|敬音|關(掉|閉)?(一下)?麥克風|(把)?麥克風(先)?(關掉|關閉|關起來|關上|關)|(不要|不用|停止|別|暫停)收音)(一下)?" + END)
     private const val KD = "(口袋|口代|口帶|扣袋|扣帶)"
     private val POCKET = Regex(PRE + "((進入|進到|進去|進|打開|開啟|開|切到|切回|切換到|換到|換成|回到|回|用)(一下)?" + KD + "([模魔摸膜][式是試事])?|" + KD + "[模魔摸膜][式是試事])(裡面|裡|里面|里)?" + END)
-    private val HEAD = Regex(PRE + "(口|扣|進|用|顯示|打開|開啟|關|收|隱藏|去|取|趣|到|回|切|退|換|先|靜|禁|淨|竟|敬|把|麥|不要|不用|停|別|暫).*$")
+    private val PAIR = Regex(PRE + "((重新|再)?配對(一下)?(我的)?眼(鏡|睛)|眼(鏡|睛)(重新)?配對)(一下)?" + END)
+    private val HEAD = Regex(PRE + "(配|眼|重|再|口|扣|進|用|顯示|打開|開啟|關|收|隱藏|去|取|趣|到|回|切|退|換|先|靜|禁|淨|竟|敬|把|麥|不要|不用|停|別|暫).*$")
 
     private fun plain(t: String) = buildString { for (c in t.lowercase()) if (c.isLetterOrDigit()) append(MAP[c] ?: c) }
 
@@ -56,7 +60,7 @@ object LensVoice {
         val t = plain(text)
         if (t.length in 3..10 && MUTE_FIRST.containsMatchIn(text) && !t.contains("收音")) return Cmd.MUTE
         if (t.length > 24) return null
-        return if (ON.matches(t)) Cmd.SHOW else if (OFF.matches(t)) Cmd.HIDE else if (LEAVE.matches(t)) Cmd.LEAVE else if (MUTE.matches(t)) Cmd.MUTE else if (POCKET.matches(t)) Cmd.POCKET
+        return if (ON.matches(t)) Cmd.SHOW else if (OFF.matches(t)) Cmd.HIDE else if (LEAVE.matches(t)) Cmd.LEAVE else if (MUTE.matches(t)) Cmd.MUTE else if (POCKET.matches(t)) Cmd.POCKET else if (PAIR.matches(t)) Cmd.PAIR
             else if (cutOk() && LEAVE_CUT.matches(t)) Cmd.LEAVE else null
     }
 
@@ -155,6 +159,7 @@ object LensVoice {
 
     private var leftAt = 0L
     private var muteAt = 0L
+    private var pairAt = 0L
 
     private fun act(c: Cmd, how: String, pocket: Boolean) {
         when (c) {
@@ -171,6 +176,13 @@ object LensVoice {
                 muteAt = now
                 DiagLog.add("麥克風", "聽到「靜音」（$how）")
                 onMute?.invoke()
+            }
+            Cmd.PAIR -> {
+                val now = System.currentTimeMillis()
+                if (now - pairAt < 5_000L) return
+                pairAt = now
+                DiagLog.add("配對", "聽到「配對眼鏡」（$how）")
+                onPair?.invoke()
             }
             Cmd.POCKET -> {
                 if (pocket) { DiagLog.add("口袋", "聽到「口袋模式」（$how）：已經在口袋模式了"); return }

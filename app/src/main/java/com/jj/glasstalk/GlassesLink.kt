@@ -771,6 +771,14 @@ object GlassesLink {
         if (parked) return
         if (helperActive()) return
         if (!linkReady || viewReady) return
+        // 0.86.3：剛啟動、字幕本來就是小幫手畫的：先等它十秒，不急著開官方畫面。
+        // 12-27 10:59 更新完一啟動就開官方畫面，Rokid 換畫面時把還留在工作清單裡的小幫手強制停止了，重開機也沒回來。
+        val left = START_GRACE_MS - (android.os.SystemClock.elapsedRealtime() - bornAt)
+        if (left > 0 && Prefs.helperDraw && chatStyle()) {
+            main.removeCallbacks(retryOpenRunnable)
+            main.postDelayed(retryOpenRunnable, left + 200L)
+            return
+        }
         val now = System.currentTimeMillis()
         if (now < holdOpenUntil) return
         if (now - lastOpenAt < REOPEN_MIN_INTERVAL_MS) return
@@ -832,6 +840,8 @@ object GlassesLink {
     }
 
     private var lastResetAt = 0L
+    private const val START_GRACE_MS = 10_000L
+    private val bornAt = android.os.SystemClock.elapsedRealtime()
 
     /** 不管眼鏡那邊記得什麼，把目前的字重新送一次（手機螢幕重開之後用）。 */
     fun resend() {

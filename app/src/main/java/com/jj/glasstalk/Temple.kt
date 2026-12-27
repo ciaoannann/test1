@@ -155,6 +155,9 @@ object Temple {
     @Volatile var needPair = false
         private set
 
+    /** 他說了「配對眼鏡」：就算還沒被拒絕過，也開始等配對碼。 */
+    fun expectPair() { needPair = true }
+
     private fun sawError(t: Throwable) {
         var e: Throwable? = t
         while (e != null) {
@@ -465,10 +468,18 @@ object Temple {
             var lastErr: Throwable? = null
             fun reconnect(): Boolean {
                 if (!mine) return true
+                val cur = Prefs.templeHost.substringAfterLast(':').trim().toIntOrNull() ?: port
                 for (i in 1..4) {
                     try { d.disconnect() } catch (_: Throwable) {}
-                    try { lastErr = null; if (d.connect(host, port)) return true } catch (t: Throwable) { lastErr = t; sawError(t) }
+                    try { lastErr = null; if (d.connect(host, cur)) return true } catch (t: Throwable) { lastErr = t; sawError(t) }
                     try { Thread.sleep(1500) } catch (_: Throwable) {}
+                }
+                // 0.86.3：記著的門號敲不開，就在網路上找同一副眼鏡現在開的是哪一個（重開機會換，報門號的那一段又可能沒起來）
+                for (a in discover(ctx)) {
+                    if (a.substringBeforeLast(':') != host) continue
+                    val p = a.substringAfterLast(':').toIntOrNull() ?: continue
+                    try { d.disconnect() } catch (_: Throwable) {}
+                    try { if (d.connect(host, p)) { Prefs.templeHost = a; needPair = false; DiagLog.add("更新小幫手", "改用找到的位址 $a"); return true } } catch (t: Throwable) { lastErr = t; sawError(t) }
                 }
                 return false
             }

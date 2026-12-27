@@ -584,6 +584,7 @@ class MirrorService : AccessibilityService() {
         PhotoVoice.claudeReady = { screenOn && claudeOnScreen() }
         LensVoice.onLeave = { main.post { voiceLeave() } }
         LensVoice.cutOk = { RokidTurn.justWoke() }
+        LensVoice.onPair = { main.post { DiagLog.add("配對", if (HelperLink.pair()) "已請眼鏡自己打開配對碼那一頁" else "小幫手沒連著，沒辦法自己配") ; Temple.expectPair() } }
         HelperLink.onEar = { main.post { voiceBack() } }
         HelperLink.onRec = { main.post { voiceUnmute("收音") } }
         HelperLink.wantEar = { GlassesLink.parked || Prefs.micHold || AwayEar.on || RestEar.on }

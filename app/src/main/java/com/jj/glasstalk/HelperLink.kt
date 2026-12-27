@@ -182,6 +182,9 @@ object HelperLink {
         try { onState?.invoke() } catch (_: Throwable) {}
     }
 
+    /** 0.86.3：請小幫手自己打開配對碼那一頁。小幫手 0.37.1 以上才認得。 */
+    fun pair(): Boolean { if (!connected) return false; send("PAIR"); return true }
+
     private fun send(line: String) {
         val o = out ?: return
         sender.execute {
