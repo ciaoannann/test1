@@ -38,7 +38,7 @@ class LensLink(private val svc: HelperService) {
 
     companion object {
         const val PORT = 47820
-        const val VERSION = "0.38.1"
+        const val VERSION = "0.39.0"
         const val GREEN = 0xFF40FF5E.toInt()
         const val DIM = 0xFF1E8A32.toInt()
     }
@@ -618,6 +618,11 @@ class LensLink(private val svc: HelperService) {
                 lUser = lay("…" + user.substring(from.coerceIn(0, user.length)), 12f, CD, cw - dp(60f))
                 if (lUser.lineCount > 3) lUser = lay(user.substring(from.coerceIn(0, user.length)), 12f, CD, cw - dp(60f))
             }
+            // 0.39.0：傳訊息的時候，內容上面一行暗字「Messenger　傳給 誰」，靠左（12-27 15:36 JJ 看圖說「先把鏡片的顯示弄上去」）。
+            // 有這一行就不畫右上那句，兩個不會同時出現；沒有這一行就跟以前完全一樣
+            val head = c.optString("head")
+            val lHead = if (head.isEmpty()) null else lay(head, 12f, CD, cw)
+            val topH = if (lHead != null) lHead.height + dp(2f) else lUser.height + dp(6f)
             val lBody = lay(body, size, CG, cw)
             val lCard = lay(card, 10f, CD, cw)
             val lStep = lay(step, 12f, CD, cw)
@@ -629,7 +634,7 @@ class LensLink(private val svc: HelperService) {
             val rest = c.optBoolean("rest")
             val SC = if (idle || rest) 0xFF005F00.toInt() else CG
             val lNum = lay(batt, 14f, SC, cw)
-            val total = lUser.height + dp(6f) + lBody.height + lCard.height + dp(4f) + lStep.height + lClock.height
+            val total = topH + lBody.height + lCard.height + dp(4f) + lStep.height + lClock.height
             var y = h - padB - total
             capInfo = "lines=${lBody.lineCount} top=$y"
             // 測試畫面的記號：左上角一行小小的暗字（12-24：假的字幕跟真的分不出來，嚇到使用者）
@@ -646,9 +651,12 @@ class LensLink(private val svc: HelperService) {
             cv.save()
             cv.clipRect(0, clipTop, w, h)
             // 右上：使用者那句。這一塊整個靠右，裡面的字從左排
-            val uw = widest(lUser)
-            cv.save(); cv.translate((padL + cw - uw).toFloat(), y.toFloat()); lUser.draw(cv); cv.restore()
-            y += lUser.height + dp(6f)
+            if (lHead != null) { cv.save(); cv.translate(padL.toFloat(), y.toFloat()); lHead.draw(cv); cv.restore() }
+            else {
+                val uw = widest(lUser)
+                cv.save(); cv.translate((padL + cw - uw).toFloat(), y.toFloat()); lUser.draw(cv); cv.restore()
+            }
+            y += topH
             cv.save(); cv.translate(padL.toFloat(), y.toFloat()); lBody.draw(cv); cv.restore()
             y += lBody.height
             cv.save(); cv.translate(padL.toFloat(), y.toFloat()); lCard.draw(cv); cv.restore()
