@@ -248,6 +248,11 @@ object Prefs {
         get() = sp.getString("glass_boot_id2", "") ?: ""
         set(v) = sp.edit().putString("glass_boot_id2", v).apply()
 
+    /** 配對不見的那個案子查過了沒（只查一次），見 GlassBoot。 */
+    var glassCase: String
+        get() = sp.getString("glass_case", "") ?: ""
+        set(v) = sp.edit().putString("glass_case", v).apply()
+
     /** 0.75.0：JJ 說了「靜音」，麥克風要一直關著，直到他說「收音」。GlassTalk 被重啟也要記得。 */
     var micHold: Boolean
         get() = sp.getBoolean("mic_hold", false)

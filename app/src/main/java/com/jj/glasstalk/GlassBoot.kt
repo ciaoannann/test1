@@ -35,6 +35,52 @@ object GlassBoot {
         "電壓經過" to "dumpsys batterystats --history 2>/dev/null | grep -E 'volt=|START|SHUTDOWN|camera' | tail -12 | cut -c1-170"
     )
 
+    // 0.86.5：12-27 早上配對為什麼會不見。只看一次、只看不改：設定頁什麼時候被打開過、哪些系統程式更新過、
+    // 開機時的時鐘對不對、存配對的檔案什麼時候動過。鑰匙的內容不讀，別的 App 開過什麼也不看。
+    private val PAIR_CASE = listOf(
+        "開關機" to "dumpsys usagestats | grep -E 'type=DEVICE_(STARTUP|SHUTDOWN)' | cut -c1-120 | sort -u | tail -16",
+        "設定頁" to "dumpsys usagestats | grep 'package=com.android.settings ' | grep -E 'type=ACTIVITY_(RESUMED|STOPPED|DESTROYED)' | sed -E 's/ taskRoot.*//' | cut -c1-170 | sort -u | tail -70",
+        "這兩天更新的程式" to "dumpsys package packages | grep -E '^  Package .|lastUpdateTime=' | grep -B 1 -E 'lastUpdateTime=(2026-12-2[67]|19|202[0-5])' | grep -A 1 -E 'Package .(com.rokid|com.jj|com.android.settings|android)' | grep -v '^--' | cut -c1-90 | tail -40",
+        "系統版本" to "getprop | grep -E 'ro.build.(version.incremental|date.utc|date|display.id)|ro.vendor.build.date.utc|ota'",
+        "配對檔" to "stat -c '%y %s %n' /data/misc/adb /data/misc/adb/adb_keys /data/misc/adb/adb_temp_keys.xml 2>&1",
+        "認得幾支" to "dumpsys adb | grep -c RokidProbe",
+        "時鐘" to "date; cat /sys/class/rtc/rtc0/date /sys/class/rtc/rtc0/time 2>&1; getprop | grep -i sync.time",
+        "校時" to "dumpsys time_detector | grep -v -i location | cut -c1-190 | tail -30",
+        "以前的開機" to "dumpsys dropbox | grep -E 'SYSTEM_(BOOT|RESTART|RECOVERY)' | tail -24",
+        "開機經過" to "dumpsys batterystats --history 2>/dev/null | grep -E 'START|SHUTDOWN|TIME:|RESET' | cut -c1-120 | tail -30",
+        "設定" to "settings list global | grep -i -E 'adb|development_settings'"
+    )
+    private const val CASE_ID = "1227a"
+
+    /** 查完上面那一次之後：把「配對七天不更新就忘記」改成不會過期。要 JJ 點頭才開。 */
+    private const val KEEP_PAIR = false
+
+    private fun pairCase(ctx: Context) {
+        if (Prefs.glassCase == CASE_ID) return
+        val outs = Temple.look(ctx, PAIR_CASE.map { it.second }) ?: return
+        Prefs.glassCase = CASE_ID
+        var used = 0
+        for ((i, o) in outs.withIndex()) {
+            val name = PAIR_CASE[i].first
+            if (o.isBlank()) { DiagLog.add("查配對", "$name：（空的）"); continue }
+            for (line in o.lines()) {
+                if (line.isBlank()) continue
+                used += line.length + 40
+                if (used > MAX_CHARS) break
+                DiagLog.add("查配對", "$name：${line.trim().take(200)}")
+            }
+        }
+        DiagLog.add("查配對", "看完了" + if (used > MAX_CHARS) "（太長，後面的沒寫）" else "")
+    }
+
+    private fun keepPair(ctx: Context) {
+        if (!KEEP_PAIR) return
+        val now = Temple.look(ctx, listOf("settings get global adb_allowed_connection_time"))?.firstOrNull()?.trim() ?: return
+        if (now == "0") return
+        val after = Temple.look(ctx, listOf("settings put global adb_allowed_connection_time 0; settings get global adb_allowed_connection_time"))?.firstOrNull()?.trim()
+        DiagLog.add("配對", "眼鏡的「配對多久會忘」：$now → ${after ?: "沒改成"}（0＝不會過期）")
+    }
+
     /** 小幫手一連上就叫。不在主執行緒做事。 */
     fun check(ctx: Context) {
         if (busy) return
@@ -64,6 +110,8 @@ object GlassBoot {
                         DiagLog.add("重開機", "看完了" + if (used > MAX_CHARS) "（太長，後面的沒寫）" else "")
                     }
                 }
+                pairCase(ctx)
+                keepPair(ctx)
             } catch (t: Throwable) {
                 DiagLog.error("重開機", "查不到", t)
             } finally {

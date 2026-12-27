@@ -774,7 +774,8 @@ object GlassesLink {
         // 0.86.3：剛啟動、字幕本來就是小幫手畫的：先等它十秒，不急著開官方畫面。
         // 12-27 10:59 更新完一啟動就開官方畫面，Rokid 換畫面時把還留在工作清單裡的小幫手強制停止了，重開機也沒回來。
         val left = START_GRACE_MS - (android.os.SystemClock.elapsedRealtime() - bornAt)
-        if (left > 0 && Prefs.helperDraw && chatStyle()) {
+        // 0.86.5：剛啟動那一瞬間鏡像還沒開始，chatStyle() 還是 false，12-27 11:54:40 就這樣漏過去，小幫手又被停了一次。所以只看設定。
+        if (left > 0 && Prefs.helperDraw && Prefs.mirrorChatStyle) {
             main.removeCallbacks(retryOpenRunnable)
             main.postDelayed(retryOpenRunnable, left + 200L)
             return
