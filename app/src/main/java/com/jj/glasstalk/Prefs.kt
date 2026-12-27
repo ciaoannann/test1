@@ -269,6 +269,9 @@ object Prefs {
     var gmsLook: String
         get() = sp.getString("gms_look", "") ?: ""
         set(v) = sp.edit().putString("gms_look", v).apply()
+    var askOk: Boolean
+        get() = sp.getBoolean("ask_ok", false)
+        set(v) = sp.edit().putBoolean("ask_ok", v).apply()
     var msgLook: String
         get() = sp.getString("msg_look", "") ?: ""
         set(v) = sp.edit().putString("msg_look", v).apply()

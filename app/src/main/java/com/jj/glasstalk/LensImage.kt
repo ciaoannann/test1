@@ -8,7 +8,7 @@ package com.jj.glasstalk
  * 畫面上出現別的網址也不會去抓。名字只能是小寫英數字跟減號。
  */
 object LensImage {
-    private val RE = Regex("^鏡片圖\\s*[：:]\\s*([a-z0-9][a-z0-9-]{0,30})\\s*$")
+    private val RE = Regex("^鏡片圖\\s*[：:]\\s*([a-z0-9][a-z0-9-]{0,30})\\s*。?\\s*$")
 
     /**
      * 0.99.2（12-27 18:20 JJ：兩張圖都沒看到）：Claude 會把回覆收成一張卡片（整顆按鈕），字只剩開頭那一段、後面還多幾個字，

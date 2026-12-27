@@ -3723,7 +3723,9 @@ class MirrorService : AccessibilityService() {
         } else null
         if (!skipOwnText || cardText != null) {
             val text = cardText ?: node.text?.toString()?.trim()
-            if (text != null && cardText == null && LensImage.name(text) != null) {
+            if (cardText != null && cardMark(node, cls, cardText)) {
+                if (shape.length < 1500) shape.append(" 卡片指令:").append(cardText.length)
+            } else if (text != null && cardText == null && LensImage.name(text) != null) {
                 // 「鏡片圖：名字」那一行：不當字幕，記下名字，掃完去抓圖。
                 scanImage = LensImage.name(text)
                 if (shape.length < 1500) shape.append(" 鏡片圖")
@@ -3817,6 +3819,12 @@ class MirrorService : AccessibilityService() {
         val key = "p-" + p.id
         val done = Prefs.draftDone.split(",")
         if (key in done || MsgDraft.running) return
+        if (p.what == "傳訊息可以問") {
+            Prefs.askOk = true
+            Prefs.draftDone = (done + key).filter { it.isNotEmpty() }.takeLast(30).joinToString(",")
+            DiagLog.add("訊息", "JJ 看過圖說可以了：說「傳訊息」就在鏡片上問一句")
+            return
+        }
         if (p.what != "檢查" && (pocketView != null || !screenOn || !claudeOnScreen() || GlassesLink.callShowing())) {
             if (pageWait != key) { pageWait = key; DiagLog.add("解鎖", "看到要打開「${p.what}」，等離開口袋模式再開") }
             return
@@ -3840,6 +3848,30 @@ class MirrorService : AccessibilityService() {
         walk(root, 0)
         return out.joinToString("／")
     }
+
+    /**
+     * 0.99.2：收成卡片的回覆，開頭就是給手機的那一行。圖跟設定頁照做（一個名字、一個編號只做一次）；
+     * 草稿不做——卡片上的字可能被切掉，傳出去的字一定要完整。
+     */
+    private fun cardMark(node: AccessibilityNodeInfo, cls: String, t: String): Boolean {
+        val img = LensImage.cardName(t)
+        val pg = PhoneLook.parseCard(t)
+        val draft = t.startsWith("Messenger 草稿") || t.startsWith("Messenger 送出")
+        if (img == null && pg == null && !draft) return false
+        val key = if (img != null) "i-$img" else if (pg != null) "p-${pg.id}" else "d-${t.take(22).hashCode()}"
+        val seen = cardSeen.add(key)
+        if (seen) DiagLog.add("卡片回覆", "Claude 把回覆收成卡片（${cls.substringAfterLast('.')}，字 ${t.length}，說明 ${node.contentDescription?.length ?: 0}，可按=${node.isClickable}，底下 ${node.childCount} 個）：" +
+            (if (img != null) "鏡片圖「$img」，後面多「${t.substringAfter(img).take(12)}」" else if (pg != null) "設定頁 ${pg.id}，後面多「${t.substringAfter(pg.what).take(12)}」" else "訊息草稿，字可能不完整，不做"))
+        if (img != null) {
+            val done = Prefs.draftDone.split(",")
+            if (key !in done && !GlassesLink.parked) {
+                Prefs.draftDone = (done + key).filter { it.isNotEmpty() }.takeLast(30).joinToString(",")
+                scanImage = img
+            }
+        } else if (pg != null) scanPage = pg
+        return true
+    }
+    private val cardSeen = HashSet<String>()
 
     private fun handleLensImage() {
         val nm = scanImage

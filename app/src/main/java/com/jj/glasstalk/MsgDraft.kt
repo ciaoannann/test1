@@ -181,6 +181,8 @@ object MsgDraft {
     /** 0.99.0（JJ 12-27 18:12「那畫面應該是要有一個開始輸入要講什麼之類的吧」）：說「傳訊息」之後，鏡片問一句。他一開口講別的就收掉。 */
     fun ask() {
         if (running || ready != null) return
+        // 這一句長什麼樣，JJ 看過圖說可以之後才放上鏡片（「打開設定頁 編號：傳訊息可以問」那一行打開）
+        if (!Prefs.askOk) { log("「傳訊息」的提示還沒給他看過，先不放上鏡片"); return }
         askAt = System.currentTimeMillis()
         GlassesLink.showNotice(GlassesLink.Notice("傳訊息", "用什麼傳？傳給誰？說什麼？", "例：用 Messenger 傳給小明，說我晚點到"), 15_000L)
     }
