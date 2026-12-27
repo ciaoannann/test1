@@ -2575,7 +2575,7 @@ class MirrorService : AccessibilityService() {
         }
         DiagLog.add("叫App", "叫 Messenger（$how）" + (no?.let { "：$it，這次不叫" } ?: ""))
         if (no != null) return
-        val go = { exitPocket("打開 Messenger"); OpenApp.messenger() }
+        val go: () -> Unit = { exitPocket("打開 Messenger"); OpenApp.messenger() }
         if (asleep()) wakeThen("打開 Messenger", ++voiceJob, go) else go()
     }
 
@@ -2652,7 +2652,7 @@ class MirrorService : AccessibilityService() {
         val pm = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
         val km = getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
         val dark = !pm.isInteractive
-        DiagLog.add("口袋", "「$how」：開始做（螢幕=" + (if (dark) "暗" else "亮") + " 鎖著=" + km.isKeyguardLocked + " 要密碼=" + km.isDeviceLocked + " Claude在前面=" + claudeOnScreen() + " 聲音模式=" + AudioSnap.mode(audioMode()) + "）")
+        DiagLog.add("口袋", "「$how」：開始做（螢幕=" + (if (dark) "暗" else "亮") + " 鎖著=" + km.isKeyguardLocked + " 要密碼=" + km.isDeviceLocked + " Claude在前面=" + claudeOnScreen() + " 聲音模式=" + AudioSnap.modeName(audioMode()) + "）")
         if (dark) try {
             @Suppress("DEPRECATION")
             pm.newWakeLock(android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK or android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP, "glasstalk:voice").acquire(8_000L)
