@@ -1734,13 +1734,23 @@ class MirrorService : AccessibilityService() {
     private var lastMuteFixAt = 0L
     private var muteWatchUntil = 0L
     private var lastMicSeen = ""
+    /** 最後一次在 Claude 畫面上看到麥克風鈕的時候，它是不是開著。 */
+    private var lastMicOn = false
 
     /**
      * 只看不按：把 Claude 通話畫面那顆麥克風鈕目前的狀態記下來，有變才記一行。
      * 用來對照「它顯示開／關」跟「Claude 實際聽不聽得到」是不是一致（例如 Claude 自己在講話時會不會顯示成關）。
      */
     private fun noteMicState() {
-        val root = findClaudeRoot() ?: run { GlassesLink.setStatusIcons(mic = false); return }
+        val root = findClaudeRoot() ?: run {
+            // 0.86.9（JJ 12-27「把那個畫面移開去做別的事情的時候，那個麥克風就會消失，但其實你還是在通話模式啊」「這個狀態不正確」）：
+            // 以前 Claude 一不在畫面上就當成沒在收音。其實只是看不到那顆鈕，Claude 還在聽。
+            // 那顆鈕只有在 Claude 畫面上才按得到，所以離開期間就照最後看到的；語音真的停了、或我們把系統的麥克風關了，才熄掉。
+            val live = AwayEar.voice && (callActive() || someoneRecording())
+            if (!live) lastMicOn = false
+            GlassesLink.setStatusIcons(mic = live && lastMicOn && !sysMuted)
+            return
+        }
         var hit: AccessibilityNodeInfo? = null
         fun walk(n: AccessibilityNodeInfo?, depth: Int) {
             if (n == null || depth > 40 || hit != null) return
@@ -1752,6 +1762,7 @@ class MirrorService : AccessibilityService() {
         val n = hit ?: run {   // 畫面上沒有那顆鈕＝沒在語音通話
             AwayEar.noClaudeMic(System.currentTimeMillis(), callActive() || someoneRecording())
             try { noteBottom(root) } catch (_: Throwable) {}
+            lastMicOn = false
             GlassesLink.setStatusIcons(mic = false)
             if (micHold) {
                 if (micGoneAt == 0L) micGoneAt = System.currentTimeMillis()
@@ -1761,6 +1772,7 @@ class MirrorService : AccessibilityService() {
         }
         micGoneAt = 0L
         AwayEar.sawClaudeMic()
+        lastMicOn = n.isChecked
         GlassesLink.setStatusIcons(mic = n.isChecked && !sysMuted)
         if (micHold && n.isChecked && mutedByUs && System.currentTimeMillis() - micHoldAt > 3_000L) releaseHold("你自己在手機上打開了", stillMuted = false)
         val seen = (if (n.isChecked) "開著" else "關著") + "（狀態=" +
