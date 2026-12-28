@@ -22,9 +22,9 @@ object EarClips {
     fun newRound() { stop(); round.clear() }
 
     /** 存一句。檔名看得出是哪一句、第幾次、有沒有認到。 */
-    fun save(ctx: Context, name: String, n: Int, ok: Boolean, b64: String) {
+    fun save(ctx: Context, name: String, n: Int, ok: Boolean, b64: String): String? {
         val pcm = android.util.Base64.decode(b64, android.util.Base64.NO_WRAP)
-        if (pcm.size < 3200) return
+        if (pcm.size < 3200) return null
         val at = java.text.SimpleDateFormat("MMdd-HHmmss", java.util.Locale.US).format(java.util.Date())
         val f = File(dir(ctx), "$at-${name.replace(' ', '_')}-$n-${if (ok) "認到" else "沒認到"}.wav")
         val h = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
@@ -34,15 +34,32 @@ object EarClips {
         round.add(f)
         val all = files(ctx)
         if (all.size > MAX) all.take(all.size - MAX).forEach { it.delete() }
+        return f.name
     }
+
+    // 0.99.32（JJ 12-28 13:50「記得記錄的是拼音出來的文字…錄音檔存在手機裡。之後有什麼新模型，自己用那個檔案去測試」）：
+    // 跟錄音放在一起的一本簿子，一行一個錄音檔：檔名｜念的是哪一句｜第一個模型聽成｜第二個模型聽成｜多大聲。只在他的手機裡，不會自己傳出去。
+    private const val BOOK = "聽到的字.txt"
+    private var ctx: Context? = null
+
+    fun note(c: Context, lines: List<String>) {
+        ctx = c.applicationContext
+        if (lines.isEmpty()) return
+        val f = File(dir(c), BOOK)
+        val keep = files(c).map { it.name }.toHashSet()
+        // 錄音檔已經刪掉的那幾行一起拿掉
+        val old = (if (f.exists()) f.readLines() else emptyList()).filter { it.substringBefore('｜') in keep }
+        f.writeText((old + lines).joinToString("\n") + "\n")
+    }
+    private fun tidy() { try { val c = ctx ?: return; val f = File(dir(c), BOOK); if (f.exists()) { val k = files(c).map { it.name }.toHashSet(); f.writeText(f.readLines().filter { it.substringBefore('｜') in k }.joinToString("\n") + "\n") } } catch (_: Throwable) {} }
 
     fun files(ctx: Context): List<File> = dir(ctx).listFiles { f -> f.name.endsWith(".wav") }?.sortedBy { it.name } ?: emptyList()
 
     fun inRound() = round.count { it.exists() }
 
-    fun dropRound(): Int { stop(); val n = round.count { it.delete() }; round.clear(); return n }
+    fun dropRound(): Int { stop(); val n = round.count { it.delete() }; round.clear(); tidy(); return n }
 
-    fun clear(ctx: Context): Int { stop(); round.clear(); return files(ctx).count { it.delete() } }
+    fun clear(ctx: Context): Int { stop(); round.clear(); this.ctx = ctx.applicationContext; val n = files(ctx).count { it.delete() }; tidy(); return n }
 
     /** 把這一輪的錄音照順序放一遍。 */
     fun play() {

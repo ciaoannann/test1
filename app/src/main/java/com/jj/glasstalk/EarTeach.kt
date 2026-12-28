@@ -131,6 +131,7 @@ object EarTeach {
         var twoOk = false
         /** 0.99.26：兩種切法各怎麼樣。空的＝舊的小幫手，沒有比。 */
         val sides = HashMap<String, Side>()
+        var file: String? = null
         var at = 0L
     }
     private class Side { var long = false; var one = false; var two: Boolean? = null; var main = false }
@@ -457,10 +458,12 @@ object EarTeach {
         if (sound.isEmpty() && blank < 2 && !(v >= 50 && pcm != null && Ear2.opened)) { blank++; show("沒聽清楚，再說一次", name); return }
         blank = 0
         said++; if (ok) good++
-        if (pcm != null) HelperLink.appCtx?.let { c -> try { EarClips.save(c, name, said, ok, pcm) } catch (e: Throwable) { DiagLog.error("練習", "存錄音出錯", e) } }
+        var file: String? = null
+        if (pcm != null) HelperLink.appCtx?.let { c -> try { file = EarClips.save(c, name, said, ok, pcm) } catch (e: Throwable) { DiagLog.error("練習", "存錄音出錯", e) } }
         done++
         val got = if (ok || code == "-") "" else NAMES[code].orEmpty()
         val t = Try(ok, sound, got, db, m.groupValues[3].toIntOrNull() ?: -99)
+        t.file = file
         tries.add(t)
         // 上面那一行小字換成剛剛聽到的，大字照樣是要唸的那一句
         page(line(t), name, "講了 $done 次，共 $EACH 次\n" + heardList())
@@ -484,6 +487,7 @@ object EarTeach {
 
     /** 全部講完：沒認到的先檢查能不能加，再問他要不要加。 */
     private fun wrap() {
+        HelperLink.appCtx?.let { c -> try { EarClips.note(c, tries.mapNotNull { t -> t.file?.let { "$it｜${ITEMS[word]}｜${t.sound.ifEmpty { "（聽不出）" }}｜${t.two?.ifEmpty { "（聽不出）" } ?: "（沒開）"}｜${t.db}" } }) } catch (e: Throwable) { DiagLog.error("練習", "寫聽到的字出錯", e) } }
         val one = sift(); val yes = one + sift2(); val bad = miss.size - one.size
         val name = ITEMS[word].orEmpty()
         val loud = if (tries.isEmpty()) 0 else tries.map { it.db }.average().toInt()
