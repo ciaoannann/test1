@@ -1897,6 +1897,7 @@ class MirrorService : AccessibilityService() {
         AwayEar.sawClaudeMic()
         fresh(n)
         val nowSeen = System.currentTimeMillis()
+        val awayFor = MicTruth.awayFor(nowSeen)
         val (show, line) = MicTruth.seen(nowSeen, n.isChecked, sysMuted)
         showMic(show)
         if (line != null) {
@@ -1905,6 +1906,12 @@ class MirrorService : AccessibilityService() {
         }
         val keep = if (n.isChecked) "1" else "0"
         if (keep != micKept || nowSeen - micKeptAt > 30_000L) { micKept = keep; micKeptAt = nowSeen; Prefs.micSeen = "$keep|$nowSeen" }
+        // 0.99.46：17:00:57 關著離開 Claude，17:03:41 回來第一眼就是開著。那顆鈕只有在 Claude 畫面上才按得到，所以不是他按的，
+        // 是 Claude 自己打開的（多半是斷線重接）。以前當成「你自己在手機上打開了」，靜音就沒了。不是他叫的，就照原本的關回去
+        if (n.isChecked && mutedByUs && awayFor >= 2_000L && nowSeen - pressedAt > 3_000L && (micHold || GlassesLink.parked && !handOpen)) {
+            DiagLog.add("麥克風", "離開 ${awayFor / 1000} 秒回來，Claude 的麥克風自己打開了，不是你按的：關回去，" + setCallMute(true))
+            return
+        }
         if (micHold && n.isChecked && mutedByUs && System.currentTimeMillis() - micHoldAt > 3_000L) { if (GlassesLink.parked) handOpen = true; releaseHold("你自己在手機上打開了", stillMuted = false) }
         if (n.isChecked && mutedByUs && GlassesLink.parked && !handOpen && nowSeen - pressedAt > 3_000L) {
             handOpen = true; mutedByUs = false
@@ -1953,7 +1960,8 @@ class MirrorService : AccessibilityService() {
     private var micGoneAt = 0L
 
     private fun voiceMute() {
-        if (TalkState.running || GlassesLink.parked || micHold || GlassesLink.callShowing()) return
+        if (TalkState.running || GlassesLink.parked || GlassesLink.callShowing()) return
+        if (micHold) { lockMic("已經靜音了又說一次"); return }
         if (!HelperLink.canHearRec()) {
             DiagLog.add("麥克風", "小幫手沒連上或太舊，關了就不能用講的開回來，所以這次不關")
             return
@@ -2012,6 +2020,15 @@ class MirrorService : AccessibilityService() {
     private var backTryAt = 0L
 
     /** 從手機系統關／開麥克風。停在別的 App 的時候按不到 Claude 那顆鈕，又不想把他正在看的畫面切走，才用這個。 */
+    /** 0.99.46：應該關著、可是看不到 Claude 那顆鈕，它又可能自己打開：連手機系統的一起關，回到 Claude 再換回來。 */
+    private fun lockMic(why: String) {
+        if (sysMuted || !AwayEar.voice || (screenOn && claudeOnScreen())) return
+        val mode = audioMode()
+        if (mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_RINGTONE) return
+        if (mode != AudioManager.MODE_IN_COMMUNICATION && !someoneRecording()) return
+        sysMute(true, why)
+    }
+
     private fun shutMic(r: String, why: String) {
         if ((mutedByUs && MicTruth.buttonOff) || sysMuted || !r.startsWith("讀不到")) return
         val mode = audioMode()
@@ -2626,7 +2643,8 @@ class MirrorService : AccessibilityService() {
         // JJ 說過「靜音」、又是 Rokid 助理自己醒來那種自動讓開：麥克風照他說的一直關著，回來也不開
         if (auto && micHold) {
             HelperLink.ear(true)
-            DiagLog.add("鏡腿", "Claude 通話麥克風：你說了靜音，不動")
+            lockMic("你說了靜音")
+            DiagLog.add("鏡腿", "Claude 通話麥克風：你說了靜音，照樣關著")
         } else {
             HelperLink.ear(park)
             val held = micHold
@@ -2635,7 +2653,7 @@ class MirrorService : AccessibilityService() {
             DiagLog.add("鏡腿", "Claude 通話麥克風：$r")
             // 0.88.6：12-27 14:20:34 JJ 點三下的時候手機停在 Messenger，按不到 Claude 那顆鈕，麥克風就一直開著，
             // 他跟同事講的話全收進來。按不到就跟說「靜音」一樣，改從手機系統關；回來再打開。
-            if (park) { if (!held) shutMic(r, "點三下的時候按不到 Claude 的麥克風鈕") }
+            if (park) { if (!held) shutMic(r, "點三下的時候按不到 Claude 的麥克風鈕") else lockMic("去 Rokid 那邊，看不到 Claude 那顆鈕") }
             else if (sysMuted) sysMute(false, "回到 Claude 這邊")
         }
         DiagLog.add("鏡腿", "Claude 的聲音：" + hushClaude(park))

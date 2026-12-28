@@ -33,6 +33,9 @@ object MicTruth {
     /** 我們自己動了麥克風（按 Claude 那顆、或關開系統的麥克風）。離開期間動過的，不拿來算準不準。 */
     fun touched(now: Long) { touchedAt = now }
 
+    /** 離開 Claude 多久了；在 Claude 畫面上是 0。 */
+    fun awayFor(now: Long) = if (awayAt > 0L) now - awayAt else 0L
+
     /** 看得到按鈕。on＝按鈕開著；sysOff＝手機系統的麥克風被我們關著。回傳：要記的一行（沒有就 null）。 */
     fun seen(now: Long, on: Boolean, sysOff: Boolean): Pair<Show, String?> {
         var line: String? = null

@@ -1,9 +1,9 @@
 # 把 MirrorService 裡跟麥克風有關的規則搬到電腦上，所有情況全部走一遍。FIX 內是要補的洞，方便比較前後。
 from collections import namedtuple,deque
 import itertools,sys
-F=dict(sysbtn=1,own=1,ask=1,lock=1,hour=1,watch=1,ended=1,truth=1,leave=1,guard=1)
+F=dict(sysbtn=1,own=1,ask=1,lock=1,hour=1,watch=1,ended=1,truth=1,leave=1,guard=1,reset=1)
 class S:
-    __slots__='place pocket parked voice btn sys hold ours seen earpr hand rec ask watch hopen'.split()
+    __slots__='place pocket parked voice btn sys hold ours seen earpr hand rec ask watch hopen jb'.split()
     # place: claude/other/dark/pw(鎖著要密碼)；parked: 0/1自己/2助理；btn: Claude 那顆真的開著；sys: 系統麥克風被關；hold: micHold；ours: mutedByUs
     # seen: 最後看到的按鈕(1開0關None沒看過)
     def __init__(s,**k):
@@ -50,12 +50,15 @@ def claudePocket(s):
 def toggle(s,park,auto=False):
     if not park and not auto: own(s)
     s.parked=(2 if auto else 1) if park else 0; s.hopen=0
-    if auto and s.hold: return
+    if auto and s.hold:
+        if F['reset'] and s.voice and s.place!='claude': s.sys=1
+        return
     held=s.hold
     if held: s.hold=0; s.ours=1 if off(s) or not F['truth'] else 0
     r='held' if held and park else setMute(s,park)
     if park:
         if not held: shut(s,r)
+        elif F['reset'] and s.voice and s.place!='claude': s.sys=1
         s.watch=int(not s.ours and not s.sys)
     else:
         s.watch=0
@@ -98,7 +101,9 @@ def mute(s):
         if F['truth'] and hears(s):
             s.hopen=0; s.ours=0; shut(s,setMute(s,1))
         return
-    if s.hold: return
+    if s.hold:
+        if F['reset'] and s.voice and s.place!='claude': s.sys=1
+        return
     s.hold=1; r=setMute(s,1) if s.place=='claude' else 'blind'
     if (not s.ours or (F['truth'] and not off(s))) and r=='blind': s.sys=1
     s.watch=int(not s.ours and not s.sys)
@@ -127,6 +132,7 @@ def settle(s):
         if F['guard'] and (s.parked or s.hold) and not(s.parked and s.hopen) and s.voice and not s.ours and not s.sys and s.btn: shut(s,setMute(s,1))
         if vis(s) and s.ours and not s.parked and not s.hold: setMute(s,0)
         if vis(s):
+            if F['reset'] and s.btn and s.seen==0 and s.ours and (s.hold or s.parked) and s.jb: setMute(s,1)
             s.seen=s.btn
             if F['truth'] and s.btn and s.ours and not s.hold:
                 s.ours=0
@@ -205,11 +211,13 @@ def ev(s,e):
         elif pre: pass      # 響之前是開的，掛斷以後幫他開回來
     elif e=='hour':
         if s.sys and not s.parked and s.voice and not F['hour']: s.sys=0; s.hold=0
-    elif e.startswith('go:'): s.place=e[3:]; s.pocket=0 if s.place!='claude' else s.pocket
+    elif e.startswith('go:'): s.jb=int(e=='go:claude' and s.place!='claude'); s.place=e[3:]; s.pocket=0 if s.place!='claude' else s.pocket
     elif e=='end': s.voice=0; s.btn=0
+    elif e=='reset':        # 斷線重接：Claude 自己把麥克風打開，畫面不在那裡就看不到
+        if s.voice and s.place!='claude': s.btn=1
 OPEN=['hey','rec','msgq','msg','look','tripin','button']; NEU=['pocket','restart','hour','call']
 CLOSE=['mute','tripout','leave','rokid']
-EV=['tripout','tripin','rokid','rokidend','hand','button','restart','hour','call','go:claude','go:other','go:dark','go:pw','end']
+EV=['tripout','tripin','rokid','rokidend','hand','button','restart','hour','call','go:claude','go:other','go:dark','go:pw','end','reset']
 CMD=['hey','rec','mute','msgq','msg','look','pocket','leave']
 def run(show=12):
     st=S(place='claude',voice=1,btn=1,seen=1,pocket=0); settle(st)
@@ -241,6 +249,8 @@ def run(show=12):
             if a=='rokidend' and hears(t) and s.hold: p='說過靜音，助理結束自己開了'
             if a=='hand' and s.btn==0 and not hears(t): p='自己手按開了，還是聽不到'
             if a=='hand' and s.btn==1 and hears(t): p='自己手按關了，又開回來'
+            if a=='go:claude' and s.place!='claude' and (s.hold or s.parked) and not s.hopen and hears(t): p='自己打開的，回來沒有再關'
+            t.jb=0
             if r=='deaf': p='沒人在聽'
             if not hears(t) and not helper(t): p=(p or '')+'／之後沒人在聽'
             if p: bad.setdefault((a,p),[]).append((path,s.key()))
