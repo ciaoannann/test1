@@ -230,6 +230,13 @@ object Ear2 {
     private const val ROKID = "(?:rokid|rokit|rocket|rocky|roky|loki|rock|若奇|洛基|乐奇|罗基|络基|若琪|落基|落机|rocy|roche|rocer)"
     private const val MSGR = "(?:messenger|messager|message|massager|messenge|messinger|mesenger|mesenge)"
     private val HEY = Regex("^(?:好|嗯|啊|呃|那)?(?:hey|hei|hi|he|high|hay|pay|take|嘿|黑|嗨|嘿嘿|诶|欸|哎|ey)(?:cloud|claude|cloudy|clouding|clouds|cloude|clout|clau|clod|clo|klaud|klau|克劳德|克劳的|克劳|克老德|克老的|克罗德|克洛德|克拉德|cloud的|可劳德|客劳德|客劳的)(?:回来)?(?:了|啊|吧)?$")
+    // 0.99.36（JJ 12-28 14:55「我剛剛有一次沒錄到，你把那次記錄找出來吧」）：14:55:18 喊了沒中，兩秒後再喊才中。
+    // 第二個模型常把 Claude 寫成 claud、clord、clon 這種，以前的名單沒有。合成人聲 150 段「Hey／嘿 Claude」認到 81 → 118，別的話 3042 段、他兩天的 1302 個短句都沒有多認錯
+    private val HEYS = listOf(
+        "^(?:好|嗯|啊|呃|那)?(?:hey|hei|hi|he|high|hay|hai|hiy|hy|h|嘿|黑|嗨|嘿嘿|诶|欸|哎|ey)(?:cl+[aoi]?[auo]+[wr]?d+e?|cl+[ao]r?d+|laud|laude|gl+au?d+e?|gloud|klo+u?d|kloud|claut|clott?|clow)(?:回来)?(?:了|啊|吧|呢)?$",
+        "^(?:tay|taay|play|ply|pay|take|hey|hei|hi|he|h|hy|嘿|黑|嗨|诶|欸|哎)(?:cloud|claud|clod|clot|clout|cl+a+d)(?:回来|you|in|to)?(?:了|啊|吧|呢)?$",
+        "^(?:好|嗯|啊|呃|那)?(?:hey|hei|hi|high|嘿|黑|嗨)(?:[ck]l+[aou]*[nrdt]+[nd]*|clin|co+u?d|klody|kard)(?:回来)?(?:了|啊|吧|呢)?$",
+        "^(?:杯|飞|呸|k|key|ty|tie|海|海海|备)(?:克劳德|克劳的|cloud回来|claude回来)(?:回来)?(?:了|啊|吧|呢)?$").map { Regex(it) }
     private val RX = listOf(
         "hey" to "^${PRE}(?:回|回到|回去|灰|维|会|we)(?:cloud|cloudy|clouding|claude|克劳德|克劳的)(?:那边|这边)?${END}$",
         "mute" to "^${PRE}(?:静音|禁音|(?:关|关掉|关闭)麦克风)${END}$",
@@ -262,7 +269,7 @@ object Ear2 {
     fun cmd(text: String): String? {
         val s = text.lowercase().replace(Regex("[\\s，,。.！!？?、]"), "").replace("搜音", "收音").replace("甚么", "什么")
         if (s.isEmpty() || s.length > 30) return null
-        if (HEY.matches(s)) return "hey"
+        if (HEY.matches(s) || HEYS.any { it.matches(s) }) return "hey"
         for ((c, r) in RX) if (r.matches(s)) return c
         if (s.startsWith("练习") && s.length in 4..14) cmd(s.substring(2))?.let { if (!it.startsWith("train")) return "train-" + (if (it == "msg") "msgq" else it) }
         (if (s.length <= 6) tones[tone(s)] else null)?.let { return it }
@@ -273,13 +280,24 @@ object Ear2 {
     /** 比對用的樣子：小寫、去掉空白標點。跟 cmd 裡面一樣。 */
     fun key(text: String) = text.lowercase().replace(Regex("[\\s，,。.！!？?、]"), "").replace("搜音", "收音").replace("甚么", "什么")
     /** 這幾句的代號。 */
-    fun codeOf(name: String): String? = SAME[name]
+    fun codeOf(name: String): String? = if (name == "Hey Claude") "hey" else SAME[name]
+
+    // 0.99.36：「Hey Claude」沒中的以前完全沒有記，查不到它聽成什麼。很像的就跟別的口令一樣，記下來問他
+    private val HEYLIKE = listOf("heycloud", "hicloud", "heiclaude", "heikelaode", "heikelao")
+    private val NOTHEY = Regex("^(?:我|你|他|她|它|跟|用|叫|问|给|在|去|是|让|找|开|把|对|到|从|的|这|那|个|和|有|看|说|讲|回|练|可以|the|my|i).*$")
+    private fun nearHey(text: String): Boolean {
+        val s = key(text)
+        if (s.length !in 3..12 || NOTHEY.matches(s)) return false
+        val a = sound(s).replace(" ", "").lowercase()
+        return a.length >= 4 && HEYLIKE.minOf { far(a, it).toDouble() / maxOf(a.length, it.length) } <= 0.4
+    }
 
     /** 去掉聲調的拼音，寫紀錄用。 */
     fun sound(text: String) = java.text.Normalizer.normalize(latin?.transliterate(text) ?: "", java.text.Normalizer.Form.NFD).filter { it.code < 128 }.trim().take(40)
 
     /** 0.99.29：不是口令、可是短短的而且音很像哪一句，回傳那一句；不像就 null。別的話一個字都不寫進紀錄。 */
     fun near(text: String): String? {
+        if (nearHey(text)) return "Hey Claude"
         val s = text.replace(Regex("[\\s，,。.！!？?、]"), "")
         if (s.length !in 2..7) return null
         val a = sound(s).replace(" ", "").lowercase()

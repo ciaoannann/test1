@@ -71,6 +71,8 @@ object EarLearn {
         var files: List<String> = emptyList()
         /** 平常喊了沒反應的，聽到幾次。那種沒有錄音。 */
         var times = 0
+        /** 0.99.36：喊成功之前幾秒聽到的。0＝不是這種。 */
+        var ago = 0
     }
 
     /** 這兩句會把麥克風打開，提醒要寫清楚。0.99.34 先鎖著問他，0.99.35 他說「反正我也可以自己選吧」（12-28 14:29），不鎖了。 */
@@ -141,9 +143,22 @@ object EarLearn {
         for (p in l) m[p.code + "|" + p.f] = p.files.joinToString(",")
         Prefs.earWait = m.entries.toList().takeLast(60).joinToString("\n") { it.key + "|" + it.value }
     }
+    /**
+     * 0.99.36：喊了沒反應、馬上再喊才成功，前面那一句多半就是漏掉的。只留它聽成的字，存在手機裡，等他自己看要不要加；沒有留聲音。
+     * 平常講的話（名單裡有的）、太長的不留。回傳留了幾句。
+     */
+    fun before(ctx: Context, code: String, l: List<Pair<Int, String>>): Int {
+        val k = l.map { it.first to Ear2.key(it.second) }.filter { (_, t) -> t.length in 2..12 && !t.contains('|') && t !in words(ctx) && t !in two() && Ear2.cmd(t) == null }
+        if (k.isEmpty()) return 0
+        val m = LinkedHashMap<String, String>()
+        for (x in Prefs.earWait.lines()) { val p = x.split('|'); if (p.size == 3) m[p[0] + "|" + p[1]] = p[2] }
+        for ((s, t) in k) m.putIfAbsent("2:$code|$t", "~$s")
+        Prefs.earWait = m.entries.toList().takeLast(60).joinToString("\n") { it.key + "|" + it.value }
+        return k.size
+    }
     fun waits(ctx: Context): List<Pick> = Prefs.earWait.lines().mapNotNull { x ->
         val p = x.split('|'); if (p.size != 3) return@mapNotNull null
-        (if (p[0].startsWith("2:")) pick2(ctx, p[0].substring(2), p[1]) else pick(ctx, p[0], p[1], 1))?.takeIf { !it.lock }?.also { it.files = p[2].split(',').filter { f -> f.isNotBlank() } }
+        (if (p[0].startsWith("2:")) pick2(ctx, p[0].substring(2), p[1]) else pick(ctx, p[0], p[1], 1))?.takeIf { !it.lock }?.also { k -> if (p[2].startsWith("~")) { k.ago = p[2].drop(1).toIntOrNull() ?: 1; k.on = false } else k.files = p[2].split(',').filter { f -> f.isNotBlank() } }
     }
 
     /** 第二個模型聽成的字有沒有疑慮：沒有就回 null。 */

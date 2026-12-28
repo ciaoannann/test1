@@ -152,7 +152,7 @@ class TeachActivity : Activity() {
             val two = p.code.startsWith("2:")
             val head = "「" + EarTeach.nm(p.code.removePrefix("2:")) + "」聽成：" + (if (two) Ear2.face(p.f) else EarTeach.nice(p.f))
             val who = (if (two) "第二個模型" else "第一個模型") + when (Prefs.earModel) { 0 -> if (two) "（沒在用）" else "（你現在用的）"; 1 -> if (two) "（你現在用的）" else "（備用的）"; else -> "" } + (if (p.times > 0) "，平常聽到 ${p.times} 次" else "")
-            val say = head + "\n" + who + "\n" + (p.why?.let { "提醒：$it" } ?: "不像生活用語，可以放心加") + (if (p.files.isEmpty()) "\n這種沒有錄音" else "")
+            val say = head + "\n" + who + "\n" + (if (p.ago > 0) "你喊成功前 ${p.ago} 秒聽到的，是你喊的嗎？\n" else "") + (p.why?.let { "提醒：$it" } ?: if (p.ago > 0) "是你喊的才加" else "不像生活用語，可以放心加") + (if (p.files.isEmpty()) "\n這種沒有錄音" else "")
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             row.addView(CheckBox(this).apply {
                 text = SpannableStringBuilder(say).apply { setSpan(StyleSpan(Typeface.BOLD), 0, head.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); setSpan(RelativeSizeSpan(1.2f), 0, head.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)

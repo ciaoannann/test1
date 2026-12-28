@@ -309,6 +309,16 @@ object HelperLink {
         try { when (c) { "hey" -> onEar?.invoke(); "rec" -> onRec?.invoke(); else -> onCmd?.invoke(c) } } catch (_: Throwable) {}
     }
 
+    // 0.99.36：最近幾句不是口令的，只放在記憶體。他喊成功的時候，往回看八秒內有沒有前一次沒中的
+    private val lately = ArrayDeque<Pair<Long, String>>()
+    private fun back(code: String) {
+        val t = System.currentTimeMillis()
+        val l = lately.filter { t - it.first < 8_000L }.map { (((t - it.first) / 1000).toInt()).coerceAtLeast(1) to it.second }
+        lately.clear()
+        val c = appCtx ?: return
+        if (l.isNotEmpty()) try { val n = EarLearn.before(c, code, l); DiagLog.add("聽一句", "喊成功之前八秒內有 ${l.size} 句沒中，留 $n 句問他") } catch (_: Throwable) {}
+    }
+
     /** EAR2 哪一句 db= lens= ms= 聲音 [音]。哪一句＝眼鏡上的模型認的，沒認到是 - 。 */
     private fun gotEar2(l: String) {
         val p = l.split(' ', limit = 7)
@@ -331,10 +341,10 @@ object HelperLink {
                     r == null -> { if (one != "-") { DiagLog.add("聽一句", "第二個模型沒有回答，用眼鏡上的：$one $info $sound"); doCode(one) }
                         else if (id != null && !cut) { DiagLog.add("聽一句", "第二個模型沒有回答，叫眼鏡自己認這一句 $info"); send("EAR SELF $id") }
                         else DiagLog.add("聽一句", "第二個模型沒有回答 $info") }
-                    two != null -> { DiagLog.add("聽一句", "第二個模型認到 $two $info ${Ear2.ms} 毫秒${if (Ear2.trimmed) "，切掉旁邊的才認" else ""}$words" + (if (one == two) "" else "（眼鏡上的：${if (one == "-") "沒認到" else one}）")); doCode(two) }
+                    two != null -> { if (two != "msg") back(two); DiagLog.add("聽一句", "第二個模型認到 $two $info ${Ear2.ms} 毫秒${if (Ear2.trimmed) "，切掉旁邊的才認" else ""}$words" + (if (one == two) "" else "（眼鏡上的：${if (one == "-") "沒認到" else one}）")); doCode(two) }
                     one != "-" -> DiagLog.add("聽一句", "眼鏡上的認成 $one，第二個說不是口令，不做 $info $sound")
-                    mode == 1 && r != null -> { val n = Ear2.near(r); if (n != null) try { Ear2.codeOf(n)?.let { EarLearn.near2(it, r) } } catch (_: Throwable) {}
-                        DiagLog.add("聽一句", "送來一段，不是口令 $info" + (if (n == null) "" else "，很像「$n」[${Ear2.sound(r)}]")) }
+                    mode == 1 && r != null -> { val n = Ear2.near(r); if (!cut) { lately.addLast(System.currentTimeMillis() to r); while (lately.size > 4) lately.removeFirst() } if (n != null) try { Ear2.codeOf(n)?.let { EarLearn.near2(it, r) } } catch (_: Throwable) {}
+                        DiagLog.add("聽一句", "送來一段，不是口令 $info" + (if (n == null) "" else "，很像「$n」[${Ear2.sound(r)}]${if (n == "Hey Claude") "（留著問他）" else ""}")) }
                     sound != "[]" -> { DiagLog.add("聽一句", "near $info $sound"); try { EarLearn.near(sound.trim('[', ']')) } catch (_: Throwable) {} }
                 }
             }
