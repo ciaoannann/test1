@@ -1907,7 +1907,18 @@ class MirrorService : AccessibilityService() {
             lastMicSeen = seen
             DiagLog.add("麥克風", "Claude 的麥克風鈕現在顯示：$seen" + (if (GlassesLink.parked) "，鏡片已退出" else ""))
         }
+        // 0.99.30（JJ 12-28 13:17「我剛才說的收音兩三次，他都聽不到」）：麥克風是他自己用手按掉的，以前不歸我們管，沒有人在等「收音」。
+        // 進了口袋模式手機就不在手上了，跟說「靜音」一樣，請小幫手等「收音」。連續兩秒都關著才算，語音剛接上閃一下的不算。
+        if (n.isChecked || !n.isEnabled || pocketView == null || micHold || mutedByUs || sysMuted || GlassesLink.parked) handOffAt = 0L
+        else if (handOffAt == 0L) handOffAt = nowSeen
+        else if (nowSeen - handOffAt > 2_000L && HelperLink.canHearRec() && !TalkState.running && !GlassesLink.callShowing()) {
+            handOffAt = 0L
+            micHold = true; micHoldAt = nowSeen; mutedByUs = true
+            DiagLog.add("麥克風", "麥克風是你自己關的，現在在口袋模式：一樣請小幫手等「收音」")
+            HelperLink.ear(true)
+        }
     }
+    private var handOffAt = 0L
 
     // ── 0.75.0：說「靜音」只關麥克風，鏡片留在 Claude 這邊；說「收音」（或 Hey Claude）開回來 ──
     // JJ 12-26 12:20：「如果我想现在不收音的话，我可不可以讲静音？」
@@ -2621,6 +2632,12 @@ class MirrorService : AccessibilityService() {
     /** 0.73.0：人在 Rokid 那邊，小幫手聽到「回 Claude」。跟連點三下回來走同一段。 */
     private fun voiceBack() {
         val now = System.currentTimeMillis()
+        // 0.99.30：他自己用手關的麥克風，喊了「Hey Claude」就是要講話，一起打開（回到 Claude 畫面由 fixMuteIfCrossed 按）。
+        // 12-28 13:22 喊了兩次都叫回來了，麥克風卻還關著
+        if (!GlassesLink.parked && !micHold && !mutedByUs && !sysMuted && AwayEar.voice && MicTruth.buttonOff) {
+            mutedByUs = true
+            DiagLog.add("麥克風", "麥克風是你自己關的，喊了「Hey Claude」：回到 Claude 就幫你打開")
+        }
         ghostCall()
         // 0.82.0：語音沒開、小幫手在等這一句：一路做到底
         if (RestEar.on && !GlassesLink.parked) { allIn("Hey Claude"); return }
