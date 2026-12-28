@@ -31,6 +31,7 @@ import kotlin.math.sqrt
  * - 只有人退到 Rokid 那邊、說了「靜音」、或（0.31.0 起）正在跟 Claude 語音可是手機讀不到字幕，手機說「開始聽」（EAR ON）才聽；一回來（EAR OFF）、跟手機斷線、或聽滿一小時，就關掉麥克風。
  * - 聲音只在眼鏡的記憶體裡過一下就丟掉，不存檔、不送出去。送給手機的只有「聽到了」，跟次數、電量這些數字；
  *   開頭像「回…」「Hey…」但沒認到的短句，會把聽到的音（拼音）送去寫紀錄，拿來調準。
+ * - 例外（0.50.0，JJ 12-28 10:48 自己在手機設定裡選的）：選了手機上的第二個模型，4.5 秒以內的短句才把那一句的聲音送到他的手機去認，認完就丟，不存、不上網。
  * - 省電：先看有沒有聲音，有聲音才切成一句一句，而且只有短的（0.4 到 3.5 秒）才拿去認。長篇講話、講電話不會拿去認。
  * - 辨識用 sherpa-onnx（Apache 2.0）的小模型，放在小幫手裡面，不用網路。
  */
@@ -65,6 +66,8 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
      * 只有手機說要（EAR TEACH KEEP）才送，平常聽口令一樣只在記憶體裡過一下就丟掉。
      */
     @Volatile var keep = false
+    /** 0.50.0：短句也送給手機上的第二個模型認，要不要做由手機決定。預設不送。 */
+    @Volatile var share = false
 
     @Volatile private var gen = 0
     @Volatile private var live = false
@@ -201,10 +204,18 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
                 val c0 = SystemClock.elapsedRealtime()
                 val heard = decode(asr, cur)
                 if (teach && keep) say("PCM " + pack(cur))
+                val snd = if (share && !teach) pack(cur) else null
                 cur.clear()
                 cpuMs += SystemClock.elapsedRealtime() - c0
                 tried++
                 if (teach) { say("EAR teach db=${peak.toInt()} floor=${floor.toInt()} as=${if (EarWords.hit(heard)) "hey" else if (EarWords.rec(heard)) "rec" else EarWords.cmd(heard) ?: "-"} [$heard]"); continue }
+                if (share && snd != null) {
+                    val c = if (EarWords.hit(heard)) "hey" else if (EarWords.rec(heard)) "rec" else EarWords.cmd(heard) ?: "-"
+                    if (c != "-") hits++
+                    val show = c != "msg" && (c != "-" || EarWords.near(heard))
+                    say("EAR2 $c db=${peak.toInt()} lens=$lensWas ms=${SystemClock.elapsedRealtime() - c0} $snd ${if (show) "[$heard]" else "[]"}")
+                    continue
+                }
                 if (EarWords.hit(heard)) { hits++; say("EAR hit ms=${SystemClock.elapsedRealtime() - c0} lens=$lensWas db=${peak.toInt()} [$heard]") }
                 else if (EarWords.rec(heard)) { hits++; say("EAR rec ms=${SystemClock.elapsedRealtime() - c0} lens=$lensWas db=${peak.toInt()} [$heard]") }
                 else if (EarWords.cmd(heard) != null) { hits++; say("EAR cmd ${EarWords.cmd(heard)} ms=${SystemClock.elapsedRealtime() - c0} lens=$lensWas db=${peak.toInt()}" + (if (EarWords.cmd(heard) == "msg") "" else " [$heard]")) }

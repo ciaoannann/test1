@@ -221,6 +221,7 @@ class LensLink(private val svc: HelperService) {
                     send("LEARNED ${m.size}")
                 }
                 "EAR" -> when (w.getOrNull(1)) {
+                    "SHARE" -> { ear.share = w.getOrNull(2) == "1"; send("NOTE ear share=${ear.share}") }
                     "ON" -> { ear.teach = false; ear.keep = false; ear.start() }
                     "OFF" -> { ear.stop(); ear.teach = false; ear.keep = false }
                     "TEACH" -> { ear.teach = true; ear.keep = w.getOrNull(2) == "KEEP"; ear.start() }
