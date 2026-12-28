@@ -25,10 +25,10 @@ final class MsgSlots {
     private static final Pattern APP = Pattern.compile("^(?:用|拿)?\\s*(?:臉書的?|facebook的?|fb的?)?\\s*(messenger|messager|massenger|mesenger|messengers|line|賴|微信|wechat|簡訊|telegram|instagram|ig|whatsapp)(?![a-z])\\s*(?:來|去)?\\s*(?:(?:傳|發|送)(?:一?個|則)?(?:訊息|信息)?(?!\\s*給))?" + GAP, F);
     private static final String NAME = "([A-Za-z][A-Za-z .'\\-]{0,30}|[^\\s，,。.：:！!？?、]{1,12}?)";
     private static final String STOP = "(?=\\s*(?:[，,。.：:！!？?、]|說|講|寫|跟他|跟她|告訴|內容|訊息|$))";
-    private static final Pattern WHO = Pattern.compile("^(?:要)?(?:傳|發|寄|送)?(?:一?個|則)?(訊息|信息|簡訊)?\\s*(?:傳|發)?給\\s*" + NAME + STOP + GAP, F);
+    private static final Pattern WHO = Pattern.compile("^(?:要)?(?:傳|發|寄|送)?(?:一?個|則)?(訊息|信息|簡訊|訊)?\\s*(?:傳|發)?給\\s*" + NAME + STOP + GAP, F);
     private static final Pattern TO = Pattern.compile("^(?:要)?跟\\s*" + NAME + "\\s*(?=說|講)", F);
     private static final Pattern SAY = Pattern.compile("^(?:然後|那|就)?(?:跟他|跟她|告訴他|告訴她)?" + GAP + "(?:(?:(?:說|傳|寫)的)?(?:訊息)?內容(?:就?是|寫|說)?|訊息(?:就?是|寫)|說|寫|講)\\s*[：:，,、]*\\s*(.*)$", F);
-    private static final Pattern TAIL = Pattern.compile("^(.+?)[\\s，,。.！!]+(?:然後)?(?:傳|發|送)(?:訊息|信息)?給\\s*" + NAME + GAP + "$", F);
+    private static final Pattern TAIL = Pattern.compile("^(.+?)[\\s，,。.！!]+(?:然後)?(?:傳|發|送)(?:訊息|信息|簡訊|訊)?給\\s*" + NAME + GAP + "$", F);
     private static final Pattern EDIT = Pattern.compile("^(?:不對|不是|不要這樣)?" + GAP + "(?:把)?(?:內容|訊息|字)?(?:改成|改為|改为|換成|换成|改一下)" + GAP, F);
     private static final Pattern NOBODY = Pattern.compile("^(?:他|她|它|你|我|你們|我們|他們|她們|誰|誰呢|什麼人|別人|人家|大家)$");
     private static final Pattern FILL = Pattern.compile("^(?:嗯+|呃+|啊+|喔|哦|好|好的|等一下|等等|等我一下|我想一下|那個|對|對啊|是|就是)$");

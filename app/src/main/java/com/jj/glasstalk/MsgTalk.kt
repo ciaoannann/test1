@@ -148,7 +148,7 @@ object MsgTalk {
         if (s != null && full(s) && idle >= PAUSE_MS) { fire(s); return }
         if (idle > WINDOW_MS) { close("四十秒沒有再講"); return }
         if (idle < ASK_MS) return
-        val want = if (old != null) "改成什麼？" else if (s == null) "" else if (s.who != null && s.text == null) "說什麼？" else if (s.who == null && s.text != null) "傳給誰？" else ""
+        val want = if (old != null) "改成什麼？" else if (s == null) "" else if (s.who != null && s.text == null) "說什麼？" else if (s.who == null && (s.text != null || s.app != null)) "傳給誰？" else ""
         if (want.isEmpty() || want == asked) return
         asked = want
         showing = true
