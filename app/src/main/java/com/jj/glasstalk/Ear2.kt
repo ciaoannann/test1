@@ -192,29 +192,30 @@ object Ear2 {
     // ---- 它聽到的字是哪一句口令 ----
     // 練習的「對、錯」跟平常聽口令用同一套，成績才是真的。一定要整句就是這一句才算，中間提到不算。
     // 在電腦上跟踩坑紀錄四十的 strict.py 是同一份，改了兩邊一起改。
-    private const val PRE = "(?:好|啊|嗯|呃|哦|喔|欸|诶|哎|那|那个|我要|我想|帮我|请|你|先|来)*"
-    private const val END = "(?:一下)?(?:了|啦|喽|啊|吧|哦|喔|呀|耶)*"
-    private const val PIAN = "(?:镜片|镜面|字幕|静片|近片|进片|净片)"
-    private const val ROKID = "(?:rokid|rokit|rocket|rocky|roky|loki|rock|若奇|洛基|乐奇|罗基|络基)"
-    private const val MSGR = "(?:messenger|messager|message|massager|messenge|messinger)"
-    private val HEY = Regex("^(?:好|嗯|啊|呃|那)?(?:hey|hei|hi|嘿|黑|嗨|嘿嘿|诶|欸|哎|ey)(?:cloud|claude|clouds|cloude|clout|clau|clod|clo|klaud|klau|克劳德|克劳的|克劳|克老德|克老的|克罗德|克洛德|克拉德|cloud的|可劳德)(?:回来)?(?:了|啊|吧)?$")
+    private const val PRE = "(?:好|号|浩|耗|后|开始|啊|嗯|呃|哦|喔|欸|诶|哎|那|那个|我要|我想|帮我|请|你|先|来)*"
+    private const val END = "(?:一下)?(?:了|啦|喽|楼|版|的|啊|吧|哦|喔|呀|耶)*"
+    private const val PIAN = "(?:镜片|镜面|字幕|字母|子幕|静片|近片|进片|净片|景片|径片|井片)"
+    private const val ROKID = "(?:rokid|rokit|rocket|rocky|roky|loki|rock|若奇|洛基|乐奇|罗基|络基|若琪|落基|落机|rocy|roche|rocer)"
+    private const val MSGR = "(?:messenger|messager|message|massager|messenge|messinger|mesenger|mesenge)"
+    private val HEY = Regex("^(?:好|嗯|啊|呃|那)?(?:hey|hei|hi|he|high|hay|pay|take|嘿|黑|嗨|嘿嘿|诶|欸|哎|ey)(?:cloud|claude|cloudy|clouding|clouds|cloude|clout|clau|clod|clo|klaud|klau|克劳德|克劳的|克劳|克老德|克老的|克罗德|克洛德|克拉德|cloud的|可劳德|客劳德|客劳的)(?:回来)?(?:了|啊|吧)?$")
     private val RX = listOf(
-        "mute" to "^$PRE(?:静音|(?:关|关掉|关闭)麦克风)$END$",
-        "rec" to "^$PRE(?:开始|恢复|开启)?收音$END$|^$PRE(?:打开|开|开启)麦克风$END$|^$PRE(?:取消|解除|关掉|不要)静音$END$",
-        "show" to "^$PRE(?:显示|打开|开启)(?:一下)?$PIAN$END$",
-        "hide" to "^$PRE(?:关掉|关闭|关|收起来|收起|收掉|隐藏)(?:一下)?$PIAN$END$",
-        "pocket" to "^$PRE(?:(?:进|进入|进到|回|回到)口袋|(?:进|进入|开|打开|开启|切到|回到|用)?口袋模式)$END$",
-        "leave" to "^$PRE(?:去|切到|回到|到|退到)$ROKID(?:的)?那(?:边|里)$END$",
-        "recon" to "^$PRE(?:开始|来)?录(?:一下)?$PIAN$END$",
-        "recoff" to "^$PRE(?:停止|结束|不要|不用)(?:再)?录(?:$PIAN|影片|影|音|制)?$END$",
-        "msgq" to "^$PRE(?:传|发)(?:一个|个)?(?:讯息|信息|短讯|消息|$MSGR)$END$",
-        "msg" to "^$PRE(?:传|发)(?:一个|个)?(?:讯息|信息|消息|$MSGR)给(?!我$).+$",
-        "send" to "^$PRE(?:送出|传送)(?:去)?$END$",
-        "nosend" to "^$PRE(?:不要|不用|取消)(?:送|传|送出)?$END$",
-        "msgr" to "^$PRE(?:打开|开启|开|叫)$MSGR(?:出来)?$END$",
-        "look" to "^(?:好|啊|嗯|那|请问|你看)*(?:我)?(?:现在)?看到的(?:这个|这|那个|是)?(?:东西)?(?:是)?什么(?:东西)?(?:啊|呢|呀|哦)?$",
-        "pair" to "^$PRE(?:重新|再)?配对(?:一下)?(?:我的)?眼镜$END$|^${PRE}眼镜(?:重新)?配对$END$",
-        "train" to "^${PRE}练习(?:一下)?口令$END$").map { it.first to Regex(it.second) }
+        "hey" to "^${PRE}(?:回|回到|回去|灰|维|会|we)(?:cloud|cloudy|clouding|claude|克劳德|克劳的)(?:那边|这边)?${END}$",
+        "mute" to "^${PRE}(?:静音|禁音|(?:关|关掉|关闭)麦克风)${END}$",
+        "rec" to "^${PRE}(?:开始|恢复|开启|开麦)?(?:收音|受音|寿印|兽印)(?:收音)?${END}$|^${PRE}(?:打开|开|开启)麦克风${END}$|^${PRE}(?:取消|解除|关掉|不要)静音${END}$",
+        "show" to "^${PRE}(?:显示|打开|开启)(?:一下)?${PIAN}${END}$",
+        "hide" to "^${PRE}(?:关掉|关闭|关|收起来|收起|收掉|隐藏)(?:一下)?${PIAN}${END}$|^${PRE}(?:观景片|光镜片|管景片)${END}$",
+        "pocket" to "^${PRE}(?:(?:进|进入|进到|回|回到)口袋|(?:进|进入|开|打开|开启|切到|回到|用)?口袋模式)${END}$",
+        "leave" to "^${PRE}(?:去|切到|回到|到|退到)${ROKID}(?:的)?[那哪](?:边|里)${END}$",
+        "recon" to "^${PRE}(?:开始|来)?(?:录|路|陆)(?:一下)?${PIAN}${END}$",
+        "recoff" to "^${PRE}(?:停止|结束|不要|不用)(?:再)?(?:(?:录|路)(?:${PIAN}|影片|影|营|音|制)?|露营)${END}$",
+        "msgq" to "^${PRE}(?:传|发)(?:一个|个)?(?:讯息|信息|短讯|消息|${MSGR})${END}$",
+        "msg" to "^${PRE}(?:传|发)(?:一个|个)?(?:讯息|信息|消息|讯|${MSGR})给(?!我(?:$|[，,。]))..*$",
+        "send" to "^${PRE}(?:送出|传送)(?:去)?${END}$",
+        "nosend" to "^${PRE}(?:不要|不用|取消)(?:送|传|送出)?${END}$",
+        "msgr" to "^${PRE}(?:打开|开启|开|叫)${MSGR}(?:出来)?${END}$",
+        "look" to "^(?:好|啊|嗯|那|请问|你看)*(?:我)?(?:现在)?看到的(?:这个|这|那个|是)?(?:东西)?(?:是)?(?:什么|甚么)(?:东西)?(?:啊|呢|呀|哦)?$",
+        "pair" to "^${PRE}(?:重新|再)?配对(?:一下)?(?:我的)?眼镜${END}$|^${PRE}眼镜(?:重新)?配对${END}$",
+        "train" to "^${PRE}练习(?:一下)?口令${END}$").map { it.first to Regex(it.second) }
     // 字不一樣、可是音跟聲調都一樣的也算（靜因、敬音…）。經營、金銀的聲調不同，不會混到
     private val SAME = mapOf("静音" to "mute", "收音" to "rec", "进口袋" to "pocket", "口袋模式" to "pocket", "显示镜片" to "show", "关掉镜片" to "hide",
         "录镜片" to "recon", "停止录镜片" to "recoff", "送出" to "send", "配对眼镜" to "pair", "练习口令" to "train")
