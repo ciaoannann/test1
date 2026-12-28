@@ -1891,6 +1891,7 @@ class MirrorService : AccessibilityService() {
         }
         micGoneAt = 0L
         AwayEar.sawClaudeMic()
+        fresh(n)
         val nowSeen = System.currentTimeMillis()
         val (show, line) = MicTruth.seen(nowSeen, n.isChecked, sysMuted)
         showMic(show)
@@ -1909,7 +1910,7 @@ class MirrorService : AccessibilityService() {
         }
         // 0.99.30（JJ 12-28 13:17「我剛才說的收音兩三次，他都聽不到」）：麥克風是他自己用手按掉的，以前不歸我們管，沒有人在等「收音」。
         // 進了口袋模式手機就不在手上了，跟說「靜音」一樣，請小幫手等「收音」。連續兩秒都關著才算，語音剛接上閃一下的不算。
-        if (n.isChecked || !n.isEnabled || pocketView == null || micHold || mutedByUs || sysMuted || GlassesLink.parked) handOffAt = 0L
+        if (n.isChecked || !n.isEnabled || nowSeen - openedAt < 5_000L || pocketView == null || micHold || mutedByUs || sysMuted || GlassesLink.parked) handOffAt = 0L
         else if (handOffAt == 0L) handOffAt = nowSeen
         else if (nowSeen - handOffAt > 2_000L && HelperLink.canHearRec() && !TalkState.running && !GlassesLink.callShowing()) {
             handOffAt = 0L
@@ -2312,6 +2313,35 @@ class MirrorService : AccessibilityService() {
      * 連點三下退出時，順便按 Claude 通話畫面的麥克風靜音；回來時按回去。
      * 只找按鈕的名稱（靜音／麥克風這類字），不讀對話內容。找不到時把畫面上短短的按鈕名稱記下來，之後好對照。
      */
+    // 0.99.37（JJ 12-28 15:29「你剛剛又沒有把靜音鍵打開？」「為什麼那時候麥克風是關著？」）：
+    // 系統會把畫面上每顆鈕的樣子先存著，Claude 那顆麥克風鈕變了卻不一定會通知，存著的就變成舊的。
+    // 15:19:15 從 Rokid 那邊回來，存的還是「開著」，就沒有按，其實是關的；15:28:16 喊 Hey Claude 按開了，存的還是「關著」，
+    // 15:28:25 再喊一次又按一下，反而關掉。所以看之前一定要叫它去問 Claude 現在真正的樣子。
+    private var staleSaidAt = 0L
+    private fun fresh(n: AccessibilityNodeInfo) {
+        val was = n.isChecked
+        val ok = try { n.refresh() } catch (_: Throwable) { false }
+        val now = System.currentTimeMillis()
+        if (ok && was != n.isChecked && now - staleSaidAt > 2_000L) {
+            staleSaidAt = now
+            DiagLog.add("麥克風", "存著的樣子是舊的：存的是" + (if (was) "開著" else "關著") + "，真正是" + (if (n.isChecked) "開著" else "關著"))
+        }
+    }
+    private var openedAt = 0L
+    /** 按完隔一下，再問一次真正的樣子。沒有變成要的樣子就再補，不會盲按。 */
+    private fun recheck(n: AccessibilityNodeInfo, mute: Boolean) {
+        if (!mute) openedAt = System.currentTimeMillis()
+        main.postDelayed({
+            val ok = try { n.refresh() } catch (_: Throwable) { false }
+            if (!ok) return@postDelayed
+            val good = n.isChecked != mute
+            DiagLog.add("麥克風", "按完再看一次：" + (if (n.isChecked) "開著" else "關著") + (if (good) "，對了" else "，沒有變，再補"))
+            if (good) return@postDelayed
+            if (!mute) { if (!micHold && !GlassesLink.parked) { mutedByUs = true; lastMuteFixAt = 0L; fixMuteIfCrossed() } }
+            else if (micHold || GlassesLink.parked) { mutedByUs = false; muteWatchUntil = System.currentTimeMillis() + 40_000L; main.removeCallbacks(muteWatch); main.post(muteWatch) }
+        }, 1_200L)
+    }
+
     private fun setCallMute(mute: Boolean): String {
         if (!mute && !mutedByUs) return "不是我們關的，不動"
         MicTruth.touched(System.currentTimeMillis())
@@ -2357,6 +2387,7 @@ class MirrorService : AccessibilityService() {
         val toggle = (found.firstOrNull { it.second == 3 && it.first.isCheckable }?.first)
             ?: byPlace?.takeIf { it.isCheckable }
         if (toggle != null) {
+            fresh(toggle)
             val on = toggle.isChecked
             val state = "（勾選=" + on + " 可按=" + toggle.isEnabled + " 狀態=" +
                 (try { toggle.stateDescription?.toString() } catch (_: Throwable) { null } ?: "無") + "）"
@@ -2365,11 +2396,12 @@ class MirrorService : AccessibilityService() {
                 // 那時不按，等它講完麥克風又開了，就漏音。所以這裡先不動，外面會每秒再看一次，一變成開著就按。
                 if (!on) { mutedByUs = false; return "麥克風現在顯示關著，先不動，繼續盯" + state }
                 mutedByUs = clickUp(toggle)
+                if (mutedByUs) recheck(toggle, true)
                 return if (mutedByUs) "已靜音（麥克風鈕，原本開著）" else "找到麥克風鈕但按不下去"
             }
             if (on) { mutedByUs = false; return "麥克風已經是開的，不動" }
             val ok = clickUp(toggle)
-            if (ok) mutedByUs = false
+            if (ok) { mutedByUs = false; recheck(toggle, false) }
             return if (ok) "已取消靜音（麥克風鈕）" else "找到麥克風鈕但按不下去"
         }
         val plain = if (callActive()) found.firstOrNull { it.second == 3 }?.first else null
