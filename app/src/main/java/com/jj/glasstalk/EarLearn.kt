@@ -59,6 +59,7 @@ object EarLearn {
     }
 
     private var plain: Set<String>? = null
+    private fun words(ctx: Context): Set<String> = plain ?: ctx.assets.open("ear2_other.txt").bufferedReader(Charsets.UTF_8).readLines().filter { it.isNotBlank() }.toHashSet().also { plain = it }
     /**
      * 0.99.34（JJ 12-28 14:14「這個要不要加入的？是你幫我決定的哦。」、13:50「結果要不要加進去是我認定的」）：
      * 以前有疑慮的程式自己擋掉，只說「不加」。現在通通列出來，一種一種讓他打勾。
@@ -86,7 +87,7 @@ object EarLearn {
         if (o != null && o != code) {
             if (o != "-" && o != "x") return Pick(code, f, "這是「${EarTeach.nm(o)}」的音，加了兩句會打架", true)
             val s = say(ctx)[f]
-            return Pick(code, f, (if (s == null) "有點像生活用語" else "有點像生活用語，像「${Ear2.face(s)}」") + also(code), false)
+            return Pick(code, f, "有點像生活用語" + (if (s == null) "" else "，像「${Ear2.face(s)}」" + often(ctx, s)) + also(code), false)
         }
         return Pick(code, f, when {
             n < 3 -> "很短，旁邊有一點聲音也可能聽成這樣"
@@ -104,11 +105,26 @@ object EarLearn {
         if (c != null) return Pick("2:$code", k, "這是「${EarTeach.nm(c)}」，加了兩句會打架", true)
         if (k.contains('|')) return null
         return Pick("2:$code", k, when (no2(ctx, code, text)) {
-            null -> null
+            // 字不一樣、音一樣的也提醒（索以跟所以）。跟口令自己同音的不算
+            null -> same(ctx, code, k)?.let { "有點像生活用語，跟「${Ear2.face(it)}」同音" + often(ctx, it) + also(code) }
             "太短" -> "很短，旁邊有一點聲音也可能聽成這樣"
             "太長" -> "很長，可能錄到旁邊的人講話"
-            else -> "有點像生活用語" + also(code)
+            else -> "有點像生活用語" + often(ctx, k) + also(code)
         }, false)
+    }
+
+    // 0.99.35（JJ 12-28 14:32「你可以分析一下我們常用的字有哪些嗎？」）：從他兩天的對話紀錄算出來、講過三次以上的詞。只有常見的詞，沒有名字、沒有整句
+    private var mine: Set<String>? = null
+    private fun often(ctx: Context, w: String): String {
+        val m = mine ?: (try { ctx.assets.open("ear_mine.txt").bufferedReader(Charsets.UTF_8).readLines().filter { it.isNotBlank() }.toHashSet() } catch (_: Throwable) { HashSet() }).also { mine = it }
+        return if (w in m) "，你常講" else ""
+    }
+    private var sounds: Map<String, String>? = null
+    private fun snd(t: String) = Ear2.sound(t).replace(" ", "").lowercase()
+    private fun same(ctx: Context, code: String, k: String): String? {
+        val a = snd(k); if (a.length < 4 || Ear2.near(k)?.let { snd(it) } == a) return null
+        val m = sounds ?: HashMap<String, String>().also { h -> for (w in words(ctx)) { val b = snd(w); if (b.length >= 4) h.putIfAbsent(b, w) }; sounds = h }
+        return m[a]
     }
 
     private var says: Map<String, String>? = null
@@ -138,8 +154,7 @@ object EarLearn {
         val c = Ear2.cmd(text)
         if (c == code) return "已經會認"
         if (c != null) return "是別的口令"
-        val o = plain ?: ctx.assets.open("ear2_other.txt").bufferedReader(Charsets.UTF_8).readLines().filter { it.isNotBlank() }.toHashSet().also { plain = it }
-        return if (k in o) "跟平常講的話一樣" else null
+        return if (k in words(ctx)) "跟平常講的話一樣" else null
     }
 
     /** 平常喊了、第二個模型聽得很像卻不算的：存起來，打開聽力那一頁就問要不要加。 */
