@@ -225,6 +225,9 @@ object EarTeach {
     private fun wrap() {
         val yes = sift(); val bad = miss.size - yes.size
         val name = ITEMS[word].orEmpty()
+        val loud = if (tries.isEmpty()) 0 else tries.map { it.db }.average().toInt()
+        EarLearn.record(word, good, said, loud, around())
+        DiagLog.add("練習", "成績：「$name」 $good/$said，平均 $loud 分貝，四周 ${around()}（${if (around() > -50) "吵" else "安靜"}）")
         if (voice) {
             if (yes.isEmpty()) { DiagLog.add("練習", "「$name」 $said 次認到 $good 次，沒有要加的"); dotsOn = false; page("認到 $good 次，共 $said 次", if (good == said) "都認到了" else "這句沒有要加的", heardList()); lens(); next(); return }
             offer = yes; asking = true; lastAt = now(); holdUntil = now() + 300L
@@ -232,9 +235,6 @@ object EarTeach {
             question()
             return
         }
-        val loud = if (tries.isEmpty()) 0 else tries.map { it.db }.average().toInt()
-        EarLearn.record(word, good, said, loud, around())
-        DiagLog.add("練習", "成績：「$name」 $good/$said，平均 $loud 分貝，四周 ${around()}（${if (around() > -50) "吵" else "安靜"}）")
         val sum = "「$name」講了 $said 次，認到 $good 次。\n" + heardList()
         if (yes.isEmpty()) {
             finish("錄完了", if (good == said) "都認到，不用加" else "這次沒有要加的",
