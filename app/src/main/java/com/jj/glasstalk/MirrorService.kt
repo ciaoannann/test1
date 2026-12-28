@@ -2024,6 +2024,16 @@ class MirrorService : AccessibilityService() {
         if (c == "recoff") { LensVoice.fromHelper(LensVoice.Cmd.REC_OFF, pocketView != null); return }
         // 0.96.0（JJ 12-27 15:57「很多功能都要在 Claude 上面，你就先呼叫吧」、17:35「畫面不用在 Claude 吧，自己會回 Claude 吧」）
         if (c == "msgr") { LensVoice.fromHelper(LensVoice.Cmd.MESSENGER, pocketView != null); return }
+        // 0.99.19：每句都要教小幫手（JJ 12-27 16:46），補上漏掉的這兩句
+        if (c == "pair") { LensVoice.fromHelper(LensVoice.Cmd.PAIR, pocketView != null); return }
+        if (c == "look") {
+            val said = "我現在看到的這是什麼"
+            if (micHold) { DiagLog.add("照片", "聽到「$said」（小幫手聽到的），可是現在靜音，Claude 沒聽到，不動"); return }
+            // 先把 Claude 叫回來（語音沒開就一起打開），相機同時開；照片到了、Claude 也在畫面上，就帶進去
+            if (GlassesLink.parked || RestEar.on) allIn(said) else if (!(screenOn && claudeOnScreen())) claudePocket(said)
+            main.postDelayed({ PhotoVoice.fromHelper() }, 500L)
+            return
+        }
         // 0.99.0：有草稿在等的時候才理這兩句
         if (c == "send" || c == "nosend") { MsgDraft.fromHelper(this, c == "send"); return }
         if (c == "msg" || c == "msgq") {

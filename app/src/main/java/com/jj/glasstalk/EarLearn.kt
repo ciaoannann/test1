@@ -17,7 +17,17 @@ object EarLearn {
         "mute" to listOf("j in y in", "j ing y in"),
         "rec" to listOf("s ou y in", "sh ou y in", "S OW IH N", "SH OW IH N", "S OW Y IH N"),
         "pocket" to listOf("j in k ou d ai"),
-        "send" to listOf("s ong ch u", "s ang ch u", "sh ang ch u"))
+        "send" to listOf("s ong ch u", "s ang ch u", "sh ang ch u"),
+        "leave" to listOf("q u R OW K IH D n a b ian", "q u l uo k e n a b ian", "q u R AA K IY n a b ian"),
+        "show" to listOf("x ian sh i j ing p ian"),
+        "hide" to listOf("g uan d iao j ing p ian", "g uan b i j ing p ian"),
+        "recon" to listOf("l u j ing p ian", "k ai sh i l u j ing p ian"),
+        "recoff" to listOf("t ing zh i l u j ing p ian"),
+        "msgq" to listOf("ch uan x un x i"),
+        "nosend" to listOf("b u y ao"),
+        "msgr" to listOf("d a k ai M EH S AH N JH ER", "d a k ai m ei s en zh e"),
+        "look" to listOf("w o x ian z ai k an d ao d e zh e sh i sh en m e", "w o k an d ao d e zh e sh i sh en m e"),
+        "pair" to listOf("p ei d ui y an j ing"))
 
     /** 拿掉聲調跟英文重音的數字。跟小幫手 EarWords.fold 要一樣。 */
     fun fold(t: String): String = t.trim().split(Regex("\\s+")).joinToString(" ") { x ->
@@ -43,6 +53,17 @@ object EarLearn {
 
     fun clear() = save(emptyMap())
 
+    /** 每一句上次錄的結果：認到幾次、講了幾次。寫在按鈕上，一看就知道哪一句該錄。 */
+    fun last(): Map<String, Pair<Int, Int>> {
+        val m = HashMap<String, Pair<Int, Int>>()
+        for (l in Prefs.earLast.lines()) { val p = l.split('|', '/'); if (p.size == 3) m[p[0]] = (p[1].toIntOrNull() ?: 0) to (p[2].toIntOrNull() ?: 0) }
+        return m
+    }
+
+    fun last(code: String, good: Int, said: Int) {
+        Prefs.earLast = (last() + (code to (good to said))).entries.joinToString("\n") { it.key + "|" + it.value.first + "/" + it.value.second }
+    }
+
     private var others: Map<String, String>? = null
     private fun load(ctx: Context): Map<String, String> = others ?: HashMap<String, String>().also { m ->
         ctx.assets.open("ear_other.txt").bufferedReader(Charsets.UTF_8).forEachLine { l -> val i = l.indexOf('|'); if (i > 0) m[l.substring(i + 1)] = l.substring(0, i) }
@@ -50,14 +71,15 @@ object EarLearn {
     }
 
     /** 可以加就回傳 null；不行就回傳為什麼。 */
-    fun no(ctx: Context, code: String, f: String): String? {
+    fun no(ctx: Context, code: String, f: String, times: Int): String? {
         val n = f.split(' ').size
         if (n < 3) return "太短"
-        if (n > 9) return "太長"
+        if (n > 22) return "太長"
         val o = load(ctx)[f]
         if (o != null && o != code) return "跟平常講的話太像"
         val like = LIKE[code] ?: return "這句還不能教"
-        if (like.none { far(it.split(' '), f.split(' ')) <= 0.5 }) return "聽起來不像這句"
+        // 三次裡面有兩次聽起來一模一樣，就是他真的這樣唸，不用再看像不像
+        if (times < 2 && like.none { far(it.split(' '), f.split(' ')) <= 0.5 }) return "聽起來不像這句"
         return null
     }
 

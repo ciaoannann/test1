@@ -1,52 +1,74 @@
 package com.jj.glasstalk
 
 import android.app.Activity
+import android.graphics.Typeface
 import android.os.Bundle
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
+import android.text.style.StyleSpan
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 
-/** 0.99.17：小幫手聽力那一頁。兩顆按鈕：測試（講一句馬上知道有沒有聽到）、幫我錄（照著唸）。做的事都在 EarTeach。 */
+/**
+ * 0.99.17：小幫手聽力那一頁。做的事都在 EarTeach。
+ * 0.99.19：每一句口令一顆按鈕，點了念三次，念完問要不要加；最上面一顆「測試」隨便講一句。
+ */
 class TeachActivity : Activity() {
+    private lateinit var scroll: ScrollView
     private lateinit var tvTop: TextView
     private lateinit var tvBig: TextView
     private lateinit var tvNote: TextView
     private lateinit var btnTest: Button
-    private lateinit var btnRecord: Button
+    private lateinit var list: LinearLayout
     private lateinit var btnStop: Button
-    private lateinit var btnHey: Button
     private lateinit var btnYes: Button
     private lateinit var btnNo: Button
     private lateinit var btnForget: Button
+    private val items = LinkedHashMap<String, Button>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_teach)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        scroll = findViewById(R.id.teach_scroll)
         tvTop = findViewById(R.id.tv_teach_top)
         tvBig = findViewById(R.id.tv_teach_big)
         tvNote = findViewById(R.id.tv_teach_note)
         btnTest = findViewById(R.id.btn_teach_test)
-        btnRecord = findViewById(R.id.btn_teach_record)
+        list = findViewById(R.id.teach_list)
         btnStop = findViewById(R.id.btn_teach_stop)
-        btnHey = findViewById(R.id.btn_teach_hey)
         btnYes = findViewById(R.id.btn_teach_yes)
         btnNo = findViewById(R.id.btn_teach_no)
         btnForget = findViewById(R.id.btn_teach_forget)
-        btnHey.setOnClickListener { EarTeach.start(false, onlyHey = true) }
+        btnTest.setOnClickListener { go(null) }
+        btnStop.setOnClickListener { EarTeach.stop("你按了停止") }
         btnYes.setOnClickListener { EarTeach.answer(true) }
         btnNo.setOnClickListener { EarTeach.answer(false) }
         btnForget.setOnClickListener { EarTeach.forget() }
-        btnTest.setOnClickListener { EarTeach.start(true) }
-        btnRecord.setOnClickListener { EarTeach.start(false) }
-        btnStop.setOnClickListener { EarTeach.stop("你按了停止") }
+        val d = resources.displayMetrics.density
+        for (pair in EarTeach.ITEMS.keys.chunked(2)) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (code in pair) {
+                val b = Button(this).apply { isAllCaps = false; setOnClickListener { go(code) } }
+                items[code] = b
+                row.addView(b, LinearLayout.LayoutParams(0, (66 * d).toInt(), 1f))
+            }
+            if (pair.size == 1) row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+            list.addView(row)
+        }
     }
+
+    private fun go(code: String?) { scroll.scrollTo(0, 0); EarTeach.start(code) }
 
     override fun onStart() {
         super.onStart()
         EarTeach.onChange = { runOnUiThread { draw() } }
-        EarTeach.early()
         draw()
     }
 
@@ -58,20 +80,36 @@ class TeachActivity : Activity() {
 
     private fun draw() {
         val on = EarTeach.on
-        tvTop.text = EarTeach.top
-        tvBig.text = EarTeach.big.ifEmpty { "選下面一個開始" }
-        tvNote.text = EarTeach.note
         // 錄完在等他說要不要加：只留「加進去」「不要」兩顆，免得按錯
         val ask = !on && EarTeach.offer.isNotEmpty()
         val idle = if (on || ask) View.GONE else View.VISIBLE
+        tvTop.text = EarTeach.top
+        tvBig.text = EarTeach.big.ifEmpty { "點一句，念三次" }
+        tvNote.text = EarTeach.note
         btnTest.visibility = idle
-        btnRecord.visibility = idle
-        btnHey.visibility = idle
+        list.visibility = idle
+        btnStop.visibility = if (on) View.VISIBLE else View.GONE
         btnYes.visibility = if (ask) View.VISIBLE else View.GONE
         btnNo.visibility = if (ask) View.VISIBLE else View.GONE
-        val n = EarLearn.all().size
-        btnForget.text = "把加過的 $n 種清掉"
-        btnForget.visibility = if (n > 0 && !on && !ask) View.VISIBLE else View.GONE
-        btnStop.visibility = if (on) View.VISIBLE else View.GONE
+        val learned = EarLearn.all().values
+        btnForget.text = "把加過的 ${learned.size} 種清掉"
+        btnForget.visibility = if (learned.isNotEmpty() && !on && !ask) View.VISIBLE else View.GONE
+        if (idle == View.VISIBLE) {
+            val last = EarLearn.last()
+            for ((code, b) in items) {
+                val r = last[code]
+                val n = learned.count { it == code }
+                b.text = face(EarTeach.ITEMS[code].orEmpty(),
+                    (if (r == null) "還沒錄過" else "上次 ${r.second} 次認到 ${r.first} 次") + (if (n > 0) "，加過 $n 種" else ""),
+                    r != null && r.first < r.second)
+            }
+        }
+    }
+
+    /** 上面大字是口令，下面小字是上次的結果；沒有全部認到的用橘色。 */
+    private fun face(name: String, sub: String, weak: Boolean) = SpannableStringBuilder(name + "\n" + sub).apply {
+        setSpan(StyleSpan(Typeface.BOLD), 0, name.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        setSpan(RelativeSizeSpan(0.78f), name.length + 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        if (weak) setSpan(ForegroundColorSpan(0xFFE65100.toInt()), name.length + 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 }

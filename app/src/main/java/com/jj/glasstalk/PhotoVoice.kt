@@ -124,6 +124,9 @@ object PhotoVoice {
         if (matchedAt != 0L && System.currentTimeMillis() - matchedAt >= SETTLE_MS) { matchedAt = 0L; fire("正在講的那一行") }
     }
 
+    /** 0.99.19：字幕讀不到的時候，小幫手聽到這一句。 */
+    fun fromHelper() { main.post { fire("小幫手聽到的") } }
+
     private fun fire(how: String) {
         // 同一句話兩條路都會到，差不到幾秒；八秒內只算一次
         if (System.currentTimeMillis() - lastFireAt < 8_000L) return
