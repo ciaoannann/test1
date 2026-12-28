@@ -138,6 +138,21 @@ object EarWords {
         return MUTE_TONE.matches(core) || (more && MUTE_TONE_MORE.matches(core)) || (all.size == 4 && MUTE_ALONE.matches(core))
     }
 
+    // 0.49.0（JJ 12-28 10:05「跟小幫手講了，好，我現在要開始錄這個，然後他就幫我開」）：「練習口令」＝全部，「練習收音」＝只練那一句。
+    // 回傳 train 或 train-哪一句
+    private val TRAIN = Regex("^(?:(?:h ao|a|en|e|o|ei|n a|n a g e|w o y ao|w o x iang|b ang w o|q ing|x ian z ai|k ai sh i|z ai|w o) )*(?:(?:l|n) i?(?:an|ang)|l ian|n ian|l iang|n iang) (?:x|sh|s|q) (?:i|in|ing)(?: y i x ia)? (.+)$")
+    private val TRAIN_ALL = Regex("^(?:k|g|t) ou (?:l|n) (?:ing|in|ian|iang)(?: (?:b a|a|l a|l e|o|h ao l e))?$")
+    // 「練習」兩個字常聽歪，後面是「口令」就放寬一點
+    private val TRAIN_ALL2 = Regex("^(?:\\S+ ){0,6}(?:l|n|d|b) i(?:an|ang) (?:x|d|y|sh|s|q) i k ou l (?:ing|in|ian|iang)(?: (?:b a|a|l a|l e|o|h ao l e))?$")
+    private fun train(t: String, f: String): String? {
+        if (TRAIN_ALL2.matches(f)) return "train"
+        val rest = TRAIN.find(f)?.groupValues?.get(1) ?: return null
+        if (TRAIN_ALL.matches(rest)) return "train"
+        val r = t.trim().split(Regex("\\s+")).takeLast(rest.split(' ').size).joinToString(" ")
+        val c = if (hit(r)) "hey" else if (rec(r)) "rec" else cmd(r) ?: return null
+        return "train-$c"
+    }
+
     /** 是哪一句口令：mute、show、hide、pocket、leave；都不是就 null。「取消靜音」那種先由 rec() 認掉。 */
     fun cmd(t: String): String? {
         val f = fold(t)
@@ -157,7 +172,7 @@ object EarWords {
             MSGR_OPEN.matches(f) -> "msgr"
             LOOK.matches(f) -> "look"
             PAIR.matches(f) -> "pair"
-            else -> null
+            else -> train(t, f)
         }
     }
 

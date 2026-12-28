@@ -38,7 +38,7 @@ class LensLink(private val svc: HelperService) {
 
     companion object {
         const val PORT = 47820
-        const val VERSION = "0.48.0"
+        const val VERSION = "0.49.0"
         const val GREEN = 0xFF40FF5E.toInt()
         const val DIM = 0xFF1E8A32.toInt()
     }
@@ -221,9 +221,9 @@ class LensLink(private val svc: HelperService) {
                     send("LEARNED ${m.size}")
                 }
                 "EAR" -> when (w.getOrNull(1)) {
-                    "ON" -> { ear.teach = false; ear.start() }
-                    "OFF" -> { ear.stop(); ear.teach = false }
-                    "TEACH" -> { ear.teach = true; ear.start() }
+                    "ON" -> { ear.teach = false; ear.keep = false; ear.start() }
+                    "OFF" -> { ear.stop(); ear.teach = false; ear.keep = false }
+                    "TEACH" -> { ear.teach = true; ear.keep = w.getOrNull(2) == "KEEP"; ear.start() }
                 }
                 "SNAP" -> ui.post {
                     // 0.17.0：把小幫手自己現在畫在鏡片上的那張畫面，原樣畫一份成圖傳回手機。

@@ -60,6 +60,11 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
 
     /** 0.45.0 練習：聽到的每一句都只把「音」跟大小聲送回手機，不當口令。聲音一樣不存、不送。 */
     @Volatile var teach = false
+    /**
+     * 0.49.0：練習的時候，把那一句的聲音也送回手機存成錄音檔（JJ 12-28 10:08「也要錄音，錄音然後留他錄音檔」）。
+     * 只有手機說要（EAR TEACH KEEP）才送，平常聽口令一樣只在記憶體裡過一下就丟掉。
+     */
+    @Volatile var keep = false
 
     @Volatile private var gen = 0
     @Volatile private var live = false
@@ -72,7 +77,7 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
 
     private fun take(): OnlineRecognizer = synchronized(hold) { val k = kept; kept = null; k } ?: load()
 
-    private fun keep(a: OnlineRecognizer) {
+    private fun stash(a: OnlineRecognizer) {
         val at = SystemClock.elapsedRealtime()
         val old = synchronized(hold) { val o = kept; kept = a; keptAt = at; o }
         try { old?.release() } catch (_: Throwable) {}
@@ -195,6 +200,7 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
                 if (loudN < MIN_LOUD) { cur.clear(); continue }
                 val c0 = SystemClock.elapsedRealtime()
                 val heard = decode(asr, cur)
+                if (teach && keep) say("PCM " + pack(cur))
                 cur.clear()
                 cpuMs += SystemClock.elapsedRealtime() - c0
                 tried++
@@ -214,7 +220,7 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
             try { rec?.release() } catch (_: Throwable) {}
             MicService.down(svc)
             try { wake?.release() } catch (_: Throwable) {}
-            asr?.let { keep(it) }
+            asr?.let { stash(it) }
             live = false
             stat("off")
         }
@@ -240,6 +246,13 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
         } finally {
             s.release()
         }
+    }
+
+    /** 一句話的聲音：16 位元、16k、單聲道，用 base64 裝成一行。 */
+    private fun pack(frames: List<FloatArray>): String {
+        val b = java.nio.ByteBuffer.allocate(frames.sumOf { it.size } * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        for (f in frames) for (v in f) b.putShort((v * 32768f).toInt().coerceIn(-32768, 32767).toShort())
+        return android.util.Base64.encodeToString(b.array(), android.util.Base64.NO_WRAP)
     }
 
     private fun open(): AudioRecord? = try {
