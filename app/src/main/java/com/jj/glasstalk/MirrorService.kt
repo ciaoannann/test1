@@ -2387,12 +2387,14 @@ class MirrorService : AccessibilityService() {
     // 15:19:15 從 Rokid 那邊回來，存的還是「開著」，就沒有按，其實是關的；15:28:16 喊 Hey Claude 按開了，存的還是「關著」，
     // 15:28:25 再喊一次又按一下，反而關掉。所以看之前一定要叫它去問 Claude 現在真正的樣子。
     private var staleSaidAt = 0L
+    private var staleSaid: Boolean? = null
     private fun fresh(n: AccessibilityNodeInfo) {
         val was = n.isChecked
         val ok = try { n.refresh() } catch (_: Throwable) { false }
         val now = System.currentTimeMillis()
-        if (ok && was != n.isChecked && now - staleSaidAt > 2_000L) {
-            staleSaidAt = now
+        // 0.99.44：人在 Rokid 那邊、畫面停在 Claude 的時候，每兩秒多就記一次一樣的，把別的紀錄擠掉。一樣的十分鐘記一次就好
+        if (ok && was != n.isChecked && (staleSaid != n.isChecked || now - staleSaidAt > 600_000L)) {
+            staleSaidAt = now; staleSaid = n.isChecked
             DiagLog.add("麥克風", "存著的樣子是舊的：存的是" + (if (was) "開著" else "關著") + "，真正是" + (if (n.isChecked) "開著" else "關著"))
         }
     }
