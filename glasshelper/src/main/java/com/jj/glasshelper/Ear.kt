@@ -58,6 +58,12 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
         // 電腦上用合成人聲量過：-32 分貝 120 句認到 69 → 79，-40 分貝 38 → 70，整句空白的 36 → 0；420 句別的話一次都沒有誤認。
         // 只放大、不縮小，最多 30 分貝；一句一句自己算，四周多大聲不影響「有沒有人在講話」的判斷。
         private const val WANT_DB = -15.0
+        // 0.52.0（JJ 12-28 11:52「周圍很大聲，卻沒有傳到手機的，有嗎？」）：四周一直吵的時候，看大小聲切不出他的話。
+        // 電腦上用真的引擎、風、火車、雨聲疊口令（他的聲音比四周大 5 到 15 分貝）：看大小聲 516 次切出 131 次，改聽像不像人聲 407 次；
+        // 噪音本身一次都沒有被當成口令。所以最近兩秒最安靜的那一下都還超過 -50 分貝，就算很吵，改用人聲判斷；低於 -54 再換回來。
+        // 安靜的地方完全照舊。旁邊有人一直講話的，人聲判斷分不出是誰，還是靠他比較大聲（JUMP_DB、DROP_DB）。
+        private const val NOISY_ON = -50.0
+        private const val NOISY_OFF = -54.0
         private const val MAX_GAIN_DB = 30.0
     }
 
@@ -133,13 +139,14 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
         val t0 = SystemClock.elapsedRealtime()
         val b0 = batt()
         var tried = 0; var tooLong = 0; var hits = 0; var cpuMs = 0L
+        var short = 0; var noisyN = 0L; var ambient = -120.0
         var human = 0; var scored = 0                // 有打人聲分數的幾段、其中幾段像人聲
         var sid = 0; var last: List<FloatArray>? = null; var lastDb = 0
         var frames = 0L; var recAt = 0L
         val pm = svc.getSystemService(Context.POWER_SERVICE) as PowerManager
         fun lens() = if (try { pm.isInteractive } catch (_: Throwable) { true }) "on" else "off"
         // lost＝這段時間少收到幾毫秒的聲音（鏡片暗掉之後眼鏡如果睡著，這個數字會變大）
-        fun stat(tag: String) = say("EAR $tag mins=${(SystemClock.elapsedRealtime() - t0) / 60_000} tried=$tried long=$tooLong hits=$hits voice=$human/$scored ms=$cpuMs batt=$b0>${batt()} lost=${if (recAt == 0L) 0 else SystemClock.elapsedRealtime() - recAt - frames * 100} lens=${lens()}")
+        fun stat(tag: String) = say("EAR $tag mins=${(SystemClock.elapsedRealtime() - t0) / 60_000} tried=$tried long=$tooLong short=$short hits=$hits voice=$human/$scored noisy=${noisyN / 10}s amb=${ambient.toInt()} ms=$cpuMs batt=$b0>${batt()} lost=${if (recAt == 0L) 0 else SystemClock.elapsedRealtime() - recAt - frames * 100} lens=${lens()}")
         var wake: PowerManager.WakeLock? = null
         try {
             // 0.33.0：先開麥克風、再準備小模型。模型第一次要兩三秒，這段時間說的先留在收音的暫存裡，準備好馬上補認。
@@ -172,9 +179,12 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
                 // 0.36.0：只在前半分鐘說，不然靜音的時候整晚都在寫，把前面的紀錄洗掉（12-26 晚上就是這樣）
                 else if (at - t0 < 31_000L) say("EAR other at=${(at - t0) / 1000}s tokens=${if (heard.isBlank()) 0 else heard.trim().split(' ').size} db=$db")
             }
-            val lv = if (watch) (voxLive ?: try { Voice(svc.assets).also { voxLive = it } } catch (_: Throwable) { null }) else null
+            fun stream(): Voice? = voxLive ?: try { Voice(svc.assets).also { voxLive = it } } catch (_: Throwable) { null }
+            val lv = if (watch) stream() else null
             lv?.reset()
             var lvTop = 0
+            var noisy = false
+            val hist = ArrayDeque<Double>()
             val buf = ShortArray(FRAME)
             var have = 0
             var floor = -70.0                       // 四周平常多大聲，慢慢跟著變
@@ -216,13 +226,19 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
                 topDb = max(topDb, db)
                 floor = if (db < floor) floor * 0.7 + db * 0.3 else min(floor + 0.15, db)
                 val gate = max(-58.0, floor + 12)
+                hist.addLast(db); if (hist.size > 20) hist.removeFirst()
+                ambient = if (hist.size == 20) hist.min() else -120.0
+                if (!noisy && ambient > NOISY_ON && stream() != null) { noisy = true; if (lv == null) stream()?.reset(); say("EAR noisy on at=${(now - t0) / 1000}s amb=${ambient.toInt()}") }
+                else if (noisy && ambient < NOISY_OFF && !talking) { noisy = false; say("EAR noisy off at=${(now - t0) / 1000}s amb=${ambient.toInt()}") }
+                if (noisy) noisyN++
+                val sv = if (noisy || lv != null) try { stream()?.feed(f) ?: 0 } catch (_: Throwable) { 0 } else 0
                 if (lv != null) {
-                    lvTop = max(lvTop, try { lv.feed(f) } catch (_: Throwable) { 0 })
-                    if (frames % 2 == 0L) { say("EAR teach live db=${db.toInt()} gate=${gate.toInt()} talk=${if (talking) 1 else 0} v=$lvTop"); lvTop = 0 }
+                    lvTop = max(lvTop, sv)
+                    if (frames % 2 == 0L) { say("EAR teach live db=${db.toInt()} gate=${gate.toInt()} talk=${if (talking) 1 else 0} v=$lvTop noisy=${if (noisy) 1 else 0}"); lvTop = 0 }
                 }
                 if (!talking) {
                     pre.addLast(f); while (pre.size > PRE + 1) pre.removeFirst()
-                    if (db > gate) { talking = true; cur.clear(); cur.addAll(pre); pre.clear(); loudN = 1; quietN = 0; peak = db }
+                    if (if (noisy) sv >= 50 else db > gate) { talking = true; cur.clear(); cur.addAll(pre); pre.clear(); loudN = 1; quietN = 0; peak = db }
                     continue
                 }
                 if (db > peak + JUMP_DB && cur.size > PRE + 2) {
@@ -230,7 +246,7 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
                 }
                 peak = max(peak, db)
                 if (cur.size <= MAX_FRAMES) cur.add(f)       // 太長的不留，反正不認
-                if (db > max(gate, peak - DROP_DB)) { loudN++; quietN = 0 } else quietN++
+                if (if (noisy) sv >= 50 && db > peak - DROP_DB else db > max(gate, peak - DROP_DB)) { loudN++; quietN = 0 } else quietN++
                 if (quietN < QUIET) continue
                 talking = false
                 if (cur.size > MAX_FRAMES) {
@@ -245,7 +261,7 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
                     if (loudN >= MIN_LOUD && EarWords.cmd(decode(eng(), cur.take(26))) == "msg") { hits++; say("EAR cmd msg long lens=$lensWas db=${peak.toInt()}") }
                     cur.clear(); continue
                 }
-                if (loudN < MIN_LOUD) { if (teach && watch) say("EAR teach seg short db=${peak.toInt()} len=${cur.size - QUIET}"); cur.clear(); continue }
+                if (loudN < MIN_LOUD) { short++; if (teach && watch) say("EAR teach seg short db=${peak.toInt()} len=${cur.size - QUIET}"); cur.clear(); continue }
                 val c0 = SystemClock.elapsedRealtime()
                 val v = if (teach || share != 0) score(cur) else -1
                 if (share == 2 && (watch || !teach)) {
