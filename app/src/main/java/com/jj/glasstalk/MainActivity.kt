@@ -80,6 +80,18 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.btn_teach).setOnClickListener { tapped("讓 Claude 看懂畫面"); onTeachClicked() }
         findViewById<Button>(R.id.btn_photo).setOnClickListener { tapped("把最新的 Rokid 照片帶進通話"); onPhotoClicked() }
         findViewById<Button>(R.id.btn_ear).setOnClickListener { tapped("小幫手聽力"); startActivity(Intent(this, TeachActivity::class.java)) }
+        findViewById<Button>(R.id.btn_loud).let { b ->
+            fun face() { b.text = "Claude 講話的聲音：${ClaudeLoud.NAMES[Prefs.claudeLoud]}" }
+            face()
+            b.setOnClickListener {
+                tapped("Claude 講話的聲音")
+                AlertDialog.Builder(this).setTitle("Claude 講話的聲音要再放大嗎？")
+                    .setSingleChoiceItems(ClaudeLoud.NAMES, Prefs.claudeLoud) { d, i ->
+                        Prefs.claudeLoud = i; face(); ClaudeLoud.changed(this, 100L)
+                        DiagLog.add("加大聲", "你選了「${ClaudeLoud.NAMES[i]}」"); d.dismiss()
+                    }.setNegativeButton("關掉", null).show()
+            }
+        }
         findViewById<Button>(R.id.btn_rec).let { b ->
             fun face() { b.text = if (LensRec.since != 0L) "停止錄鏡片，把影片拿回來" else "錄鏡片（最長五分鐘）" }
             face()

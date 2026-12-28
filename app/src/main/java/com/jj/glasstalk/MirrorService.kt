@@ -425,11 +425,13 @@ class MirrorService : AccessibilityService() {
 
     private val commDeviceListener = AudioManager.OnCommunicationDeviceChangedListener { d ->
         DiagLog.add("手機", "通話的聲音出口換成：" + AudioSnap.deviceName(d))
+        ClaudeLoud.changed(this)
     }
     private val audioModeListener = AudioManager.OnModeChangedListener { mode ->
         DiagLog.add("手機", "聲音模式變成：" + AudioSnap.modeName(mode))
         GlassesLink.onAudioModeChanged()
         onModeForPhoneCall(mode)
+        ClaudeLoud.changed(this, if (mode == AudioManager.MODE_IN_COMMUNICATION) 2_500L else 200L)
         if (hushRedoStream >= 0) main.postDelayed({ redoHushRestore() }, 2500L)
     }
 
@@ -840,6 +842,7 @@ class MirrorService : AccessibilityService() {
             am.removeOnModeChangedListener(audioModeListener)
         } catch (_: Throwable) {
         }
+        ClaudeLoud.drop("GlassTalk 要重開")
         try {
             unregisterReceiver(volumeReceiver)
         } catch (_: Throwable) {
@@ -1322,11 +1325,13 @@ class MirrorService : AccessibilityService() {
             val cb = object : android.media.AudioManager.AudioPlaybackCallback() {
                 override fun onPlaybackConfigChanged(configs: MutableList<android.media.AudioPlaybackConfiguration>?) {
                     onSoundChanged((configs?.size ?: 0) > 0, configs?.size ?: 0)
+                    if (audioMode() == AudioManager.MODE_IN_COMMUNICATION) ClaudeLoud.changed(this@MirrorService)
                 }
             }
             am.registerAudioPlaybackCallback(cb, main)
             playbackCallback = cb
             DiagLog.add("語速", "開始留意手機有沒有在出聲（目前 ${am.activePlaybackConfigurations.size} 個）")
+            ClaudeLoud.changed(this, 6_000L)
         } catch (t: Throwable) {
             DiagLog.error("語速", "沒辦法留意手機出聲", t)
         }
