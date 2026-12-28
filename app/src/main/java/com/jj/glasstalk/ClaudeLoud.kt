@@ -26,6 +26,7 @@ object ClaudeLoud {
     private val main = Handler(Looper.getMainLooper())
     private var fx: LoudnessEnhancer? = null
     private var on = 0                                    // 現在掛在哪一條
+    @Volatile private var bad = 0                         // 掛不上去的那一條：不要一直試、一直記
     @Volatile private var job = 0
     @Volatile private var busy = false
     var state = ""
@@ -57,7 +58,7 @@ object ClaudeLoud {
                 val p = root("dumpsys audio | grep 'AudioPlaybackConfiguration'").lines().filter { it.contains("u/pid:$uid/") }.distinct()
                 val live = p.filter { it.contains("state:started") }
                 next = (live.ifEmpty { p }).firstNotNullOfOrNull { Regex("sessionId:(\\d+)").find(it)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { n -> n > 0 } } ?: 0
-                if (next != on || fx == null) {
+                if ((next != on || fx == null) && (next == 0 || next != bad)) {
                     log("Claude 有 ${p.size} 條聲音，正在放 ${live.size} 條，編號 $next：" + (live.ifEmpty { p }).firstOrNull().orEmpty().replace(Regex("\\s+"), " ").trim().take(260))
                     if (next != 0) log("加大以前：" + power(next))
                 }
@@ -70,6 +71,7 @@ object ClaudeLoud {
     private fun attach(ctx: Context, id: Int, gain: Int) {
         if (!toGlasses(ctx)) { drop("通話停了"); return }
         if (id == 0) { state = "找不到 Claude 的聲音"; return }
+        if (id == bad) return
         if (id == on && fx != null) { try { fx?.setTargetGain(gain) } catch (_: Throwable) {}; return }
         drop("")
         try {
@@ -83,6 +85,7 @@ object ClaudeLoud {
             for (s in longArrayOf(6_000L, 25_000L, 60_000L)) main.postDelayed({ if (on == my && fx != null) Thread { log("加大以後 ${s / 1000} 秒：" + power(my)) }.start() }, s)
         } catch (t: Throwable) {
             state = "這支手機掛不上去"
+            bad = id
             DiagLog.error("加大聲", "掛不上去（編號 $id）", t)
         }
     }
