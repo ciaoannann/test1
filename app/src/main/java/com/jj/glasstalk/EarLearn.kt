@@ -94,7 +94,14 @@ object EarLearn {
         save(m)
     }
 
-    fun clear() { save(emptyMap()); Prefs.ear2Learned = "" }
+    /** 教過的全部列出來，最近教的在前面。代號前面有「2:」的是第二個模型的。 */
+    fun list(): List<Pair<String, String>> = (two().entries.map { "2:" + it.value to it.key }.reversed() + all().entries.map { it.value to it.key }.reversed())
+
+    // 0.99.33（JJ 12-28 14:00「已經加了十二種，你讓我全部刪掉，也太誇張了吧？」）：沒有全部清掉這種事，只能一種一種刪
+    fun drop(code: String, f: String) {
+        if (code.startsWith("2:")) { val t = LinkedHashMap(two()); t.remove(f); Prefs.ear2Learned = t.entries.joinToString("\n") { it.value + "|" + it.key } }
+        else { val m = all(); m.remove(f); save(m) }
+    }
 
     // 0.99.21（JJ 12-28 10:21「讓我每一次講都有價值」）：平常喊了、很像口令卻沒認到的，小幫手本來就會把音送回來寫紀錄（near）。
     // 這裡把它們存起來，他打開聽力那一頁就問要不要加。只有音，沒有聲音檔。

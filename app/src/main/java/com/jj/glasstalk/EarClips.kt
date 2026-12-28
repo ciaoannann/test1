@@ -59,7 +59,19 @@ object EarClips {
 
     fun dropRound(): Int { stop(); val n = round.count { it.delete() }; round.clear(); tidy(); return n }
 
-    fun clear(ctx: Context): Int { stop(); round.clear(); this.ctx = ctx.applicationContext; val n = files(ctx).count { it.delete() }; tidy(); return n }
+    /** 刪掉一個。 */
+    fun drop(c: Context, f: File) { stop(); ctx = c.applicationContext; round.remove(f); f.delete(); tidy() }
+
+    /** 清單上那一行：什麼時候、念的是哪一句、那時候兩個模型各聽成什麼。 */
+    fun label(f: File, book: Map<String, List<String>>): String {
+        val p = f.name.removeSuffix(".wav").split('-')
+        val at = if (p.size >= 2 && p[0].length == 4 && p[1].length == 6) "${p[0].take(2)}-${p[0].drop(2)} ${p[1].take(2)}:${p[1].substring(2, 4)}" else ""
+        val b = book[f.name]
+        return "$at　${p.getOrNull(2).orEmpty().replace('_', ' ')}\n" + (if (b == null || b.size < 4) (p.lastOrNull().orEmpty()) else "聽成：${EarTeach.nice(b[2])}　／　${Ear2.face(b[3])}")
+    }
+    fun book(c: Context): Map<String, List<String>> = try { File(dir(c), BOOK).takeIf { it.exists() }?.readLines()?.map { it.split('｜') }?.associateBy { it[0] } ?: emptyMap() } catch (_: Throwable) { emptyMap() }
+
+    fun playOne(f: File) { stop(); try { player = MediaPlayer().apply { setDataSource(f.path); prepare(); start() } } catch (t: Throwable) { DiagLog.error("練習", "放錄音出錯", t) } }
 
     /** 把這一輪的錄音照順序放一遍。 */
     fun play() {

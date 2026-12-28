@@ -24,7 +24,7 @@ object EarTeach {
     private const val EACH = 3
     private var word = "hey"
     /** 給人看的名字。前面有「2:」的是要教給第二個模型的。 */
-    private fun nm(code: String) = (NAMES[code.removePrefix("2:")] ?: code) + (if (code.startsWith("2:")) "（第二個模型）" else "")
+    fun nm(code: String) = (NAMES[code.removePrefix("2:")] ?: code) + (if (code.startsWith("2:")) "（第二個模型）" else "")
     private val NAMES = ITEMS + ("msg" to "傳訊息") + ("train" to "練習口令")
     private val LINE = Regex("^teach (long )?db=(-?\\d+)(?: floor=(-?\\d+) as=(\\S+) \\[(.*)])?.*$")
 
@@ -144,7 +144,7 @@ object EarTeach {
 
     private val HEAD = setOf("b", "p", "m", "f", "d", "t", "n", "l", "g", "k", "h", "j", "q", "x", "zh", "ch", "sh", "r", "z", "c", "s", "y", "w")
     /** 給人看的拼音：聲母跟韻母接起來（sh ōu y īn → shōu yīn），英文的音把數字拿掉。 */
-    private fun nice(s: String): String {
+    fun nice(s: String): String {
         val b = StringBuilder()
         for (t in s.split(' ')) { if (t.isEmpty()) continue; b.append(t.trimEnd('0', '1', '2')); if (t !in HEAD) b.append(' ') }
         return b.toString().trim()
@@ -591,15 +591,6 @@ object EarTeach {
         HelperLink.learn()
         DiagLog.add("練習", "加進去了：" + o.joinToString("；") { "${nm(it.first)} [${it.second}]" } + "。現在一共 ${EarLearn.all().size} 種，第二個模型 ${EarLearn.two().size} 種")
         page("加好了", "「${ITEMS[word]}」多學了 ${o.size} 種", "可以再點一句，或按「測試」試試看")
-    }
-
-    /** 他按了「清掉加過的」。 */
-    fun forget() {
-        if (on) return
-        val n = EarLearn.all().size + EarLearn.two().size
-        EarLearn.clear(); HelperLink.learn(); offer = emptyList()
-        DiagLog.add("練習", "把加過的 $n 種都清掉")
-        page("", "清掉了", "你加過的 $n 種都拿掉了。原本就會認的不受影響")
     }
 
     private fun loud(db: Int) = when { db >= -25 -> "大小聲：夠大聲（$db）"; db >= -35 -> "大小聲：有點小聲（$db）"; else -> "大小聲：很小聲（$db）" }
