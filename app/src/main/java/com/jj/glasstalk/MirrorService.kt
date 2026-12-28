@@ -1909,13 +1909,14 @@ class MirrorService : AccessibilityService() {
             DiagLog.add("麥克風", "Claude 的麥克風鈕現在顯示：$seen" + (if (GlassesLink.parked) "，鏡片已退出" else ""))
         }
         // 0.99.30（JJ 12-28 13:17「我剛才說的收音兩三次，他都聽不到」）：麥克風是他自己用手按掉的，以前不歸我們管，沒有人在等「收音」。
-        // 進了口袋模式手機就不在手上了，跟說「靜音」一樣，請小幫手等「收音」。連續兩秒都關著才算，語音剛接上閃一下的不算。
-        if (n.isChecked || !n.isEnabled || nowSeen - openedAt < 5_000L || pocketView == null || micHold || mutedByUs || sysMuted || GlassesLink.parked) handOffAt = 0L
+        // 跟說「靜音」一樣，請小幫手等「收音」。連續兩秒都關著才算，語音剛接上閃一下的不算。
+        // 0.99.37：以前只有口袋模式才這樣。Claude 聽不到的時候一定要有人在聽，不管畫面在哪裡、是誰關的。
+        if (n.isChecked || !n.isEnabled || nowSeen - openedAt < 5_000L || micHold || mutedByUs || sysMuted || GlassesLink.parked) handOffAt = 0L
         else if (handOffAt == 0L) handOffAt = nowSeen
         else if (nowSeen - handOffAt > 2_000L && HelperLink.canHearRec() && !TalkState.running && !GlassesLink.callShowing()) {
             handOffAt = 0L
             micHold = true; micHoldAt = nowSeen; mutedByUs = true
-            DiagLog.add("麥克風", "麥克風是你自己關的，現在在口袋模式：一樣請小幫手等「收音」")
+            DiagLog.add("麥克風", "麥克風關著，不是我們關的：一樣請小幫手等「收音」「Hey Claude」")
             HelperLink.ear(true)
         }
     }
@@ -1953,7 +1954,10 @@ class MirrorService : AccessibilityService() {
     }
 
     private fun voiceUnmute(how: String) {
-        if (!micHold) return
+        if (!micHold) {
+            // 0.99.37：不是用說的關、可是真的關著，一樣要開。以前這裡什麼都不做，也沒有記
+            if (GlassesLink.parked || !AwayEar.voice || !(MicTruth.buttonOff || sysMuted || mutedByUs)) { DiagLog.add("麥克風", "聽到「$how」，麥克風本來就開著，不動"); return }
+        }
         micHold = false
         main.removeCallbacks(muteWatch)
         if (sysMuted) {
