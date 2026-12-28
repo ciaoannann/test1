@@ -726,12 +726,18 @@
 -|zh ou y ing
 -|zh ou y ing a
 -|zh ou y ing l e
+mute|a j ian y ing
 mute|ao j in y in
 mute|ao j ing y in
+mute|b a j ian n ian
+mute|b u j in y an
+mute|b u j in y in
 mute|b u j ing y in
 mute|d e j ing y in
+mute|d ian y an
 mute|e j ing y in a
 mute|er j ing y in
+mute|f eng j in y ing
 mute|h ao j ian y in
 mute|h ao j ian y ing
 mute|h ao j ing y in
@@ -740,12 +746,30 @@ mute|h ao j ing y in d e
 mute|h ao j ing y in y ue
 mute|h ou j ing y in
 mute|j ian j ing y in
+mute|j ian y an
+mute|j ian y in
+mute|j ian y in a
+mute|j ian y in h e
+mute|j ian y in l e
+mute|j ian y ing
 mute|j iang y an
 mute|j iang y an l e
 mute|j iang y in
 mute|j iang y ing
+mute|j in y
+mute|j in y an d e
+mute|j in y an l e
+mute|j in y an y uan
+mute|j in y e g e
 mute|j in y in b an w o
+mute|j in y in e
+mute|j in y in l e
+mute|j in y un a
+mute|j in y un d e
+mute|j in y un l e
+mute|j ing y an d e
 mute|j ing y an l ou
+mute|j ing y an z i
 mute|j ing y in a
 mute|j ing y in b a
 mute|j ing y in b an
@@ -759,24 +783,35 @@ mute|j ing y in l ao
 mute|j ing y in l ou
 mute|j ing y in l ou a
 mute|j ing y in l ou h e
+mute|j ing y in n e
 mute|j ing y in y i x ia
 mute|j ing y in y i x ia o
 mute|j ing y in y i x iang
 mute|j ing y in y i x iao
 mute|j ing y in z i
 mute|j ing y ing l ou
+mute|j ing y un
 mute|j ing y un d e
 mute|j ing y un e
 mute|j ing y un g e
+mute|j ing y un l e
+mute|j ing y un z i
 mute|n a j iang y in
+mute|n a j in y in l e
+mute|n a j ing y in
 mute|n i j ing y in a
 mute|p ao j ing y in
 mute|q ian j ing y in
+mute|q ing y an
 mute|q ing y in b ai
 mute|q ing y ing l ou
+mute|t a j ian n ian
 mute|t a j ian y in
+mute|t a j iang y in
 mute|t a j in y in a
+mute|t a j in y in l e
 mute|t a j ing y in
+mute|t ao j in y an
 mute|x ian j ing y in
 mute|x ian j ing y in a
 mute|x ian j ing y in l e
@@ -785,13 +820,16 @@ mute|x ian j ing y in w o
 mute|x ian j ing y ing
 mute|x ian q ing y in
 mute|x ian q ing y in l e
+mute|x ian y e d e
 mute|x iang y an
+mute|x iang y in d e
 mute|x iang y in e
 mute|x ing y an l ao
 mute|x ing y in
 mute|x ing y in l e
 mute|x ing y in l ou
 mute|x ing y in l ou h e
+mute|x ing y un
 pocket|j in k ou d ai a
 pocket|j in k ou d ai y a
 pocket|k ou d ai m o sh i
@@ -808,6 +846,8 @@ rec|B AH T S OW Y UW
 rec|DH AH S OW Y UW N
 rec|DH AH S OW y in a y i
 rec|DH AH S OW y in b a
+rec|K AY AH M AY S OW Y UW
+rec|K AY AH M AY S OW y in
 rec|S OW Y AE N
 rec|S OW Y AE Y UW
 rec|S OW Y AE n i
@@ -826,10 +866,14 @@ rec|e s ou y in a y i
 rec|f ou y in
 rec|f ou y in s ao y in
 rec|f ou y in s ou y in
+rec|h ai m ai s ou y in
+rec|k ai m ai s ou y in
+rec|k ai m ai z ou y in
 rec|k ai sh i s ong y in
 rec|k ai sh i s ou y in
 rec|k ai sh i s u y in
 rec|k ai sh i z ou y in
+rec|p ai m ai s ou y in
 rec|p ai sh i s ou y in
 rec|p ai x ue s ou y in
 rec|s ao w o y ing y in
@@ -916,6 +960,7 @@ rec|sh ou y in y un
 rec|sh ou y ing n ian
 rec|t a sh i s ou y in
 rec|t a sh ou y in
+rec|t ai m ai s ou y in
 rec|w o s ong y in er y i
 rec|w o sh ou y in
 rec|z ou y in an
@@ -943,13 +988,7 @@ send|s ong ch u y an
 send|s ong ch u y uan
 send|w o s ong ch u
 send|z ong ch u b an
-x|K AY AH M AY S OW Y UW
-x|K AY AH M AY S OW y in
-x|a j ian y ing
-x|b a j ian n ian
 x|b ian q u x iao h e
-x|b u j in y an
-x|b u j in y in
 x|b u y ang
 x|b u y ao
 x|b u y ao g ei
@@ -970,48 +1009,17 @@ x|ch ao q i j ing p ian
 x|d a k ai j ing p ian
 x|d a k ai j ing p ian w
 x|d a k ai j ing p in
-x|d ian y an
-x|f eng j in y ing
 x|g uan b i j ing p ian
 x|g uan d iao j ing p ian e
 x|g uan j in p ian r en
 x|g uan j ing p ian
 x|g uan j ing p ian a
-x|h ai m ai s ou y in
 x|j ian sh i j ing p ian
 x|j ian sh i z i m u
-x|j ian y an
-x|j ian y in
-x|j ian y in a
-x|j ian y in h e
-x|j ian y in l e
-x|j ian y ing
-x|j in y
-x|j in y an d e
-x|j in y an l e
-x|j in y an y uan
-x|j in y e g e
-x|j in y in e
-x|j in y in l e
-x|j in y un a
-x|j in y un d e
-x|j in y un l e
-x|j ing y an d e
-x|j ing y an z i
-x|j ing y in n e
-x|j ing y un
-x|j ing y un l e
-x|j ing y un z i
 x|j u x iao
-x|k ai m ai s ou y in
-x|k ai m ai z ou y in
 x|l u j ing p ian a
 x|l uo j ing p ian a
-x|n a j in y in l e
-x|n a j ing y in
 x|n i q u x iao
-x|p ai m ai s ou y in
-x|q ing y an
 x|q ing zh i l u y ang
 x|q ing zh i l u y ing
 x|q ing zh i l u zh i
@@ -1028,11 +1036,6 @@ x|q ue x iao e
 x|q ue x iao g e
 x|sh ou q i j ing p ian
 x|sh ou q i j ing p ian a
-x|t a j ian n ian
-x|t a j iang y in
-x|t a j in y in l e
-x|t ai m ai s ou y in
-x|t ao j in y an
 x|t ing zh i l u y ang
 x|t ing zh i l u y ing
 x|t ing zh i l u zh i
@@ -1041,9 +1044,6 @@ x|x ian sh e j ing p ian
 x|x ian sh i z i m o
 x|x ian sh i z i m u
 x|x ian sh i z i m u a
-x|x ian y e d e
-x|x iang y in d e
-x|x ing y un
 x|x ue x iao
 x|y u q u x iao
 x|zh ou q i j ing p ian
