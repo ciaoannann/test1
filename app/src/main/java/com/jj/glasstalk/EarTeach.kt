@@ -23,7 +23,7 @@ object EarTeach {
         "send" to "送出", "nosend" to "不要", "msgr" to "打開 Messenger", "look" to "我現在看到的這是什麼", "pair" to "配對眼鏡")
     private const val EACH = 3
     private var word = "hey"
-    private val NAMES = ITEMS + ("msg" to "傳訊息")
+    private val NAMES = ITEMS + ("msg" to "傳訊息") + ("train" to "練習口令")
     private val LINE = Regex("^teach (long )?db=(-?\\d+)(?: floor=(-?\\d+) as=(\\S+) \\[(.*)])?.*$")
 
     @Volatile var on = false
@@ -59,11 +59,42 @@ object EarTeach {
     var offer: List<Pair<String, String>> = emptyList()
         private set
 
+    // 0.99.20（JJ 12-28 10:05「我在騎車的時候我就用語音打開…然後他就幫我開，然後開始錄完，結束，然後要不要加進去」）：
+    // 全部用講的。說「練習口令」就從還沒全部認到的那幾句開始；說「練習收音」就只練那一句。念完用講的回答「加進去」「不要」，說「結束」就停。
+    private var voice = false
+    private var asking = false
+    private val queue = ArrayDeque<String>()
+    private const val ANSWER_MS = 20_000L
+    private const val TAIL = "(?: (?:l e|b a|a|l a|o|h ao l e|h ao|y e|n a|ba|q u|l ai|y i x ia|ch u))*"
+    private val NO = Regex("^(?:(?:a|en|e|n a) )*(?:b u (?:y ao|y ong|j ia|h ao|x ing|s uan|x iang|k e)|b ie j ia|s uan l e|x ian b u).*$")
+    private val YES2 = Regex("(?:^| )(?:j ia|j iao|zh a|q ia|x ia|j ie|j ian) (?:j in|j ing) (?:q u|q ue|l ai)(?: |$)")
+    private val YES = Regex("^(?:(?:a|en|e|h ao|n a|y ao|d ui|k e y i|b a t a|b ang w o) )*(?:(?:j ia|zh a|q ia|x ia|j ie|j ian) (?:j in|j ing|q in|q ing|sh ang|r u|x ia)(?: q u| l ai| ch u)?|j ia|h ao|y ao|d ui|k e y i|OW K EY)$TAIL$")
+    private val END = Regex("^(?:(?:a|en|e|h ao|n a|n i|w o y ao) )*(?:j ie sh u(?: h uan)?|j ie s u|t ing zh i|b u l ian l e|b u l u l e)(?: l ian x i| k ou l ing)?$TAIL$")
+
+    /** 用講的開始。code＝只練那一句；null＝把還沒全部認到、還沒錄過的一句一句練。 */
+    fun startVoice(code: String?) {
+        if (on) return
+        queue.clear()
+        if (code != null) queue.add(code)
+        else {
+            val last = EarLearn.last()
+            queue.addAll(ITEMS.keys.filter { val r = last[it]; r != null && r.first < r.second })
+            queue.addAll(ITEMS.keys.filter { it !in last })
+        }
+        val c = queue.removeFirstOrNull()
+        if (c == null) { DiagLog.add("練習", "用講的開始，可是每一句上次都全部認到，不用練"); HelperLink.ghostPage("每一句上次都認到", "不用練了", 0, 0, 4_000L); return }
+        DiagLog.add("練習", "用講的開始，要練 ${queue.size + 1} 句")
+        begin(c, true)
+    }
+
     private fun now() = System.currentTimeMillis()
 
     /** 都在主執行緒叫。code＝要錄哪一句；null＝測試，隨便講一句。 */
-    fun start(code: String?) {
+    fun start(code: String?) { if (!on) { queue.clear(); begin(code, false) } }
+
+    private fun begin(code: String?, byVoice: Boolean) {
         if (on) return
+        voice = byVoice; asking = false
         val testOnly = code == null
         offer = emptyList(); miss.clear()
         if (code != null) word = code
@@ -74,6 +105,7 @@ object EarTeach {
             on = false
             DiagLog.add("練習", "現在不能做：$no")
             page("", "現在不能做", no)
+            if (voice) HelperLink.ghostPage("現在不能練習", no.take(14), 0, 0, 4_000L)
             return
         }
         run++
@@ -82,9 +114,14 @@ object EarTeach {
         startAt = now(); lastAt = startAt; holdUntil = 0L; shownAt = 0L
         DiagLog.add("練習", if (testOnly) "測試：開始，請小幫手聽一句" else "錄「${ITEMS[word]}」：開始，$EACH 次")
         page("", "準備中", "等兩三秒，看到「請說」再講")
-        HelperLink.earTeach()
+        EarClips.newRound(); clip = null
+        HelperLink.earTeach(!testOnly)
         main.postDelayed(tick, 500L)
     }
+
+    /** 練習的時候，每一句的聲音會比「聽成什麼」早一點到。 */
+    @Volatile private var clip: String? = null
+    fun clip(b64: String) { if (on && !test) clip = b64 }
 
     /** 小幫手送來的，不在主執行緒。 */
     fun heard(l: String) { main.post { hear(l) } }
@@ -98,17 +135,28 @@ object EarTeach {
         val db = m.groupValues[2].toIntOrNull() ?: -99
         val code = m.groupValues[4]
         // 「傳訊息給誰、說什麼」：內容不寫進紀錄
+        val pcm = clip; clip = null
         val sound = if (code == "msg") "（傳訊息，內容不寫）" else m.groupValues[5].trim()
         if (!ready || now() < holdUntil) { DiagLog.add("練習", "換句子的空檔聽到一段，不算（$db 分貝）"); return }
         lastAt = now()
         if (test) {
-            val got = NAMES[code]
+            val got = NAMES[code] ?: if (code.startsWith("train-")) "練習" + NAMES[code.substring(6)].orEmpty() else null
             DiagLog.add("練習", "測試結果：" + (if (long) "太長" else "認成「${got ?: "沒認出來"}」 [$sound]") + "，$db 分貝")
             when {
                 long -> finish("太長了", "講短一點，再按一次", "超過四秒半，小幫手不認")
                 got != null -> finish("聽到了", got, loud(db))
                 sound.isEmpty() -> finish("沒聽清楚", "有聲音，聽不出字", loud(db))
                 else -> finish("沒認出來", "再按一次試試", "聽成：$sound\n" + loud(db))
+            }
+            return
+        }
+        val f = EarLearn.fold(sound)
+        if (voice && !long && END.matches(f) && !(word == "recoff" && f.startsWith("t ing"))) { DiagLog.add("練習", "他說結束 [$sound]"); offer = emptyList(); finish("練習", "結束了", ""); return }
+        if (asking) {
+            when {
+                code == "nosend" || NO.matches(f) -> { DiagLog.add("練習", "他說不要 [$sound]"); reply(false) }
+                YES.matches(f) || YES2.containsMatchIn(f) -> { DiagLog.add("練習", "他說加進去 [$sound]"); reply(true) }
+                else -> { DiagLog.add("練習", "等他說要不要加，這句聽不懂 as=$code $db 分貝 [$sound]"); question() }
             }
             return
         }
@@ -121,6 +169,7 @@ object EarTeach {
         if (sound.isEmpty() && blank < 2) { blank++; show("沒聽清楚，再說一次", name); return }
         blank = 0
         said++; if (ok) good++
+        if (pcm != null) HelperLink.appCtx?.let { c -> try { EarClips.save(c, name, said, ok, pcm) } catch (e: Throwable) { DiagLog.error("練習", "存錄音出錯", e) } }
         done++
         show("請說", name)
         if (done < EACH) return
@@ -134,6 +183,13 @@ object EarTeach {
         val yes = sift(); val bad = miss.size - yes.size
         val name = ITEMS[word].orEmpty()
         EarLearn.last(word, good, said)
+        if (voice) {
+            if (yes.isEmpty()) { DiagLog.add("練習", "「$name」 $said 次認到 $good 次，沒有要加的"); page("認到 $good 次，共 $said 次", if (good == said) "都認到了" else "這句沒有要加的", ""); lens(); next(); return }
+            offer = yes; asking = true; lastAt = now(); holdUntil = now() + 300L
+            DiagLog.add("練習", "「$name」 $said 次認到 $good 次，問他要不要加 ${yes.size} 種")
+            question()
+            return
+        }
         val sum = "「$name」講了 $said 次，認到 $good 次。"
         if (yes.isEmpty()) {
             finish("錄完了", if (good == said) "都認到，不用加" else "這次沒有要加的",
@@ -155,12 +211,41 @@ object EarTeach {
         }.map { it.key }
     }
 
+    private fun question() { page("說「加進去」或「不要」", "要加進去嗎？", ""); lens() }
+
+    /** 用講的回答。 */
+    private fun reply(yes: Boolean) {
+        val o = offer
+        offer = emptyList(); asking = false
+        if (!yes) DiagLog.add("練習", "這一輪的錄音刪掉 ${EarClips.dropRound()} 個")
+        if (yes) {
+            EarLearn.add(o); HelperLink.learn()
+            DiagLog.add("練習", "加進去了：" + o.joinToString("；") { "${NAMES[it.first]} [${it.second}]" } + "。現在一共 ${EarLearn.all().size} 種")
+        }
+        page("「${ITEMS[word]}」", if (yes) "加好了" else "這次不算", ""); lens()
+        next()
+    }
+
+    /** 換下一句；沒有了就結束。中間停一下讓他看結果。 */
+    private fun next() {
+        holdUntil = now() + 1_700L
+        lastAt = now()
+        val my = run
+        main.postDelayed({
+            if (on && my == run) {
+                val c = queue.removeFirstOrNull()
+                if (c == null) finish("練習完了", "謝謝，可以了", "")
+                else { EarClips.newRound(); word = c; done = 0; blank = 0; good = 0; said = 0; miss.clear(); lastAt = now(); ask() }
+            }
+        }, 1_600L)
+    }
+
     /** 他按了「加進去」或「不要」。 */
     fun answer(yes: Boolean) {
         val o = offer
         if (o.isEmpty() || on) return
         offer = emptyList()
-        if (!yes) { DiagLog.add("練習", "他說這次不加"); page("", "這次不算", "沒有加任何東西。想重錄就再點一次"); return }
+        if (!yes) { DiagLog.add("練習", "他說這次不加，這一輪的錄音刪掉 ${EarClips.dropRound()} 個"); page("", "這次不算", "沒有加任何東西。想重錄就再點一次"); return }
         EarLearn.add(o)
         HelperLink.learn()
         DiagLog.add("練習", "加進去了：" + o.joinToString("；") { "${NAMES[it.first]} [${it.second}]" } + "。現在一共 ${EarLearn.all().size} 種")
@@ -187,6 +272,7 @@ object EarTeach {
             when {
                 !HelperLink.canTeach() -> { finish("停了", "跟眼鏡斷線了", "等它連回來再按一次"); return }
                 !ready && t - startAt > READY_MS -> { finish("沒有做成", "小幫手沒有開始聽", "再按一次試試"); return }
+                asking && t - lastAt > ANSWER_MS -> { offer = emptyList(); finish("沒聽到回答", "這句先不加", ""); return }
                 ready && test && t - lastAt > ASK_MS -> { DiagLog.add("練習", "測試結果：${ASK_MS / 1000} 秒都沒聽到有人講話"); finish("沒聽到", "沒聽到有人講話", "靠近一點、大聲一點，再按一次"); return }
                 ready && !test && t - lastAt > IDLE_MS -> { finish("停了", "四十五秒沒聽到你講話", "想繼續就再按一次"); return }
             }
@@ -202,6 +288,8 @@ object EarTeach {
         if (!on) return
         on = false
         ready = false
+        asking = false
+        queue.clear()
         main.removeCallbacks(tick)
         DiagLog.add("練習", "結束：$t，$b")
         try { end?.invoke() } catch (e: Throwable) { DiagLog.error("練習", "做完要恢復的時候出錯", e) }
@@ -214,7 +302,7 @@ object EarTeach {
         lens()
     }
 
-    private fun lens() { shownAt = now(); HelperLink.ghostPage(top, big, if (test) 0 else done, if (test) 0 else EACH, 14_000L) }
+    private fun lens() { shownAt = now(); HelperLink.ghostPage(top, big, if (test || top != "請說" && done == 0) 0 else done, if (test || asking || top != "請說") 0 else EACH, 14_000L) }
 
     private fun page(t: String, b: String, n: String) {
         top = t; big = b; note = n

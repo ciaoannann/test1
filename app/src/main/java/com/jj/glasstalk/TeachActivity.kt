@@ -30,6 +30,8 @@ class TeachActivity : Activity() {
     private lateinit var btnYes: Button
     private lateinit var btnNo: Button
     private lateinit var btnForget: Button
+    private lateinit var btnPlay: Button
+    private lateinit var btnWipe: Button
     private val items = LinkedHashMap<String, Button>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -46,6 +48,10 @@ class TeachActivity : Activity() {
         btnYes = findViewById(R.id.btn_teach_yes)
         btnNo = findViewById(R.id.btn_teach_no)
         btnForget = findViewById(R.id.btn_teach_forget)
+        btnPlay = findViewById(R.id.btn_teach_play)
+        btnWipe = findViewById(R.id.btn_teach_wipe)
+        btnPlay.setOnClickListener { EarClips.play() }
+        btnWipe.setOnClickListener { val n = EarClips.clear(this); DiagLog.add("練習", "錄音檔刪掉 $n 個"); draw() }
         btnTest.setOnClickListener { go(null) }
         btnStop.setOnClickListener { EarTeach.stop("你按了停止") }
         btnYes.setOnClickListener { EarTeach.answer(true) }
@@ -74,6 +80,7 @@ class TeachActivity : Activity() {
 
     override fun onStop() {
         EarTeach.onChange = null
+        EarClips.stop()
         EarTeach.stop("離開這一頁了")
         super.onStop()
     }
@@ -91,6 +98,10 @@ class TeachActivity : Activity() {
         btnStop.visibility = if (on) View.VISIBLE else View.GONE
         btnYes.visibility = if (ask) View.VISIBLE else View.GONE
         btnNo.visibility = if (ask) View.VISIBLE else View.GONE
+        btnPlay.visibility = if (!on && EarClips.inRound() > 0) View.VISIBLE else View.GONE
+        val clips = EarClips.files(this).size
+        btnWipe.text = "把 $clips 個錄音檔刪掉"
+        btnWipe.visibility = if (clips > 0 && !on && !ask) View.VISIBLE else View.GONE
         val learned = EarLearn.all().values
         btnForget.text = "把加過的 ${learned.size} 種清掉"
         btnForget.visibility = if (learned.isNotEmpty() && !on && !ask) View.VISIBLE else View.GONE

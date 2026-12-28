@@ -41,6 +41,15 @@
             android:textSize="17sp" />
 
         <Button
+            android:id="@+id/btn_teach_play"
+            android:layout_width="match_parent"
+            android:layout_height="64dp"
+            android:layout_marginBottom="12dp"
+            android:text="聽剛剛錄的"
+            android:textSize="18sp"
+            android:visibility="gone" />
+
+        <Button
             android:id="@+id/btn_teach_test"
             android:layout_width="match_parent"
             android:layout_height="64dp"
@@ -83,7 +92,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:text="聲音不會存。只記聽到的拼音，錄完會問你要不要加給小幫手。\n做的時候 Claude 的麥克風會先關掉，做完自己打開。"
+            android:text="錄音檔只存在這支手機，不會自己傳出去。按「不要」，那一輪的錄音就刪掉。\n不用手機也可以：說「練習口令」就開始，用講的回答「加進去」「不要」，說「結束」就停。\n做的時候 Claude 的麥克風會先關掉，做完自己打開。"
             android:textSize="14sp" />
 
         <Button
@@ -91,6 +100,13 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
+            android:textSize="14sp"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/btn_teach_wipe"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
             android:textSize="14sp"
             android:visibility="gone" />
     </LinearLayout>

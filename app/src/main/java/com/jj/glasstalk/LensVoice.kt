@@ -27,7 +27,11 @@ object LensVoice {
     /** 0.99.15：聽到「Hey Claude」，已經在口袋模式也會叫（鏡片跳小幽靈用）。 */
     var onHey: (() -> Unit)? = null
 
-    enum class Cmd { SHOW, HIDE, LEAVE, MUTE, POCKET, PAIR, MESSENGER, REC_ON, REC_OFF, HEY, MSG_ASK }
+    enum class Cmd { SHOW, HIDE, LEAVE, MUTE, POCKET, PAIR, MESSENGER, REC_ON, REC_OFF, HEY, MSG_ASK, TRAIN }
+
+    /** 0.99.20：說「練習口令」「練習收音」，見 EarTeach.startVoice。null＝全部。 */
+    var onTrain: ((String?) -> Unit)? = null
+    private var cmdText = ""      // 剛認到的那一句原本的字，「練習…」要看後面是哪一句
 
     /** 0.99.0：只說「傳訊息」，見 MsgDraft.ask。 */
     var onAsk: (() -> Unit)? = null
@@ -43,7 +47,7 @@ object LensVoice {
 
     private val MAP = mapOf('显' to '顯', '镜' to '鏡', '关' to '關', '闭' to '閉', '画' to '畫', '开' to '開', '启' to '啟', '帮' to '幫',
         '请' to '請', '进' to '進', '净' to '淨', '静' to '靜', '经' to '經', '隐' to '隱', '烦' to '煩', '诶' to '誒', '个' to '個', '来' to '來',
-        '边' to '邊', '换' to '換', '带' to '帶', '乐' to '樂', '罗' to '羅', '这' to '這', '变' to '變', '麦' to '麥', '风' to '風', '别' to '別', '听' to '聽', '试' to '試', '对' to '對', '连' to '連', '吗' to '嗎', '录' to '錄', '劳' to '勞', '结' to '結', '制' to '製')
+        '边' to '邊', '换' to '換', '带' to '帶', '乐' to '樂', '罗' to '羅', '这' to '這', '变' to '變', '麦' to '麥', '风' to '風', '别' to '別', '听' to '聽', '试' to '試', '对' to '對', '连' to '連', '吗' to '嗎', '录' to '錄', '劳' to '勞', '结' to '結', '制' to '製', '练' to '練', '习' to '習')
     private const val PRE = "^(嗯|呃|啊|欸|誒|喔|哦|噢|好|那個|那|我要|我想|幫我|帶我|請|麻煩|你)*"
     // 語音常把「鏡片」聽成同音的字，一起收
     private const val WHAT = "(鏡片|晶片|進片|竟片|淨片|靜片|經片|景片|鏡面|字幕)(的)?(畫面|字幕)?"
@@ -71,6 +75,21 @@ object LensVoice {
     private val HEY2 = Regex("^\\s*可以 ?(cloud|claude|clout|clode)[\\s，,。.！!]*$", RegexOption.IGNORE_CASE)
     private val REC_ON = Regex(PRE + "(開始|來)?錄(一下|製)?" + WHAT + END)
     private val REC_OFF = Regex(PRE + "(先)?(停止|停|結束|不要|不用)(再)?(錄(影片?|製|" + WHAT + ")?|" + WHAT + "錄影)" + END + "|" + PRE + "(" + WHAT + ")?錄(好|完)" + END)
+    // 「練習口令」＝全部；「練習收音」＝只練那一句
+    private val TRAIN = Regex(PRE + "(現在|现在)?(開始)?(練習|錄)(一下)?(口令|扣令|口齡|口铃)" + END)
+    private val TRAIN_ONE = listOf(
+        "recoff" to "(停止|結束)(錄|录)?" + WHAT, "recon" to "錄" + WHAT, "show" to "(顯示|打開)" + WHAT, "hide" to "(關掉|關閉|收掉)" + WHAT,
+        "leave" to "(去|到)?" + ROKID + "(的)?(那邊|這邊)?", "hey" to "(hey|hi|嘿|嗨|黑|可以)?(claude|cloud|clout|克勞德)", "mute" to "(靜音|禁音|淨音)", "rec" to "(收音|搜音)",
+        "pocket" to "(進|進入)?" + KD + "(模式)?", "msgq" to "(傳|传)(訊息|讯息|信息)", "send" to "(送出|上圖|上图)", "nosend" to "不要", "msgr" to "(打開)?(messenger|messager)",
+        "look" to "我?(現|现)在看到的?(這|这)?是什(麼|么)", "pair" to "配對眼(鏡|睛)").map { it.first to Regex(PRE + "(現在|现在)?(開始)?練習(一下)?" + it.second + END) }
+
+    /** 要練哪一句：「all」＝全部，null＝不是在說要練習。 */
+    fun train(text: String): String? {
+        val t = plain(text)
+        if (t.length > 24 || !(t.contains("練習") || t.contains("口令") || t.contains("扣令"))) return null
+        return if (TRAIN.matches(t)) "all" else TRAIN_ONE.firstOrNull { it.second.matches(t) }?.first
+    }
+
     private val HEAD = Regex(PRE + "(配|眼|重|再|口|扣|進|用|顯示|打開|開啟|關|收|隱藏|去|取|趣|到|回|切|退|換|先|靜|禁|淨|竟|敬|把|麥|不要|不用|停|別|暫).*$")
 
     private fun plain(t: String) = buildString { for (c in t.lowercase()) if (c.isLetterOrDigit()) append(MAP[c] ?: c) }
@@ -80,6 +99,7 @@ object LensVoice {
 
     /** 是哪一句；都不是就 null。 */
     fun parse(text: String): Cmd? {
+        if (train(text) != null) return Cmd.TRAIN
         val t = plain(text)
         if (t.length in 3..10 && MUTE_FIRST.containsMatchIn(text) && !t.contains("收音")) return Cmd.MUTE
         if (t.length > 24) return null
@@ -144,6 +164,7 @@ object LensVoice {
             val t = plain(live)
             if (HEAD.matches(t)) headAt = now else if (t.length >= 6) otherAt = now
             pending = parse(live)
+            if (pending != null) cmdText = live
         } else pending?.let { c ->
             pending = null
             if (inCall && now - (bubbleDone[c] ?: 0L) > 4_000L) line = c
@@ -163,12 +184,12 @@ object LensVoice {
                     c == Cmd.MUTE && r.fresh.drop(k + 1).any { it.text.contains("收音") } -> "後面又說了收音"
                     else -> null
                 }
-                if (why == null) bubble = c else if (inCall) DiagLog.add("鏡像", "畫面上多了一句口令（$c），這次不做：$why")
+                if (why == null) { bubble = c; cmdText = r.fresh[k].text } else if (inCall) DiagLog.add("鏡像", "畫面上多了一句口令（$c），這次不做：$why")
             }
         } else {
             val i = flow.indices.lastOrNull { flow[it].user && parse(flow[it].text) != null } ?: -1
             if (i >= 0 && inCall && flow.size - i <= 2 && key(flow, i) !in seen &&
-                (now - headAt < 8_000L || (!old && now - spokeAt < 10_000L && now - otherAt > 10_000L))) bubble = parse(flow[i].text)
+                (now - headAt < 8_000L || (!old && now - spokeAt < 10_000L && now - otherAt > 10_000L))) { bubble = parse(flow[i].text); cmdText = flow[i].text }
         }
         remember(flow, now)
         line?.let { lineDone[it] = now; if (!helperDid(it, now, false)) act(it, "講完那一行", pocket) }
@@ -227,6 +248,11 @@ object LensVoice {
                 msgrAt = now
                 DiagLog.add("叫App", "聽到「打開 Messenger」（$how）")
                 onMessenger?.invoke()
+            }
+            Cmd.TRAIN -> {
+                val w = train(cmdText)?.takeIf { it != "all" }
+                DiagLog.add("練習", "聽到「練習口令」（$how），" + (w ?: "全部"))
+                onTrain?.invoke(w)
             }
             Cmd.MSG_ASK -> { DiagLog.add("訊息", "聽到「傳訊息」（$how）：問他用什麼、給誰、說什麼"); onAsk?.invoke() }
             Cmd.HEY -> {

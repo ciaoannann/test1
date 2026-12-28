@@ -265,7 +265,7 @@ object HelperLink {
         send("LEARN " + android.util.Base64.encodeToString(Prefs.earLearned.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP))
     }
     /** 練習、測試：聽到的每一句只送「音」回來，不當口令。做完由 ear() 換回平常的樣子。 */
-    fun earTeach() { earOn = true; send("EAR TEACH") }
+    fun earTeach(keep: Boolean) { earOn = true; send(if (keep) "EAR TEACH KEEP" else "EAR TEACH") }
     @Volatile var earOn = false
         private set
     fun canRestEar() = out != null && helperAtLeast(0, 34)
@@ -399,6 +399,7 @@ object HelperLink {
                     }
                     l.startsWith("SNAP ") -> gotSnap(l)
                     l.startsWith("EAR ") -> gotEar(l.substring(4))
+                    l.startsWith("PCM ") -> EarTeach.clip(l.substring(4))
                     l.startsWith("LEARNED ") -> DiagLog.add("練習", "小幫手收到你錄過的唸法：${l.substring(8).take(20)} 種")
                     l.startsWith("WEAR ") -> {
                         val w = !l.startsWith("WEAR 0")

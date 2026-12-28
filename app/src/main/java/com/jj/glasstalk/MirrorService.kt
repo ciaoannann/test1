@@ -649,6 +649,7 @@ class MirrorService : AccessibilityService() {
         main.postDelayed(awayWatch, 1500L)
         LensVoice.onMute = { main.post { voiceMute() } }
         LensVoice.onPocket = { main.post { voicePocket() } }
+        LensVoice.onTrain = { w -> main.post { voiceTrain(w) } }
         LensVoice.onHey = { main.post { ghostCall() } }
         RokidTurn.leave = { rokidLeave() }
         RokidTurn.back = { rokidBack() }
@@ -2026,6 +2027,8 @@ class MirrorService : AccessibilityService() {
         if (c == "msgr") { LensVoice.fromHelper(LensVoice.Cmd.MESSENGER, pocketView != null); return }
         // 0.99.19：每句都要教小幫手（JJ 12-27 16:46），補上漏掉的這兩句
         if (c == "pair") { LensVoice.fromHelper(LensVoice.Cmd.PAIR, pocketView != null); return }
+        // 0.99.20：「練習口令」「練習收音」。小幫手直接說是哪一句
+        if (c == "train" || c.startsWith("train-")) { DiagLog.add("練習", "聽到「練習口令」（小幫手聽到的），" + c.substringAfter('-', "全部")); voiceTrain(c.substringAfter('-', "").ifEmpty { null }); return }
         if (c == "look") {
             val said = "我現在看到的這是什麼"
             if (micHold) { DiagLog.add("照片", "聽到「$said」（小幫手聽到的），可是現在靜音，Claude 沒聽到，不動"); return }
@@ -2155,7 +2158,19 @@ class MirrorService : AccessibilityService() {
     }
 
     // 0.99.17：小幫手聽力的練習、測試。跟 Claude 的語音開著的話，先關掉手機系統的麥克風，免得 Claude 以為在跟它講話
+    private var trainAt = 0L
+    /** 用講的開始練習。人在 Rokid 那邊就先回來。 */
+    private fun voiceTrain(code: String?) {
+        val now = System.currentTimeMillis()
+        if (EarTeach.on || now - trainAt < 6_000L) return
+        trainAt = now
+        val w = if (code == "msg") "msgq" else code
+        if (GlassesLink.parked) { lastToggleAt = now; tapTimes.clear(); doTripleToggle(false, now); main.postDelayed({ EarTeach.startVoice(w) }, 1_200L) }
+        else EarTeach.startVoice(w)
+    }
+
     private var teachMuted = false
+    private var teachHush = false
     private fun teachBegin(): String? {
         val mode = audioMode()
         val no = when {
@@ -2169,11 +2184,15 @@ class MirrorService : AccessibilityService() {
         if (no != null) return no
         teachMuted = false
         if (AwayEar.voice && !sysMuted) { teachMuted = true; sysMute(true, "小幫手聽力在做") }
+        // Claude 可能還在回話，它的聲音從眼鏡放出來會被當成 JJ 講的：先壓小聲，做完還原
+        teachHush = false
+        if (AwayEar.voice && hushStream < 0) { teachHush = true; DiagLog.add("練習", "Claude 的聲音：" + hushClaude(true)) }
         return null
     }
 
     private fun teachEnd() {
         if (teachMuted) { teachMuted = false; if (sysMuted && !micHold && !GlassesLink.parked) sysMute(false, "小幫手聽力做完了") }
+        if (teachHush) { teachHush = false; if (!GlassesLink.parked) DiagLog.add("練習", "Claude 的聲音：" + hushClaude(false)) }
         HelperLink.ear(HelperLink.wantEar())
     }
 
