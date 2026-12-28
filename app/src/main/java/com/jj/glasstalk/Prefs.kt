@@ -332,6 +332,14 @@ object Prefs {
         get() = sp.getInt("ear_model", 0).coerceIn(0, 2)
         set(v) = sp.edit().putInt("ear_model", v).apply()
 
+    /** 0.99.31：教給第二個模型的，一行一種「哪一句|它聽成的字」。平常沒中的一行一種「次數|哪一句|字」。見 EarLearn。 */
+    var ear2Learned: String
+        get() = sp.getString("ear2_learned", "") ?: ""
+        set(v) = sp.edit().putString("ear2_learned", v).apply()
+    var ear2Near: String
+        get() = sp.getString("ear2_near", "") ?: ""
+        set(v) = sp.edit().putString("ear2_near", v).apply()
+
     /** 0.99.26：小幫手怎麼知道有人在講話。0＝自動，1＝小模型優先，2＝小幫手優先。見 EarCut。 */
     var earCut: Int
         get() = sp.getInt("ear_cut", 0).coerceIn(0, 2)

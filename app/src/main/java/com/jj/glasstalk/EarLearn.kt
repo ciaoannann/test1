@@ -44,14 +44,57 @@ object EarLearn {
 
     private fun save(m: Map<String, String>) { Prefs.earLearned = m.entries.joinToString("\n") { it.value + "|" + it.key } }
 
+    // 0.99.31（JJ 12-28 13:46「我講正確的字，他辨識到的內容，不管對或錯，就要加進去」、13:49「他判斷出來的拼音文字是要送給小幫手，當做以後看到這個也 OK」）：
+    // 以前「加進去」只教到第一個模型（拼音），他平常用的是第二個，等於沒教到。第二個聽成的字也存起來。代號前面加「2:」的就是給第二個的。
+    @Volatile private var twoRaw: String? = null
+    @Volatile private var twoMap: Map<String, String> = emptyMap()
+    /** 第二個模型聽成的字 → 哪一句。 */
+    fun two(): Map<String, String> {
+        val r = Prefs.ear2Learned
+        if (r != twoRaw) {
+            twoMap = r.lines().mapNotNull { l -> val i = l.indexOf('|'); if (i > 0 && i < l.length - 1) l.substring(i + 1) to l.substring(0, i) else null }.toMap()
+            twoRaw = r
+        }
+        return twoMap
+    }
+
+    private var plain: Set<String>? = null
+    /** 第二個模型聽成的字能不能加：可以就回 null。平常講話會出現的字不能加，不然會亂動。 */
+    fun no2(ctx: Context, code: String, text: String): String? {
+        val k = Ear2.key(text)
+        if (k.length < 2 || (k.all { it in 'a'..'z' } && k.length < 4)) return "太短"
+        if (k.length > 16) return "太長"
+        val c = Ear2.cmd(text)
+        if (c == code) return "已經會認"
+        if (c != null) return "是別的口令"
+        val o = plain ?: ctx.assets.open("ear2_other.txt").bufferedReader(Charsets.UTF_8).readLines().filter { it.isNotBlank() }.toHashSet().also { plain = it }
+        return if (k in o) "跟平常講的話一樣" else null
+    }
+
+    /** 平常喊了、第二個模型聽得很像卻不算的：存起來，打開聽力那一頁就問要不要加。 */
+    fun near2(code: String, text: String) {
+        val k = Ear2.key(text); if (k.isBlank() || k.contains('|') || k in two()) return
+        val m = nears2(); val id = "$code|$k"; m[id] = (m[id] ?: 0) + 1
+        Prefs.ear2Near = m.entries.toList().takeLast(40).joinToString("\n") { "${it.value}|${it.key}" }
+    }
+    private fun nears2(): LinkedHashMap<String, Int> {
+        val m = LinkedHashMap<String, Int>()
+        for (l in Prefs.ear2Near.lines()) { val p = l.split('|'); if (p.size == 3 && p[2].isNotBlank()) m[p[1] + "|" + p[2]] = p[0].toIntOrNull() ?: 1 }
+        return m
+    }
+
     fun add(items: List<Pair<String, String>>) {
+        val t = LinkedHashMap(two())
+        for ((code, f) in items) if (code.startsWith("2:")) { t.remove(Ear2.key(f)); t[Ear2.key(f)] = code.substring(2) }
+        while (t.size > MAX) t.remove(t.keys.first())
+        Prefs.ear2Learned = t.entries.joinToString("\n") { it.value + "|" + it.key }
         val m = all()
-        for ((code, f) in items) { m.remove(f); m[f] = code }
+        for ((code, f) in items) { if (code.startsWith("2:")) continue; m.remove(f); m[f] = code }
         while (m.size > MAX) m.remove(m.keys.first())
         save(m)
     }
 
-    fun clear() = save(emptyMap())
+    fun clear() { save(emptyMap()); Prefs.ear2Learned = "" }
 
     // 0.99.21（JJ 12-28 10:21「讓我每一次講都有價值」）：平常喊了、很像口令卻沒認到的，小幫手本來就會把音送回來寫紀錄（near）。
     // 這裡把它們存起來，他打開聽力那一頁就問要不要加。只有音，沒有聲音檔。
@@ -68,13 +111,13 @@ object EarLearn {
         return m
     }
 
-    fun nearClear() { Prefs.earNear = "" }
+    fun nearClear() { Prefs.earNear = ""; Prefs.ear2Near = "" }
 
     /** 可以加的：最像哪一句、音、幾次。檢查跟錄音的一樣，另外一定要像，不管講過幾次。 */
     fun nearOffer(ctx: Context): List<Triple<String, String, Int>> = nears().entries.mapNotNull { (f, n) ->
         val best = LIKE.entries.map { (c, l) -> c to l.minOf { far(it.split(' '), f.split(' ')) } }.minByOrNull { it.second } ?: return@mapNotNull null
         if (best.second > 0.45 || no(ctx, best.first, f, 1) != null) null else Triple(best.first, f, n)
-    }
+    } + nears2().entries.mapNotNull { (k, n) -> val i = k.indexOf('|'); val c = k.substring(0, i); val t = k.substring(i + 1); if (no2(ctx, c, t) != null) null else Triple("2:$c", t, n) }
 
     fun remove(f: String) { val m = all(); if (m.remove(f) != null) save(m) }
 

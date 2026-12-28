@@ -240,6 +240,8 @@ object Ear2 {
         "leave" to "^${PRE}(?:去|切到|回到|到|退到)${ROKID}(?:的)?[那哪](?:边|里)${END}$",
         "recon" to "^${PRE}(?:开始|来)?(?:录|路|陆)(?:一下)?${PIAN}${END}$",
         "recoff" to "^${PRE}(?:停止|结束|不要|不用)(?:再)?(?:(?:录|路)(?:${PIAN}|影片|影|营|音|制)?|露营)${END}$",
+        // 0.99.31：JJ 12-28 13:42 念了六次「收音」，三次寫成 so in、一次 show in。3282 段別的聲音（含所以、手印、收銀）沒有一段寫成這樣
+        "rec" to "^(?:so|show)(?:in|yin|yn|inn|inin|印)(?:了|啦|啊|吧)?$",
         "msgq" to "^${PRE}(?:传|发)(?:一个|个)?(?:讯息|信息|短讯|消息|${MSGR})${END}$",
         "msg" to "^${PRE}(?:传|发)(?:一个|个)?(?:讯息|信息|消息|讯|${MSGR})给(?!我(?:$|[，,。]))..*$",
         "send" to "^${PRE}(?:送出|传送)(?:去)?${END}$",
@@ -263,8 +265,15 @@ object Ear2 {
         if (HEY.matches(s)) return "hey"
         for ((c, r) in RX) if (r.matches(s)) return c
         if (s.startsWith("练习") && s.length in 4..14) cmd(s.substring(2))?.let { if (!it.startsWith("train")) return "train-" + (if (it == "msg") "msgq" else it) }
-        return if (s.length <= 6) tones[tone(s)] else null
+        (if (s.length <= 6) tones[tone(s)] else null)?.let { return it }
+        // 0.99.31：JJ 同意加進去的：他念這一句的時候它聽成的字，整句一模一樣才算
+        return EarLearn.two()[s]
     }
+
+    /** 比對用的樣子：小寫、去掉空白標點。跟 cmd 裡面一樣。 */
+    fun key(text: String) = text.lowercase().replace(Regex("[\\s，,。.！!？?、]"), "").replace("搜音", "收音").replace("甚么", "什么")
+    /** 這幾句的代號。 */
+    fun codeOf(name: String): String? = SAME[name]
 
     /** 去掉聲調的拼音，寫紀錄用。 */
     fun sound(text: String) = java.text.Normalizer.normalize(latin?.transliterate(text) ?: "", java.text.Normalizer.Form.NFD).filter { it.code < 128 }.trim().take(40)

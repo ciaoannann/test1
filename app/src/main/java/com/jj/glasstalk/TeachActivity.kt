@@ -148,7 +148,7 @@ class TeachActivity : Activity() {
         val clips = EarClips.files(this).size
         btnWipe.text = "把 $clips 個錄音檔刪掉"
         btnWipe.visibility = if (clips > 0 && !on && !ask) View.VISIBLE else View.GONE
-        val learned = EarLearn.all().values
+        val learned = EarLearn.all().values + EarLearn.two().values
         btnForget.text = "把加過的 ${learned.size} 種清掉"
         btnForget.visibility = if (learned.isNotEmpty() && !on && !ask) View.VISIBLE else View.GONE
         if (idle == View.VISIBLE) {
