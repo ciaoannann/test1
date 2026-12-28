@@ -252,10 +252,11 @@ object Ear2 {
         "msgr" to "^${PRE}(?:打开|开启|开|叫)${MSGR}(?:出来)?${END}$",
         "look" to "^(?:好|啊|嗯|那|请问|你看)*(?:我)?(?:现在)?看到的(?:这个|这|那个|是)?(?:东西)?(?:是)?(?:什么|甚么)(?:东西)?(?:啊|呢|呀|哦)?$",
         "pair" to "^${PRE}(?:重新|再)?配对(?:一下)?(?:我的)?眼镜${END}$|^${PRE}眼镜(?:重新)?配对${END}$",
-        "train" to "^${PRE}练习(?:一下)?口令${END}$").map { it.first to Regex(it.second) }
+        "train" to "^(?:然后|接着|再来|我们|再|换|现在)*${PRE}练习(?:一下|一次)?口令${END}$").map { it.first to Regex(it.second) }
     // 字不一樣、可是音跟聲調都一樣的也算（靜因、敬音…）。經營、金銀的聲調不同，不會混到
     private val SAME = mapOf("静音" to "mute", "收音" to "rec", "进口袋" to "pocket", "口袋模式" to "pocket", "显示镜片" to "show", "关掉镜片" to "hide",
         "录镜片" to "recon", "停止录镜片" to "recoff", "送出" to "send", "配对眼镜" to "pair", "练习口令" to "train")
+    private val PRACT = Regex("^(?:好|啊|嗯|呃|那|那个|然后|接着|再来|我们|我要|我想|帮我|请|你|先|来|再|换|现在|开始)*练习(?:一下|一次)?")
     private val latin: Transliterator? by lazy { try { Transliterator.getInstance("Han-Latin") } catch (_: Throwable) { null } }
     private val hant: Transliterator? by lazy { try { Transliterator.getInstance("Hans-Hant") } catch (_: Throwable) { null } }
     private fun tone(s: String) = latin?.transliterate(s)?.replace(" ", "")
@@ -267,7 +268,9 @@ object Ear2 {
         if (s.isEmpty() || s.length > 30) return null
         if (HEY.matches(s)) return "hey"
         for ((c, r) in RX) if (r.matches(s)) return c
-        if (s.startsWith("练习") && s.length in 4..14) cmd(s.substring(2))?.let { if (!it.startsWith("train")) return "train-" + (if (it == "msg") "msgq" else it) }
+        // 0.99.47：「然後練習收音」「再練習一次收音」也算（JJ 12-28 17:16）
+        val p = PRACT.replaceFirst(s, "练习")
+        if (p.startsWith("练习") && p.length in 4..14) cmd(p.substring(2))?.let { if (!it.startsWith("train")) return "train-" + (if (it == "msg") "msgq" else it) }
         (if (s.length <= 6) tones[tone(s)] else null)?.let { return it }
         // 0.99.31：JJ 同意加進去的：他念這一句的時候它聽成的字，整句一模一樣才算
         return EarLearn.two()[s]

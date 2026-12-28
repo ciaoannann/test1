@@ -76,12 +76,14 @@ object LensVoice {
     private val REC_ON = Regex(PRE + "(開始|來)?錄(一下|製)?" + WHAT + END)
     private val REC_OFF = Regex(PRE + "(先)?(停止|停|結束|不要|不用)(再)?(錄(影片?|製|" + WHAT + ")?|" + WHAT + "錄影)" + END + "|" + PRE + "(" + WHAT + ")?錄(好|完)" + END)
     // 「練習口令」＝全部；「練習收音」＝只練那一句
-    private val TRAIN = Regex(PRE + "(現在|现在)?(開始)?(練習|錄)(一下)?(口令|扣令|口齡|口铃)" + END)
+    // 0.99.47：12-28 17:16 JJ 說「然後練習收音」，多了「然後」就沒認出來。只有練習這幾句放寬前面的接話字，靜音、收音那些照舊
+    private const val TPRE = "^(嗯|呃|啊|欸|誒|喔|哦|噢|好|那個|那|然後|然后|接著|接着|再來|我們|我们|我要|我想|幫我|帶我|請|麻煩|你|來|先|再|換)*"
+    private val TRAIN = Regex(TPRE + "(現在|现在)?(開始|再)?(練習|錄)(一下|一次)?(口令|扣令|口齡|口铃)" + END)
     private val TRAIN_ONE = listOf(
         "recoff" to "(停止|結束)(錄|录)?" + WHAT, "recon" to "錄" + WHAT, "show" to "(顯示|打開)" + WHAT, "hide" to "(關掉|關閉|收掉)" + WHAT,
         "leave" to "(去|到)?" + ROKID + "(的)?(那邊|這邊)?", "hey" to "(hey|hi|嘿|嗨|黑|可以)?(claude|cloud|clout|克勞德)", "mute" to "(靜音|禁音|淨音)", "rec" to "(收音|搜音)",
         "pocket" to "(進|進入)?" + KD + "(模式)?", "msgq" to "(傳|传)(訊息|讯息|信息)", "send" to "(送出|上圖|上图)", "nosend" to "不要", "msgr" to "(打開)?(messenger|messager)",
-        "look" to "我?(現|现)在看到的?(這|这)?是什(麼|么)", "pair" to "配對眼(鏡|睛)").map { it.first to Regex(PRE + "(現在|现在)?(開始)?練習(一下)?" + it.second + END) }
+        "look" to "我?(現|现)在看到的?(這|这)?是什(麼|么)", "pair" to "配對眼(鏡|睛)").map { it.first to Regex(TPRE + "(現在|现在)?(開始|再)?練習(一下|一次)?" + it.second + END) }
 
     /** 要練哪一句：「all」＝全部，null＝不是在說要練習。 */
     fun train(text: String): String? {
