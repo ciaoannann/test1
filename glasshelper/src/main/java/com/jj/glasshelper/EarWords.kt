@@ -119,6 +119,12 @@ object EarWords {
     private val NOSEND = Regex("^$PRE(?:x ian )?(?:b u y (?:ao|ong)(?: s ong| ch uan)?|(?:q|x|j) (?:u|ue) (?:x|j) (?:iao|iang))(?: s ong ch u)?(?: (?:l e|l a|a|e|w ei|h en|h e|t a|g e|d e|y u|y uan|y an))?$")
     private val MSGR_OPEN = Regex("^$PRE(?:(?:d|b) a k ai|k ai q i|j iao|j iu) $MSGR(?: ch u l ai)?$END")
 
+    // 0.48.0：每句都要教小幫手（JJ 12-27 16:46），補上漏掉的這兩句：「我現在看到的這是什麼」「配對眼鏡」。
+    // JJ 12-28 09:26、09:58 講了八次，聽到的音都收得到。合成人聲 90 句認到 84；別的話 4934 次辨識沒有一次誤認。「你看到的是什麼」不算
+    private const val PRE_L = "(?:(?:h ao|a|en|e|o|ei|n a|n a g e|q ing w en|w en n i|n i k an) )*"
+    private val LOOK = Regex("^$PRE_L(?:w (?:o|uo) (?:x (?:ian|iang) z (?:ai|ei) )?|x (?:ian|iang) z (?:ai|ei) )k (?:an|ang) (?:d (?:ao|ou) |j ian )(?:d (?:e|i|a) )?(?:(?:zh|z) (?:e|ei|i) |n a )?(?:g e |x ie )?(?:d ong x i )?(?:sh|s) i (?:sh|s) (?:en|e|ei|eng) (?:m|n) (?:e|a|o|en)(?: d ong x i)?(?: (?:a|y a|n e|l a|e|o))?$")
+    private val PAIR = Regex("^$PRE_L(?:w o y ao |w o x iang |b ang w o |q ing )*(?:(?:ch ong x in |z ai )?(?:p|b) (?:ei|ai) d (?:ui|uei)(?: y i x ia)?(?: w o d e)? (?:y an|y ang) j (?:ing|in|iang)|(?:y an|y ang) j (?:ing|in) (?:ch ong x in )?(?:p|b) ei d ui)(?: y i x ia)?(?: (?:b a|a|l a|l e|o|m a))?$")
+
     private fun mute(t: String, f: String): Boolean {
         if (MICOFF.matches(f)) return true
         if (!MUTE2.matches(f)) return false
@@ -149,6 +155,8 @@ object EarWords {
             SEND.matches(f) -> "send"
             NOSEND.matches(f) -> "nosend"
             MSGR_OPEN.matches(f) -> "msgr"
+            LOOK.matches(f) -> "look"
+            PAIR.matches(f) -> "pair"
             else -> null
         }
     }
