@@ -19,7 +19,7 @@ import android.widget.Toast
  * 按之前再對一次：打字框的字一模一樣、上面的名字也對，少一樣就不按。五分鐘沒說就算了，草稿留在 Messenger 裡。
  *
  * 一個編號只做一次。只用到搜尋框、搜尋結果的名字、打字框；對話內容不留、不寫進紀錄，紀錄裡也沒有名字跟訊息的字。
- * 同名的有兩個以上就不猜，停下來請他自己點。打字框裡本來就有字也不蓋掉。
+ * 同名的有兩個以上就不猜，停下來請他自己點。打字框裡本來有字的話先清空再放（0.99.42，JJ 要的）。
  */
 object MsgDraft {
     class Job(val id: String, val who: String, val text: String, val go: Boolean = false)
@@ -48,6 +48,7 @@ object MsgDraft {
     private var stepAt = 0L
     private var t0 = 0L
     private var backs = 0
+    private var wipes = 0
     private var typedAt = 0L
     private var byHand = false
     private var noted = false
@@ -164,7 +165,7 @@ object MsgDraft {
 
     fun start(s: AccessibilityService, j: Job) {
         if (running) return
-        svc = s; job = j; ready = null; staying = false; based = false; backs = 0; byHand = false; noted = false; typedAt = 0L
+        svc = s; job = j; ready = null; staying = false; based = false; backs = 0; wipes = 0; leftover = false; byHand = false; noted = false; typedAt = 0L
         t0 = System.currentTimeMillis()
         log("開始：打一份草稿（編號 ${j.id}，名字 ${j.who.length} 字、內容 ${j.text.length} 字）")
         lens(j, "正在打字⋯")
@@ -266,16 +267,19 @@ object MsgDraft {
                 if (here() < 700L) return
                 val c = composer(root) ?: return
                 val had = if (Build.VERSION.SDK_INT >= 26 && c.isShowingHintText) "" else c.text?.toString().orEmpty()
-                if (had.isNotEmpty() && had != j.text && had.length > 3 && !had.equals("Aa", true) && !HINT.matches(had)) {
-                    // 上次打的同一段還留在裡面（標點、空白可能被 Messenger 換過）：不算別人的字，照樣重打
-                    // 0.96.6（12-27 17:58 JJ：「不一樣就不要傳了啊」）：只要有一個字不一樣就不動、不傳，紀錄只寫差幾個字
-                    val gap = distance(plain(had), plain(j.text))
-                    val at = had.indices.firstOrNull { it >= j.text.length || had[it] != j.text[it] }
-                    log("4 打字框裡本來就有 ${had.length} 個字，要打的是 ${j.text.length} 個字，差 $gap 個字，從第 ${at?.plus(1)} 個開始不一樣")
-                    if (gap > 0) return stop("框裡已經有別的字，我沒有動")
+                // 0.99.42（JJ 12-28 16:35「你跳過去的時候，把它的打字框都先清空，再貼上文字哦」）：框裡有字就先清空，再把整句一次放進去。
+                // 以前是不一樣就停下來（0.96.6），結果說過「不要」留下來的字會擋住下一次。
+                // 「不一樣就不要傳」照舊：下一步會對，框裡的字要跟他講的一模一樣才算打好，說「送出」的時候再對一次。紀錄只寫幾個字，不寫內容
+                val empty = had.isEmpty() || had.equals("Aa", true) || HINT.matches(had)
+                if (!empty && wipes < 3) {
+                    wipes++
+                    if (plain(had) == plain(j.text)) leftover = true
+                    val done = type(c, "")
+                    log("4 打字框裡本來就有 ${had.length} 個字，先清空（第 $wipes 次，成功=$done）")
+                    stepAt = System.currentTimeMillis()
+                    return
                 }
-                // 直接傳的那種：打字框是空的，可能是他自己已經按過傳送了，就不要再傳一次，等他說
-                leftover = had.isNotEmpty() && plain(had) == plain(j.text)
+                if (wipes > 0) log("4 清空以後再看：" + (if (empty) "空的" else "還有 ${had.length} 個字，直接蓋過去"))
                 if (type(c, j.text)) { log("4 內容打進去了${took()}"); go(5) }
             }
             // 5. 對一次：字在不在、名字在不在上面、有沒有傳送鈕。只看不按
