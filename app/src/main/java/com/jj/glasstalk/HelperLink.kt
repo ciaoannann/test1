@@ -337,6 +337,9 @@ object HelperLink {
                 // 0.99.43：打好字停在 Messenger 等「送出」的時候，說「改成⋯」也要聽得到。只看開頭那兩個字，內容不記
                 if (r != null && MsgDraft.staying && MsgSlots.isEdit(r)) { DiagLog.add("聽一句", "第二個模型認到「改成」 $info"); doCode("edit"); return@hear }
                 val two = r?.let { Ear2.cmd(it) }?.takeIf { !cut || it == "msg" }
+                // 0.99.49：12-28 17:35 他說「送出」，這個模型寫成音很像的字（shang chu），等了四十五秒回到 Claude 才送。
+                // 停在 Messenger 等他的時候，整句就是那兩個很像的音也算，跟看字幕的時候同一個規矩
+                if (r != null && two == null && !cut && MsgDraft.staying && MsgDraft.like(r)) { DiagLog.add("聽一句", "第二個模型認到 send $info（音很像，在等他說送出才算）[${Ear2.sound(r)}]"); doCode("send"); return@hear }
                 // 只有認成口令的才寫聽到的字；傳訊息的內容不寫；別的話一個字都不記
                 val words = if (r == null || two == null || two == "msg") "" else " [${Ear2.face(r)}]"
                 when {

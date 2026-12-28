@@ -94,6 +94,10 @@ object MsgDraft {
         else if (OK_LONG.matches(p)) true else null
     }
 
+    private val LIKE2 = Regex("^(好|en|a)*s(h)?[ao]ng(ch|c|zh|z|t)u(a|ba|la|le|o|lou)*$")
+    /** 整句就是「送出」或音很像的兩個字。只有在等他說的時候才問。 */
+    fun like(t: String): Boolean = answer(t) == true || (plain(t).length in 2..4 && LIKE2.matches(Ear2.sound(plain(t)).replace(" ", "").lowercase()))
+
     /** 兩段字差幾個字（改一個、多一個、少一個都算一個）。 */
     fun distance(a: String, b: String): Int {
         var p = IntArray(b.length + 1) { it }
