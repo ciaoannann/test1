@@ -332,6 +332,14 @@ object Prefs {
         get() = sp.getInt("ear_model", 0).coerceIn(0, 2)
         set(v) = sp.edit().putInt("ear_model", v).apply()
 
+    /** 0.99.26：小幫手怎麼知道有人在講話。0＝自動，1＝小模型優先，2＝小幫手優先。見 EarCut。 */
+    var earCut: Int
+        get() = sp.getInt("ear_cut", 0).coerceIn(0, 2)
+        set(v) = sp.edit().putInt("ear_cut", v).apply()
+    var earCutLog: String
+        get() = sp.getString("ear_cut_log", "") ?: ""
+        set(v) = sp.edit().putString("ear_cut_log", v).apply()
+
     /** 0.99.21：平常用的時候很像口令、卻沒認到的音，一行一種「次數|音」。見 EarLearn.near。 */
     var earNear: String
         get() = sp.getString("ear_near", "") ?: ""

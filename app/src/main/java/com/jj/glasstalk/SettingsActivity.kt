@@ -128,6 +128,7 @@ class SettingsActivity : Activity() {
             etPrompt.setText(Prefs.DEFAULT_PROMPT)
         }
         findViewById<Button>(R.id.btn_save).setOnClickListener { save() }
+        findViewById<Button>(R.id.btn_ear_cut).apply { text = EarCut.label(); setOnClickListener { EarCut.ask(this@SettingsActivity) { text = EarCut.label() } } }
         findViewById<Button>(R.id.btn_ear_model).apply { text = EarPick.label(); setOnClickListener { EarPick.ask(this@SettingsActivity) { text = EarPick.label() } } }
     }
 

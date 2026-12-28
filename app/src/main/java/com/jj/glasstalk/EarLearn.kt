@@ -79,16 +79,16 @@ object EarLearn {
     fun remove(f: String) { val m = all(); if (m.remove(f) != null) save(m) }
 
     // 0.99.21：成績簿。一行一輪「月日 時分|哪一句|認到|講了|平均分貝|四周分貝」，留最近 400 輪
-    class Row(val at: String, val code: String, val good: Int, val said: Int, val db: Int, val floor: Int, val two: Int = 0, val twoOf: Int = 0)
+    class Row(val at: String, val code: String, val good: Int, val said: Int, val db: Int, val floor: Int, val two: Int = 0, val twoOf: Int = 0, val m: Int = 0, val h: Int = 0, val of: Int = 0)
 
     fun rows(): List<Row> = Prefs.earLast.lines().mapNotNull { l ->
         val p = l.split('|')
-        if (p.size < 6) null else Row(p[0], p[1], p[2].toIntOrNull() ?: 0, p[3].toIntOrNull() ?: 0, p[4].toIntOrNull() ?: 0, p[5].toIntOrNull() ?: 0, p.getOrNull(6)?.toIntOrNull() ?: 0, p.getOrNull(7)?.toIntOrNull() ?: 0)
+        if (p.size < 6) null else Row(p[0], p[1], p[2].toIntOrNull() ?: 0, p[3].toIntOrNull() ?: 0, p[4].toIntOrNull() ?: 0, p[5].toIntOrNull() ?: 0, p.getOrNull(6)?.toIntOrNull() ?: 0, p.getOrNull(7)?.toIntOrNull() ?: 0, p.getOrNull(8)?.toIntOrNull() ?: 0, p.getOrNull(9)?.toIntOrNull() ?: 0, p.getOrNull(10)?.toIntOrNull() ?: 0)
     }
 
-    fun record(code: String, good: Int, said: Int, db: Int, floor: Int, two: Int, twoOf: Int) {
+    fun record(code: String, good: Int, said: Int, db: Int, floor: Int, two: Int, twoOf: Int, m: Int = 0, h: Int = 0, of: Int = 0) {
         val at = java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.US).format(java.util.Date())
-        Prefs.earLast = (Prefs.earLast.lines().filter { it.isNotBlank() } + "$at|$code|$good|$said|$db|$floor|$two|$twoOf").takeLast(400).joinToString("\n")
+        Prefs.earLast = (Prefs.earLast.lines().filter { it.isNotBlank() } + "$at|$code|$good|$said|$db|$floor|$two|$twoOf|$m|$h|$of").takeLast(400).joinToString("\n")
     }
 
     /** 每一句上一輪的結果：認到幾次、講了幾次。 */
@@ -99,6 +99,13 @@ object EarLearn {
         val r = rows().filter { it.twoOf > 0 }
         if (r.isEmpty()) return ""
         return "到現在：現在用的 ${r.sumOf { it.good }}／${r.sumOf { it.said }}，第二個 ${r.sumOf { it.two }}／${r.sumOf { it.twoOf }}"
+    }
+
+    /** 0.99.26：兩種切法到現在各認到幾次，安靜跟吵的分開算（四周 -50 分貝以上算吵）。 */
+    fun cuts(): String {
+        fun f(name: String, r: List<Row>) = if (r.isEmpty()) null else "$name：小模型優先 ${r.sumOf { it.m }}／${r.sumOf { it.of }}，小幫手優先 ${r.sumOf { it.h }}／${r.sumOf { it.of }}"
+        val r = rows().filter { it.of > 0 }
+        return listOfNotNull(f("練習，安靜", r.filter { it.floor <= -50 }), f("練習，很吵", r.filter { it.floor > -50 })).joinToString("\n")
     }
 
     /** 按鈕下面那一行：上一輪，跟全部加起來。 */

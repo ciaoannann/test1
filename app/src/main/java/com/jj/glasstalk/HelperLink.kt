@@ -265,10 +265,13 @@ object HelperLink {
         send("LEARN " + android.util.Base64.encodeToString(Prefs.earLearned.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP))
     }
     /** 練習、測試：聽到的每一句只送「音」回來，不當口令。做完由 ear() 換回平常的樣子。 */
-    fun earTeach(keep: Boolean) { earOn = true; send(if (keep) "EAR TEACH KEEP" else "EAR TEACH") }
+    fun earTeach(keep: Boolean) { earOn = true; send((if (keep) "EAR TEACH KEEP" else "EAR TEACH ONLY") + (if (canCut()) " PAIR" else "")) }
+    /** 0.99.26：小模型優先、小幫手優先可以選，練習的時候兩種同時切來比（小幫手 0.53.0 起）。 */
+    fun canCut() = out != null && helperAtLeast(0, 53)
+    fun cut() { if (canCut()) send("EAR CUT ${Prefs.earCut}") }
     /** 0.99.24：即時看收音（小幫手 0.51.0 起）。 */
     fun canLive() = out != null && helperAtLeast(0, 51)
-    fun earLive() { earOn = true; send("EAR TEACH LIVE") }
+    fun earLive() { earOn = true; send("EAR TEACH LIVE" + (if (canCut()) " PAIR" else "")) }
     @Volatile var earOn = false
         private set
     fun canRestEar() = out != null && helperAtLeast(0, 34)
@@ -302,6 +305,7 @@ object HelperLink {
 
     private fun doCode(c: String) {
         if (!earOn || EarTeach.on) return
+        EarCut.hit()
         try { when (c) { "hey" -> onEar?.invoke(); "rec" -> onRec?.invoke(); else -> onCmd?.invoke(c) } } catch (_: Throwable) {}
     }
 
@@ -319,7 +323,7 @@ object HelperLink {
         val pcm = try { android.util.Base64.decode(p[5], android.util.Base64.NO_WRAP) } catch (_: Throwable) { return }
         ui.post {
             appCtx?.let { if (!Ear2.opened && Ear2.usable(it)) Ear2.open(it) }
-            Ear2.ask(pcm, 1_500L) { r ->
+            Ear2.hear(pcm, 1_500L, cut) { r ->
                 val two = r?.let { Ear2.cmd(it) }?.takeIf { !cut || it == "msg" }
                 // 只有認成口令的才寫聽到的字；傳訊息的內容不寫；別的話一個字都不記
                 val words = if (r == null || two == null || two == "msg") "" else " [${Ear2.face(r)}]"
@@ -327,7 +331,7 @@ object HelperLink {
                     r == null -> { if (one != "-") { DiagLog.add("聽一句", "第二個模型沒有回答，用眼鏡上的：$one $info $sound"); doCode(one) }
                         else if (id != null && !cut) { DiagLog.add("聽一句", "第二個模型沒有回答，叫眼鏡自己認這一句 $info"); send("EAR SELF $id") }
                         else DiagLog.add("聽一句", "第二個模型沒有回答 $info") }
-                    two != null -> { DiagLog.add("聽一句", "第二個模型認到 $two $info ${Ear2.ms} 毫秒$words" + (if (one == two) "" else "（眼鏡上的：${if (one == "-") "沒認到" else one}）")); doCode(two) }
+                    two != null -> { DiagLog.add("聽一句", "第二個模型認到 $two $info ${Ear2.ms} 毫秒${if (Ear2.trimmed) "，切掉旁邊的才認" else ""}$words" + (if (one == two) "" else "（眼鏡上的：${if (one == "-") "沒認到" else one}）")); doCode(two) }
                     one != "-" -> DiagLog.add("聽一句", "眼鏡上的認成 $one，第二個說不是口令，不做 $info $sound")
                     sound != "[]" -> { DiagLog.add("聽一句", "near $info $sound"); try { EarLearn.near(sound.trim('[', ']')) } catch (_: Throwable) {} }
                 }
@@ -354,10 +358,12 @@ object HelperLink {
 
     private fun gotEar(l: String) {
         if (EarTeach.on) { if (!l.startsWith("teach")) DiagLog.add("聽一句", l.take(160)); EarTeach.heard(l); return }
-        DiagLog.add("聽一句", l.take(160))
+        DiagLog.add("聽一句", l.take(240))
+        try { if (l.startsWith("on ")) EarCut.begin() else if (l.startsWith("stat ") || l.startsWith("off ")) EarCut.stat(l) } catch (_: Throwable) {}
         if (l.startsWith("near ")) try { EarLearn.near(l.substringAfter('[', "").substringBeforeLast(']')) } catch (_: Throwable) {}
         // 小幫手自己停了（聽滿一小時、或麥克風出錯）：記下來，還需要聽的話 awayTick 會再叫它
         if (l.startsWith("limit") || l.startsWith("ERR")) earOn = false
+        if (earOn && (l.startsWith("hit") || l.startsWith("cmd ") || l.startsWith("rec"))) EarCut.hit()
         if (l.startsWith("hit") && earOn) try { onEar?.invoke() } catch (_: Throwable) {}
         if (l.startsWith("cmd ") && earOn) try { onCmd?.invoke(l.substring(4).substringBefore(' ')) } catch (_: Throwable) {}
         if (l.startsWith("rec") && earOn) try { onRec?.invoke() } catch (_: Throwable) {}
@@ -458,7 +464,7 @@ object HelperLink {
                     l.startsWith("NOTE auto: 鏡腿：") || l.startsWith("NOTE auto: 鏡片連線") -> {}
                     l.startsWith("NOTE auto: ") -> DiagLog.add("小幫手畫面", "小幫手自動步驟：${l.substring(11).substringBefore("畫面上有").take(120)}")
                     l.startsWith("NOTE ") -> DiagLog.add("小幫手畫面", "小幫手回報：${l.substring(5).take(140)}")
-                    l.startsWith("HELLO ") -> { helperInfo = l.substring(6).take(60); DiagLog.add("小幫手畫面", "小幫手：$helperInfo"); appCtx?.let { GlassBoot.check(it) }; learn(); shared = false; share(true); if (wantEar()) ear(true)
+                    l.startsWith("HELLO ") -> { helperInfo = l.substring(6).take(60); DiagLog.add("小幫手畫面", "小幫手：$helperInfo"); appCtx?.let { GlassBoot.check(it) }; learn(); cut(); shared = false; share(true); if (wantEar()) ear(true)
                         // 0.94.0（JJ 12-27 16:52「訊息傳來，螢幕暫時讓給 Rokid」）：Rokid 的訊息框跳出來就讓開，收掉就拿回來。只知道有沒有跳，不看內容
                         if (helperAtLeast(0, 37)) { send("BOX ON ${Prefs.boxMs}"); DiagLog.add("訊息框", "請小幫手開始看：有訊息框就讓開") }
                     }

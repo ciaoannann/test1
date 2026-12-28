@@ -189,6 +189,38 @@ object Ear2 {
         main.postDelayed({ wait.remove(id)?.invoke(null) }, wait4)
     }
 
+    /**
+     * 0.99.26：他喊口令的時候，前後常常夾著旁邊人小聲的話，一起拿去認就變成一長串字，不算口令。
+     * 比這一句最大聲小 15 分貝以上的頭尾先切掉（各留 0.1 秒），只留他自己的。切乾淨的先認，不是口令再認原本的，所以不會比以前差。
+     * 電腦上量過：旁邊同事小他 20 分貝一直講話，29 句從認到 5 句變成 25 句；平常講的話 967 段沒有多認錯。
+     */
+    fun hear(pcm: ByteArray, wait4: Long = 6_000L, whole: Boolean = false, cb: (String?) -> Unit) {
+        val t = if (whole) null else trim(pcm)
+        if (t == null) { trimmed = false; ask(pcm, wait4, cb); return }
+        ask(t, wait4) { a ->
+            if (a == null || cmd(a) != null) { if (a != null) trimmed = true; cb(a) }
+            else ask(pcm, wait4) { b -> trimmed = b == null || cmd(b) == null; cb(b ?: a) }
+        }
+    }
+    /** 上一次的答案是切乾淨的那份。 */
+    var trimmed = false
+        private set
+
+    /** 沒什麼好切的回 null。 */
+    fun trim(pcm: ByteArray): ByteArray? {
+        val f = 3_200; val n = pcm.size / f
+        if (n < 4) return null
+        val b = java.nio.ByteBuffer.wrap(pcm).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+        val d = DoubleArray(n) { i -> var e = 0.0; for (j in 0 until 1600) { val v = b.get(i * 1600 + j) / 32768.0; e += v * v }; 10 * Math.log10(maxOf(1e-12, e / 1600)) }
+        val top = d.max()
+        val from = maxOf(0, d.indexOfFirst { it > top - 15 } - 1); val to = minOf(n, d.indexOfLast { it > top - 15 } + 2)
+        if (from == 0 && to >= n - 1) return null
+        val o = pcm.copyOfRange(from * f, to * f)
+        val w = java.nio.ByteBuffer.wrap(o).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer(); val m = w.limit()
+        for (i in 0 until minOf(800, m)) { w.put(i, (w.get(i) * i / 800f).toInt().toShort()); w.put(m - 1 - i, (w.get(m - 1 - i) * i / 800f).toInt().toShort()) }
+        return o
+    }
+
     // ---- 它聽到的字是哪一句口令 ----
     // 練習的「對、錯」跟平常聽口令用同一套，成績才是真的。一定要整句就是這一句才算，中間提到不算。
     // 在電腦上跟踩坑紀錄四十的 strict.py 是同一份，改了兩邊一起改。

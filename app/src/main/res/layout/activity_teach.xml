@@ -33,7 +33,7 @@
         <com.jj.glasstalk.LevelView
             android:id="@+id/teach_level"
             android:layout_width="match_parent"
-            android:layout_height="92dp"
+            android:layout_height="134dp"
             android:layout_marginTop="12dp"
             android:visibility="gone" />
 
@@ -82,6 +82,15 @@
 
         <Button
             android:id="@+id/btn_teach_model"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="64dp"
+            android:textAllCaps="false"
+            android:textSize="17sp"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/btn_teach_cut"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:minHeight="64dp"
