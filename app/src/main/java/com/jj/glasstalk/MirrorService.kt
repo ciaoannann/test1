@@ -1956,7 +1956,8 @@ class MirrorService : AccessibilityService() {
     private fun voiceUnmute(how: String) {
         if (!micHold) {
             // 0.99.37：不是用說的關、可是真的關著，一樣要開。以前這裡什麼都不做，也沒有記
-            if (GlassesLink.parked || !AwayEar.voice || !(MicTruth.buttonOff || sysMuted || mutedByUs)) { DiagLog.add("麥克風", "聽到「$how」，麥克風本來就開著，不動"); return }
+            val no = if (GlassesLink.parked) "人在 Rokid 那邊，要回來說「Hey Claude」" else if (!AwayEar.voice) "語音沒開" else if (!(MicTruth.buttonOff || sysMuted || mutedByUs)) "麥克風本來就開著" else null
+            if (no != null) { DiagLog.add("麥克風", "聽到「$how」，不動：$no"); return }
         }
         micHold = false
         main.removeCallbacks(muteWatch)
@@ -1968,8 +1969,9 @@ class MirrorService : AccessibilityService() {
         mutedByUs = true      // 是我們關的，才肯開
         DiagLog.add("麥克風", "聽到「$how」：" + setCallMute(false))
         if (!GlassesLink.parked && !AwayEar.on) HelperLink.ear(false)
-        // 在 Claude 那邊按掉的，要回到 Claude 畫面才按得回來
-        if (mutedByUs && screenOn && !claudeOnScreen()) bringClaude(pocket = false)
+        // 在 Claude 那邊按掉的，要回到 Claude 畫面才按得回來。
+        // 0.99.39：手機螢幕關著、鎖著的時候以前就停在這裡（12-28 15:57 說了兩次「收音」都沒按到），改成先叫亮、進口袋模式
+        if (mutedByUs) { if (asleep()) claudePocket(how) else if (!claudeOnScreen()) bringClaude(pocket = false) }
     }
 
     // ── 0.79.0：手機停在別的 App，讀不到字幕，換小幫手聽（什麼時候聽，見 AwayEar） ──
@@ -2022,6 +2024,7 @@ class MirrorService : AccessibilityService() {
         if (c == "train" || c.startsWith("train-")) { DiagLog.add("練習", "聽到「練習口令」（小幫手聽到的），" + c.substringAfter('-', "全部")); voiceTrain(c.substringAfter('-', "").ifEmpty { null }); return }
         if (c == "look") {
             val said = "我現在看到的這是什麼"
+            if (!GlassesLink.parked) ownMic(said)
             // 先把 Claude 叫回來（語音沒開就一起打開），相機同時開；照片到了、Claude 也在畫面上，就帶進去
             // 0.99.38：靜音的時候也一樣叫回來、打開麥克風。以前什麼都不做
             if (GlassesLink.parked || RestEar.on || micHold) allIn(said) else if (!(screenOn && claudeOnScreen())) claudePocket(said)
