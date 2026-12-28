@@ -72,9 +72,9 @@ object EarLearn {
         var times = 0
     }
 
-    /** 這兩句會把麥克風打開。跟平常講的話一樣的先不開放：他關著麥克風講話，會自己打開。 */
+    /** 這兩句會把麥克風打開，提醒要寫清楚。0.99.34 先鎖著問他，0.99.35 他說「反正我也可以自己選吧」（12-28 14:29），不鎖了。 */
     private val OPENS = setOf("rec", "hey")
-    private fun also(code: String) = if (code in OPENS) "。你關著麥克風的時候，平常講到這個，麥克風會自己打開，所以先鎖著" else "。加了，平常講到這個，也會當成你在說「${EarTeach.nm(code)}」"
+    private fun also(code: String) = if (code in OPENS) "。你關著麥克風的時候，平常講到這個，麥克風會自己打開" else "。加了，平常講到這個，也會當成你在說「${EarTeach.nm(code)}」"
 
     /** 他念這一句、聽成別的。已經會認的回 null，不用問；其他都回一個，要不要加由他決定。 */
     fun pick(ctx: Context, code: String, f: String, times: Int): Pick? {
@@ -85,7 +85,7 @@ object EarLearn {
         if (o != null && o != code) {
             if (o != "-" && o != "x") return Pick(code, f, "這是「${EarTeach.nm(o)}」的音，加了兩句會打架", true)
             val s = say(ctx)[f]
-            return Pick(code, f, (if (s == null) "平常講的話也會聽成這樣" else "平常講「${Ear2.face(s)}」也會聽成這樣") + also(code), code in OPENS)
+            return Pick(code, f, (if (s == null) "平常講的話也會聽成這樣" else "平常講「${Ear2.face(s)}」也會聽成這樣") + also(code), false)
         }
         return Pick(code, f, when {
             n < 3 -> "很短，旁邊有一點聲音也可能聽成這樣"
@@ -107,7 +107,7 @@ object EarLearn {
             "太短" -> "很短，旁邊有一點聲音也可能聽成這樣"
             "太長" -> "很長，可能錄到旁邊的人講話"
             else -> "平常也會講到這個" + also(code)
-        }, code in OPENS && no2(ctx, code, text) == "跟平常講的話一樣")
+        }, false)
     }
 
     private var says: Map<String, String>? = null
