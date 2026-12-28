@@ -15,6 +15,10 @@ class TeachActivity : Activity() {
     private lateinit var btnTest: Button
     private lateinit var btnRecord: Button
     private lateinit var btnStop: Button
+    private lateinit var btnHey: Button
+    private lateinit var btnYes: Button
+    private lateinit var btnNo: Button
+    private lateinit var btnForget: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -26,6 +30,14 @@ class TeachActivity : Activity() {
         btnTest = findViewById(R.id.btn_teach_test)
         btnRecord = findViewById(R.id.btn_teach_record)
         btnStop = findViewById(R.id.btn_teach_stop)
+        btnHey = findViewById(R.id.btn_teach_hey)
+        btnYes = findViewById(R.id.btn_teach_yes)
+        btnNo = findViewById(R.id.btn_teach_no)
+        btnForget = findViewById(R.id.btn_teach_forget)
+        btnHey.setOnClickListener { EarTeach.start(false, onlyHey = true) }
+        btnYes.setOnClickListener { EarTeach.answer(true) }
+        btnNo.setOnClickListener { EarTeach.answer(false) }
+        btnForget.setOnClickListener { EarTeach.forget() }
         btnTest.setOnClickListener { EarTeach.start(true) }
         btnRecord.setOnClickListener { EarTeach.start(false) }
         btnStop.setOnClickListener { EarTeach.stop("你按了停止") }
@@ -34,6 +46,7 @@ class TeachActivity : Activity() {
     override fun onStart() {
         super.onStart()
         EarTeach.onChange = { runOnUiThread { draw() } }
+        EarTeach.early()
         draw()
     }
 
@@ -48,8 +61,17 @@ class TeachActivity : Activity() {
         tvTop.text = EarTeach.top
         tvBig.text = EarTeach.big.ifEmpty { "選下面一個開始" }
         tvNote.text = EarTeach.note
-        btnTest.visibility = if (on) View.GONE else View.VISIBLE
-        btnRecord.visibility = if (on) View.GONE else View.VISIBLE
+        // 錄完在等他說要不要加：只留「加進去」「不要」兩顆，免得按錯
+        val ask = !on && EarTeach.offer.isNotEmpty()
+        val idle = if (on || ask) View.GONE else View.VISIBLE
+        btnTest.visibility = idle
+        btnRecord.visibility = idle
+        btnHey.visibility = idle
+        btnYes.visibility = if (ask) View.VISIBLE else View.GONE
+        btnNo.visibility = if (ask) View.VISIBLE else View.GONE
+        val n = EarLearn.all().size
+        btnForget.text = "把加過的 $n 種清掉"
+        btnForget.visibility = if (n > 0 && !on && !ask) View.VISIBLE else View.GONE
         btnStop.visibility = if (on) View.VISIBLE else View.GONE
     }
 }

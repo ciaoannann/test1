@@ -51,8 +51,33 @@
             android:layout_width="match_parent"
             android:layout_height="80dp"
             android:layout_marginTop="12dp"
-            android:text="幫我錄：照著唸，六句"
+            android:text="幫我錄：照著唸，五句"
             android:textSize="20sp" />
+
+        <Button
+            android:id="@+id/btn_teach_hey"
+            android:layout_width="match_parent"
+            android:layout_height="80dp"
+            android:layout_marginTop="12dp"
+            android:text="只錄 Hey Claude，二十次"
+            android:textSize="20sp" />
+
+        <Button
+            android:id="@+id/btn_teach_yes"
+            android:layout_width="match_parent"
+            android:layout_height="96dp"
+            android:text="加進去"
+            android:textSize="24sp"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/btn_teach_no"
+            android:layout_width="match_parent"
+            android:layout_height="96dp"
+            android:layout_marginTop="16dp"
+            android:text="不要，這次不算"
+            android:textSize="24sp"
+            android:visibility="gone" />
 
         <Button
             android:id="@+id/btn_teach_stop"
@@ -66,7 +91,15 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="28dp"
-            android:text="聲音不會存。只把聽到的拼音寫進紀錄。\n做的時候 Claude 的麥克風會先關掉，做完自己打開。"
+            android:text="聲音不會存。只記聽到的拼音，錄完會問你要不要加給小幫手。\n做的時候 Claude 的麥克風會先關掉，做完自己打開。"
             android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/btn_teach_forget"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:textSize="14sp"
+            android:visibility="gone" />
     </LinearLayout>
 </ScrollView>

@@ -259,6 +259,11 @@ object HelperLink {
         if (!canTeach() || imageLive()) return
         send("GHOST ON $ms " + android.util.Base64.encodeToString((top + "\n" + big).toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP) + " $done/$all")
     }
+    /** 0.99.18：把 JJ 同意加的唸法整份送過去（0.47.0 起）。剛連上、或有變的時候送。 */
+    fun learn() {
+        if (out == null || !helperAtLeast(0, 47)) return
+        send("LEARN " + android.util.Base64.encodeToString(Prefs.earLearned.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP))
+    }
     /** 練習、測試：聽到的每一句只送「音」回來，不當口令。做完由 ear() 換回平常的樣子。 */
     fun earTeach() { earOn = true; send("EAR TEACH") }
     @Volatile var earOn = false
@@ -388,12 +393,13 @@ object HelperLink {
                     l.startsWith("NOTE auto: 鏡腿：") || l.startsWith("NOTE auto: 鏡片連線") -> {}
                     l.startsWith("NOTE auto: ") -> DiagLog.add("小幫手畫面", "小幫手自動步驟：${l.substring(11).substringBefore("畫面上有").take(120)}")
                     l.startsWith("NOTE ") -> DiagLog.add("小幫手畫面", "小幫手回報：${l.substring(5).take(140)}")
-                    l.startsWith("HELLO ") -> { helperInfo = l.substring(6).take(60); DiagLog.add("小幫手畫面", "小幫手：$helperInfo"); appCtx?.let { GlassBoot.check(it) }; if (wantEar()) ear(true)
+                    l.startsWith("HELLO ") -> { helperInfo = l.substring(6).take(60); DiagLog.add("小幫手畫面", "小幫手：$helperInfo"); appCtx?.let { GlassBoot.check(it) }; learn(); if (wantEar()) ear(true)
                         // 0.94.0（JJ 12-27 16:52「訊息傳來，螢幕暫時讓給 Rokid」）：Rokid 的訊息框跳出來就讓開，收掉就拿回來。只知道有沒有跳，不看內容
                         if (helperAtLeast(0, 37)) { send("BOX ON ${Prefs.boxMs}"); DiagLog.add("訊息框", "請小幫手開始看：有訊息框就讓開") }
                     }
                     l.startsWith("SNAP ") -> gotSnap(l)
                     l.startsWith("EAR ") -> gotEar(l.substring(4))
+                    l.startsWith("LEARNED ") -> DiagLog.add("練習", "小幫手收到你錄過的唸法：${l.substring(8).take(20)} 種")
                     l.startsWith("WEAR ") -> {
                         val w = !l.startsWith("WEAR 0")
                         if (w != RestEar.worn) { RestEar.worn = w; DiagLog.add("小幫手畫面", if (w) "眼鏡戴上了" else "眼鏡拿下來了") }

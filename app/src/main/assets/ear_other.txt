@@ -1,0 +1,1049 @@
+-|AO L IH N
+-|AO L IH NG
+-|AY K AY M AH N
+-|AY K EY M AH N
+-|AY K OW B IY y i d ian
+-|AY k ai m en
+-|AY k e y i l e
+-|B AA R k ai d ian sh i
+-|B AH S W IY
+-|B IY K AA R L
+-|DH AH HH AO G
+-|DH AH HH OW L
+-|DH AH T R
+-|DH AH W EY sh en m e
+-|DH OW
+-|DH OW Y UW
+-|F AY n i h ao
+-|G EY k ou zh ao
+-|HH AW DH AE T
+-|HH AW EH
+-|HH AW EH V
+-|HH AY
+-|HH AY n i h ao
+-|HH EY G UW G OW
+-|HH EY K AO F
+-|HH EY K UW G OW
+-|K L AO D
+-|K L AO D IH T
+-|K L AW
+-|K L AW D
+-|K L OW DH
+-|K W EY D AW N
+-|OW L EH N T
+-|P AY
+-|P EY K AH
+-|P EY K AO F
+-|P EY K AO L
+-|P EY d eng y i x ia
+-|P IY K AA R L
+-|S AO IY
+-|S OW
+-|S OW IH Z IY
+-|S OW IY
+-|S OW IY Z IY
+-|S OW IY Z IY y e
+-|S OW S AO
+-|S OW Y
+-|S OW Y IY
+-|S OW Y UW
+-|S UW IY
+-|SH OW Y AE
+-|T OW
+-|TH AO R k ai d ian sh i
+-|W EY
+-|W EY Y AE
+-|W EY k e y i d e
+-|Y EH L b u y i y ang
+-|Z OW IY
+-|ai k ai m en
+-|ai k ai m en y i
+-|ai k ao b ian y i d ian
+-|ai k e y i l ang
+-|ai k e y i l e
+-|an j ing y i d ian
+-|ao l in
+-|b a s ong sh ui
+-|b ai k ai sh ui
+-|b ai t uo
+-|b ai t uo y a
+-|b ei k e r en m a
+-|b ei t uo
+-|b ie j in r i h ua
+-|b ie zh en j ing a
+-|b u j ian sh e q i
+-|b u j in w o p ian
+-|b u j in y an a
+-|b u j ing p ian h ua
+-|b u j ing y uan
+-|b u sh i a
+-|b u sh i a r en
+-|b u sh i a y uan
+-|b u y ao j in
+-|b u y ong
+-|c a j ing p ian
+-|c a j ing p ian w
+-|c ai k e k ao d e
+-|c ai k ou d e
+-|c ai k ou d eng
+-|c ai k ou zh e
+-|c e l ao d e
+-|c eng k e k ao d e
+-|c i k e l e
+-|c ong c i
+-|c ui k u d e
+-|ch e l ao d e
+-|ch i f an l e
+-|ch ong ch u
+-|ch ou y an
+-|ch ou y i d ian
+-|ch ou y i d ian l e
+-|ch ou y in
+-|ch ou y in a
+-|ch ou y in n e
+-|ch ou y ing
+-|ch u q u
+-|ch u q u l e
+-|ch uan ch u q u
+-|ch uan g ei w
+-|ch uan g ei w o l e
+-|ch uan q i l ai g ei w
+-|ch uan x un x i
+-|ch uan zh ao p ian g ei w
+-|ch uan zh en g ei t a
+-|d a k ai b ing x iang
+-|d a k ai ch uan h u
+-|d a k ai ch uang h u
+-|d a k ai d ian sh i
+-|d a k ai w ei x in
+-|d a k ai zh ao p ian
+-|d e j in y i w u
+-|d e j ing y i
+-|d e j ing y ing
+-|d e j ing y ou
+-|d e q ing y in
+-|d eng y i x ia
+-|d eng y i x ia w u
+-|d ou k e y i d e
+-|d ou x un
+-|d ou y i x ia
+-|d ou y ou
+-|d ui a
+-|d ui l e
+-|d ui y a
+-|er j in y an
+-|er sh uo y i x ia w u
+-|f ei k a zh u l e
+-|f ei k an w o d e
+-|f ei k ao d e
+-|f ei k e
+-|f ei k uai d e
+-|f ei k uang d e
+-|g ei k e r en d ao
+-|g ei k e r en d e
+-|g ei k ou zh ao
+-|g uan b i d ian y uan
+-|g uan d iao d ian sh i
+-|g uan d iao j ing p ian
+-|g uan d iao sh eng y in
+-|g uan m en
+-|g uan m en y an
+-|g uan m en y e
+-|g ui k e d e
+-|g ui k ua d e
+-|h ai k ai zh e
+-|h ai k an d e d ao
+-|h ai k an y i zh e
+-|h ai k ao d e
+-|h ai k ao sh en m e
+-|h ai k ao t a
+-|h ai k ao t a y i
+-|h ai k e k ao d e
+-|h ai k e m a
+-|h ai k e m an
+-|h ai k e m ang
+-|h ai k e y i
+-|h ai k e y i d e
+-|h ai k e y i l e
+-|h ai k e y i w u
+-|h ai k ou d e
+-|h ai k ou sh en m e
+-|h ai k ou zh e
+-|h ai k ou zh eng
+-|h ai x i er y i
+-|h ao
+-|h ao ai n i
+-|h ao b i
+-|h ao l e
+-|h ao l e y u
+-|h ao l un r
+-|h ao w en
+-|h e k e l e
+-|h e k e l e y an
+-|h e k e l e y in
+-|h ei d eng y i x ia
+-|h ei d eng y i x iang
+-|h ei g u g ou l e
+-|h ei k a f ei
+-|h ei k a f ei y ing
+-|h ei k a zh u l e
+-|h ei k ai d e
+-|h ei k an d ao l e
+-|h ei k an w o d e
+-|h ei k an zh e l i
+-|h ei k ao d e
+-|h ei k e
+-|h ei k e y i d e
+-|h ei k e y i m a
+-|h ei k e y i m ang
+-|h ei k ou
+-|h ei k uai d e
+-|h ei k uang d ai
+-|h ei k uang d e
+-|h ei n i h ao
+-|h ei s e
+-|h ei s e y i
+-|h ei s i r en
+-|h ei s i r en y
+-|h en k e k ao d e
+-|h ou
+-|h ou l in
+-|h uan j ing p ian
+-|h uan j ing p ian a
+-|h ui d ao j ia d e
+-|h ui d ao k e q ing
+-|h ui d ao k e t ing
+-|h ui g ao x iong
+-|h ui g e b i
+-|h ui g e d ian h ua
+-|h ui g ong s i
+-|h ui g u d an
+-|h ui g u d e
+-|h ui g uo
+-|h ui g uo d e
+-|h ui k ai h ui
+-|h ui k an y i x ia
+-|h ui k an y i x iang
+-|h ui k ao ch ang
+-|h ui k ao ch eng
+-|h ui k ao d e
+-|h ui k e d e
+-|h ui k e d e n i
+-|h ui k e d eng
+-|h ui k e r en
+-|h ui k e sh i
+-|h ui k e t ang
+-|h ui k e t ang y e
+-|h ui k e t ang y i
+-|h ui k e y i d ang
+-|h ui k e y i d e
+-|h ui k ou d e
+-|h ui k u d e
+-|h ui k ua d e
+-|h ui k uai d e
+-|h ui k ui q ian d e
+-|h ui l ai d e
+-|h ui l ai l e
+-|h ui q u k ai m en
+-|h ui q u k an k an
+-|h ui q u k ao sh i
+-|h ui q u k ao sh i a
+-|h ui s e d e
+-|h ui t ou k e d e
+-|j i l ong
+-|j i y an
+-|j i y ing
+-|j i y ing a
+-|j ia y in
+-|j ia y in e
+-|j ia y in g e
+-|j ia y ing
+-|j ian q u
+-|j ian q ue
+-|j ian sh i q i
+-|j ian y e w o
+-|j ian y i y uan l e
+-|j iang l i
+-|j iang y i
+-|j iang y i x ia
+-|j ie j ie
+-|j in k ou d ai
+-|j in k ou d ai k uan
+-|j in k ou d e
+-|j in l ai
+-|j in l ai b a
+-|j in l ai b ang
+-|j in l ai b ao
+-|j in n ian
+-|j in q u
+-|j in q u a
+-|j in q u h e
+-|j in r i
+-|j in r i a
+-|j in r i w
+-|j in t ian
+-|j in t ian a
+-|j in w an
+-|j in y an
+-|j in y an a
+-|j in y an n a
+-|j in y e
+-|j in y i b u
+-|j in y i d ian
+-|j in y i d ian l e
+-|j in y i d ian n e
+-|j in y i d ian o
+-|j in y i w o
+-|j in y i w u
+-|j in y i y uan
+-|j in y i y uan a
+-|j in y in
+-|j in y in a
+-|j in y in h a
+-|j in y in h ang
+-|j in y ing
+-|j ing g uo
+-|j ing l i a
+-|j ing l i h a
+-|j ing p ian
+-|j ing p ian h ao z ang
+-|j ing p ian h ua
+-|j ing p ian o
+-|j ing y a
+-|j ing y a w
+-|j ing y an
+-|j ing y an a
+-|j ing y an h a
+-|j ing y ang
+-|j ing y ao
+-|j ing y e
+-|j ing y i
+-|j ing y i a
+-|j ing y i d ian
+-|j ing y i d ian l e
+-|j ing y i j ian h ua
+-|j ing y i j ian w an
+-|j ing y i j ing
+-|j ing y i j ing a
+-|j ing y i y uan l e
+-|j ing y i y uan m a
+-|j ing y in
+-|j ing y in l e
+-|j ing y ing
+-|j ing y ing a
+-|j ing y ing g an
+-|j ing y ing g e
+-|j ing y ing h e
+-|j ing y ing l e
+-|j ing y ing z i
+-|j ing y ing zh e
+-|j ing y ou
+-|j ing y ou a
+-|j ing y ou h a
+-|j ing y uan
+-|j iu r en
+-|j u r en d uan l e
+-|j u y un d uan h ao
+-|j u y un d uan l e
+-|k ai sh i
+-|k ai sh i l u y in
+-|k an j ing p ian
+-|k e d ian
+-|k e l ao d e
+-|k e n i
+-|k e t ian
+-|k e t ing
+-|k e y i
+-|k e y i a
+-|k e y i d e
+-|k e y i k ai d e
+-|k e y i k ao d e
+-|k e y i k uang d e
+-|k e y i n e
+-|k e y i n i h ao
+-|k ou d ai
+-|k ou d ai y i
+-|k uai d ao l e
+-|l eng j ing
+-|l eng j ing a
+-|l eng j ing h ua
+-|l u j ing
+-|l u j ing a
+-|l u j ing p ian
+-|l u q u m ing d an
+-|l u r ong p ian
+-|l u y in a
+-|l u y in t a
+-|l u y in y a
+-|l u y ing d ai
+-|l u y ing p ian
+-|l u y ong
+-|l u y ong l e
+-|m ai k e l e
+-|m ai k e l e y ang
+-|m ai k e l uo y a
+-|m ai k uai l e d e
+-|m ei g uan x i
+-|m ei k e l e
+-|m ei k ong d e
+-|m ei y i g uan x i
+-|m ei y ou
+-|m ei y ou h e
+-|m ei y ou h en
+-|m ing p ian
+-|m ing p ian h ua
+-|m o sh i
+-|m o sh i a
+-|n i ch ong ch u l e
+-|n i h ao
+-|n i h ao k e
+-|n i h ao p o
+-|n i h ao y an
+-|n i j in y an
+-|n i j in y ing a
+-|n i j ing y an
+-|n i j ing y ing a
+-|n i j ing y uan
+-|n i k an
+-|n i k an a
+-|n i k an e
+-|n i k an w o d ui
+-|n i sh en m e
+-|n i sh uo
+-|n i sh uo h a
+-|n i t ing zh i
+-|n i zh en j ing a
+-|p ai k ai zh e
+-|p ai k ou d e
+-|p ai k ou zh eng
+-|p ao l e
+-|p ao l un r
+-|p ei g u g ong
+-|p ei k ai d e
+-|p ei k an zh e l i
+-|p ei k ao f u
+-|p ei k e
+-|p ei k e l e
+-|p ei k e l e y a
+-|p ei k e y a
+-|p ei k e y i d e
+-|p ei k e y i n e
+-|p ei k e y uan
+-|p ei k uang d e
+-|p ei s i r en
+-|p ei x ie l i
+-|p ian y an er
+-|p in j ian
+-|p in y an
+-|p in y in a
+-|p in y un h a
+-|p ing zh i sh ou y in
+-|q i n ian h ang
+-|q i y in
+-|q i y in a
+-|q i y in h e
+-|q i y ing g e
+-|q ing j in
+-|q ing j in a
+-|q ing j in l e
+-|q ing j in w ang
+-|q ing j ing a
+-|q ing k e
+-|q ing k e d e
+-|q ing w
+-|q ing w a
+-|q ing w ang
+-|q ing y a w
+-|q ing y i d ian
+-|q ing y in
+-|q ing y in y ue a
+-|q ing y ing y ue a
+-|q ing y uan l e
+-|q ing y un
+-|q ing y un a
+-|q u l u b ian
+-|q u n a b ian
+-|q u n a b ian e
+-|q u n a l i
+-|q u w o n a b ian
+-|r ao y i
+-|r ou j i
+-|r ou y i
+-|s i l u y ong l e
+-|s ong q u
+-|s ong q u e
+-|s ong r en
+-|s ong r en y in
+-|s ong sh u
+-|s ong sh ui
+-|s ong t a y an
+-|s ong y ing
+-|s ou s uo
+-|s ou s uo y i
+-|s ou x uan
+-|s ou x un
+-|s ou x un d e
+-|s ou y i j i
+-|s ou y i x ia
+-|s ou y i z i
+-|s ou y in l e
+-|s ou y ing
+-|s u y i y a
+-|s uan y ing
+-|s uan y ing a
+-|s uan y ing l e
+-|s uan y ing w
+-|s uo y i
+-|s uo y i a
+-|s uo y i n e
+-|s uo y i n i h ao
+-|s uo y i r an
+-|s uo y i sh uo
+-|s uo y ing l e
+-|s uo y ou
+-|s uo y ou g an
+-|s uo y ou r en
+-|sh ang c e s uo
+-|sh ang c e s uo y a
+-|sh ang ch e
+-|sh ang ch u
+-|sh ang ch u y ing
+-|sh ang q u
+-|sh ang q u b a
+-|sh ang q u b a w
+-|sh ang q u b an
+-|sh ang q u b ao
+-|sh ang q u l e
+-|sh ang t u
+-|sh ang t u y an
+-|sh ang t u y e
+-|sh ang y in
+-|sh ao d eng
+-|sh ao n ian
+-|sh ao y i
+-|sh ao y i l e
+-|sh ao y i l ing
+-|sh ao y i y ing
+-|sh ao y in
+-|sh ao y in l e
+-|sh ao y ing a
+-|sh en m e
+-|sh en m e l an
+-|sh eng y in
+-|sh eng y in h ao d a
+-|sh ou b u l iao
+-|sh ou b u l iao y a
+-|sh ou j i
+-|sh ou j i h e
+-|sh ou n ian
+-|sh ou r u
+-|sh ou r u w en
+-|sh ou r u w u w an
+-|sh ou r u y uan
+-|sh ou y an
+-|sh ou y e
+-|sh ou y e a
+-|sh ou y e l e
+-|sh ou y i
+-|sh ou y i a
+-|sh ou y i g e
+-|sh ou y i l e
+-|sh ou y i w an
+-|sh ou y i w en
+-|sh ou y i x ia
+-|sh ou y in
+-|sh ou y in a
+-|sh ou y in l e
+-|sh ou y ing
+-|sh ou y ing a
+-|sh ou y ing d e
+-|sh ou y ing e
+-|sh ou y ing l e
+-|sh ou y ing x iang
+-|sh ou y u
+-|sh u y i
+-|sh ui g u g ao d e
+-|sh ui g u g ou
+-|sh uo y i x ia
+-|sh uo y i x iang
+-|t a c ong c i
+-|t a sh uo h ui l ai
+-|t ai k ao d e
+-|t ai k ao t a
+-|t ai k e j i l e
+-|t ai k e k ao d e
+-|t ai k e p a l an
+-|t ai k e p a l e
+-|t ai k e p a l eng
+-|t ai k e q i l e
+-|t ai k ou d e
+-|t ai k ou zh e
+-|t ai k uai l e
+-|t ai k uai l e b a
+-|t ai k uai l e b an
+-|t ai k uai l e w u
+-|t ai k uo l e
+-|t ai n i h ao
+-|t ing ch e
+-|t ing ch e h e
+-|t ing zh i
+-|t ing zh i l u q u
+-|t ing zh i l u y in
+-|t ing zh i sh ou y in
+-|t ing zh i y ing y e
+-|t ui g u d an
+-|t ui k e l e
+-|t ui k u d e
+-|w ai k uai d e
+-|w ai k uai d e y i
+-|w ei
+-|w ei d ao k e t ing
+-|w ei g ao x iong
+-|w ei g ong s i
+-|w ei k ao ch ang
+-|w ei k e d ang
+-|w ei k e d e
+-|w ei k e r en m an
+-|w ei k e y i d ang
+-|w ei k e y i d e
+-|w ei k uai d e
+-|w ei sh en m e
+-|w ei x ian
+-|w ei y i l ai d e
+-|w o b u y ao ch i
+-|w o h ui g uo
+-|w o j in y ing a
+-|w o sh ang y in
+-|w o zh i d ao
+-|w u m o sh i
+-|x i y ang
+-|x ian sh i j ing p ian
+-|x ian sh i j ing p ian a
+-|x ian sh i q i
+-|x ian sh i q ing
+-|x ian sh i zh ao p ian
+-|x ian x ie a
+-|x ian y e w o
+-|x iang ch e
+-|x iao y ing
+-|x iao y ing a
+-|x iao y ing e
+-|x iao y ing g ai
+-|x iao y ing g e
+-|x ie x ie a
+-|x in k ou d ai
+-|x in y in h ang
+-|x ing b a
+-|x ing k e
+-|x ing w ang
+-|x ing y ing
+-|x ing y ing l e
+-|x ing y ou a
+-|x ing y uan
+-|x iong b u
+-|x iong b u an
+-|y an j ing p ian
+-|y an j ing p ian o
+-|y ang y in
+-|y ao b u y ao
+-|y ao b u y i y ang
+-|y e j ie
+-|y i j in r i h ua
+-|y i j in y ong a
+-|y i j in y ong h a
+-|y i j ing k e
+-|y i j ing y an
+-|y i j ing y ing
+-|y i k uai d e
+-|y i k uai d eng
+-|y ing j in
+-|y ing y in
+-|y ing y un l e
+-|y ong j in
+-|y ou b u y ao
+-|y ou r en
+-|y ou r en a
+-|y un d uan
+-|y un d uan h a
+-|y un d uan h ang
+-|y un d uan h ao
+-|z ai j ian
+-|z ai j ian m u
+-|z ai n a l i
+-|z ai n a l i l e
+-|z ai n i h ao
+-|z ao c an
+-|z ao c an m in
+-|z ao c an y e
+-|z ao c an y in
+-|z ao c an y ue
+-|z ao c an y un
+-|z ao y in
+-|z en m e l an
+-|z en m e l e
+-|z i j ing y ing
+-|z ong sh u
+-|z ong sh u y uan
+-|z ou l e
+-|z ou y i z ou
+-|z ou y in
+-|z ou y in l ai
+-|z ou y in l ang
+-|z ou y in l e
+-|z ou y ing
+-|z ou y ing y an
+-|z ou y ing y uan
+-|z ou y u
+-|z ui j in
+-|z ui j in a
+-|z ui j in l e
+-|z uo d
+-|z uo y ang q u
+-|z uo y ing
+-|z uo y ing q u
+-|zh ao d eng
+-|zh ao y i
+-|zh e j in y i w u
+-|zh e m e l e
+-|zh e y in h ao
+-|zh en d e
+-|zh en d e m a
+-|zh en d e m a l e
+-|zh en d ou
+-|zh en j iang
+-|zh en j ing
+-|zh en j ing l e
+-|zh en x iang
+-|zh i w an l e
+-|zh i y an
+-|zh i y e h a
+-|zh i y in a
+-|zh i y in y ing a
+-|zh i y ing a
+-|zh ou y ang
+-|zh ou y i
+-|zh ou y i a
+-|zh ou y ing
+-|zh ou y ing a
+-|zh ou y ing l e
+mute|ao j in y in
+mute|ao j ing y in
+mute|b u j ing y in
+mute|d e j ing y in
+mute|e j ing y in a
+mute|er j ing y in
+mute|h ao j ian y in
+mute|h ao j ian y ing
+mute|h ao j ing y in
+mute|h ao j ing y in a
+mute|h ao j ing y in d e
+mute|h ao j ing y in y ue
+mute|h ou j ing y in
+mute|j ian j ing y in
+mute|j iang y an
+mute|j iang y an l e
+mute|j iang y in
+mute|j iang y ing
+mute|j in y in b an w o
+mute|j ing y an l ou
+mute|j ing y in a
+mute|j ing y in b a
+mute|j ing y in b an
+mute|j ing y in b ang
+mute|j ing y in b ao
+mute|j ing y in d e
+mute|j ing y in e
+mute|j ing y in g ang
+mute|j ing y in h e
+mute|j ing y in l ao
+mute|j ing y in l ou
+mute|j ing y in l ou a
+mute|j ing y in l ou h e
+mute|j ing y in y i x ia
+mute|j ing y in y i x ia o
+mute|j ing y in y i x iang
+mute|j ing y in y i x iao
+mute|j ing y in z i
+mute|j ing y ing l ou
+mute|j ing y un d e
+mute|j ing y un e
+mute|j ing y un g e
+mute|n a j iang y in
+mute|n i j ing y in a
+mute|p ao j ing y in
+mute|q ian j ing y in
+mute|q ing y in b ai
+mute|q ing y ing l ou
+mute|t a j ian y in
+mute|t a j in y in a
+mute|t a j ing y in
+mute|x ian j ing y in
+mute|x ian j ing y in a
+mute|x ian j ing y in l e
+mute|x ian j ing y in w
+mute|x ian j ing y in w o
+mute|x ian j ing y ing
+mute|x ian q ing y in
+mute|x ian q ing y in l e
+mute|x iang y an
+mute|x iang y in e
+mute|x ing y an l ao
+mute|x ing y in
+mute|x ing y in l e
+mute|x ing y in l ou
+mute|x ing y in l ou h e
+pocket|j in k ou d ai a
+pocket|j in k ou d ai y a
+pocket|k ou d ai m o sh i
+pocket|k ou d ai m o x i
+pocket|k ou d ai m o x u
+pocket|y in k ou d ai a
+rec|AH S OW Y AH NG
+rec|AH S OW Y EH
+rec|AH S OW Y UW
+rec|AH S OW y in b a
+rec|AH TH AO R IH N
+rec|AY S OW y e n ian
+rec|B AH T S OW Y UW
+rec|DH AH S OW Y UW N
+rec|DH AH S OW y in a y i
+rec|DH AH S OW y in b a
+rec|S OW Y AE N
+rec|S OW Y AE Y UW
+rec|S OW Y AE n i
+rec|S OW Y AH NG
+rec|S OW Y EH N IY
+rec|S OW Y UW AY
+rec|S OW Y UW B AE
+rec|S OW Y UW N
+rec|S OW Y UW b an
+rec|S OW Y UW n ian
+rec|S OW y in s ou y in
+rec|S OW y in s ou y ing a
+rec|W AA Z S OW Y IH R
+rec|d ou y in s ao y in
+rec|e s ou y in a y i
+rec|f ou y in
+rec|f ou y in s ao y in
+rec|f ou y in s ou y in
+rec|k ai sh i s ong y in
+rec|k ai sh i s ou y in
+rec|k ai sh i s u y in
+rec|k ai sh i z ou y in
+rec|p ai sh i s ou y in
+rec|p ai x ue s ou y in
+rec|s ao w o y ing y in
+rec|s ao y an
+rec|s ao y an n ian
+rec|s ao y an s ao y an
+rec|s ao y an y an
+rec|s ao y in
+rec|s ao y in n ian
+rec|s ao y in s ao y an
+rec|s ao y in s ao y in
+rec|s ao y in s ou y in
+rec|s ao y in sh ou y in
+rec|s ao y in y
+rec|s ao y ing
+rec|s ao y ing y i
+rec|s ong y in
+rec|s ong y in ai
+rec|s ong y in an
+rec|s ong y in b a
+rec|s ong y in e
+rec|s ong y in s ou y in
+rec|s ong y ing g e
+rec|s ong y un b a
+rec|s ou y an y an
+rec|s ou y e n i
+rec|s ou y e n ian
+rec|s ou y e y e
+rec|s ou y in
+rec|s ou y in a
+rec|s ou y in a y i
+rec|s ou y in ai
+rec|s ou y in b a
+rec|s ou y in b a w
+rec|s ou y in b a w o
+rec|s ou y in b an
+rec|s ou y in b ao
+rec|s ou y in d e
+rec|s ou y in e
+rec|s ou y in h e
+rec|s ou y in l ai
+rec|s ou y in n e
+rec|s ou y in n ian
+rec|s ou y in s ao y in
+rec|s ou y in s ou y in
+rec|s ou y in s ou y in a
+rec|s ou y in y
+rec|s ou y in y e
+rec|s ou y in y un
+rec|s ou y ing g an
+rec|s ou y ing y an
+rec|s ou y ing y e
+rec|s ou y ing y i
+rec|s ou y ing y u
+rec|s ou y ing y un
+rec|s u y in a y i
+rec|s u y in an
+rec|s u y in b a
+rec|s u y in b an
+rec|s u y in b ao y an
+rec|s u y in er
+rec|s u y ing
+rec|s u y ing a y i
+rec|s u y ing an
+rec|s u y ing er
+rec|s uo y in
+rec|s uo y in s ou y in a
+rec|s uo y in sh ou y in a
+rec|s uo y ing
+rec|sh ao y in n ian
+rec|sh ao y in y in
+rec|sh ou y an j ing
+rec|sh ou y an y an
+rec|sh ou y e y in
+rec|sh ou y in d ian
+rec|sh ou y in n e
+rec|sh ou y in n i
+rec|sh ou y in n ian
+rec|sh ou y in s ou y in
+rec|sh ou y in sh ou y in
+rec|sh ou y in y
+rec|sh ou y in y ing
+rec|sh ou y in y un
+rec|sh ou y ing n ian
+rec|t a sh i s ou y in
+rec|t a sh ou y in
+rec|w o s ong y in er y i
+rec|w o sh ou y in
+rec|z ou y in an
+rec|z ou y in b a
+rec|z ou y in b an
+rec|z ou y in s ao y an
+rec|z ou y in s ao y in
+rec|z ou y in s ou y in
+rec|z ou y ing a
+rec|z ou y ing er
+rec|zh ou y in
+send|DH AH S OW ch u
+send|h ao s ong ch u
+send|h ao z eng ch u
+send|k ao s ong ch u
+send|r an h ou s ong ch u
+send|s ong ch e
+send|s ong ch u
+send|s ong ch u b a
+send|s ong ch u b a y
+send|s ong ch u b a y ue
+send|s ong ch u b an
+send|s ong ch u d e
+send|s ong ch u y an
+send|s ong ch u y uan
+send|w o s ong ch u
+send|z ong ch u b an
+x|K AY AH M AY S OW Y UW
+x|K AY AH M AY S OW y in
+x|a j ian y ing
+x|b a j ian n ian
+x|b ian q u x iao h e
+x|b u j in y an
+x|b u j in y in
+x|b u y ang
+x|b u y ao
+x|b u y ao g ei
+x|b u y ao h e
+x|b u y ao h en
+x|b u y ao s ong
+x|b u y ao s ong d e
+x|b u y ao s ong g ei
+x|b u y ao s ong l e
+x|b u y ao s ong y ing
+x|b u y ao s ong y uan
+x|b u y ao t e
+x|b u y ao w ei
+x|b u y ao y e
+x|b u y ao y uan
+x|b u y ao z ui
+x|ch ao q i j ing p ian
+x|d a k ai j ing p ian
+x|d a k ai j ing p ian w
+x|d a k ai j ing p in
+x|d ian y an
+x|f eng j in y ing
+x|g uan b i j ing p ian
+x|g uan d iao j ing p ian e
+x|g uan j in p ian r en
+x|g uan j ing p ian
+x|g uan j ing p ian a
+x|h ai m ai s ou y in
+x|j ian sh i j ing p ian
+x|j ian sh i z i m u
+x|j ian y an
+x|j ian y in
+x|j ian y in a
+x|j ian y in h e
+x|j ian y in l e
+x|j ian y ing
+x|j in y
+x|j in y an d e
+x|j in y an l e
+x|j in y an y uan
+x|j in y e g e
+x|j in y in e
+x|j in y in l e
+x|j in y un a
+x|j in y un d e
+x|j in y un l e
+x|j ing y an d e
+x|j ing y an z i
+x|j ing y in n e
+x|j ing y un
+x|j ing y un l e
+x|j ing y un z i
+x|j u x iao
+x|k ai m ai s ou y in
+x|k ai m ai z ou y in
+x|l u j ing p ian a
+x|l uo j ing p ian a
+x|n a j in y in l e
+x|n a j ing y in
+x|n i q u x iao
+x|p ai m ai s ou y in
+x|q ing y an
+x|q ing zh i l u y ang
+x|q ing zh i l u y ing
+x|q ing zh i l u zh i
+x|q u R AA K n a b ian
+x|q u h e n a b ian
+x|q u h en n a b ian
+x|q u j iao
+x|q u x iang
+x|q u x iao
+x|q u x iao g e
+x|q u x iao h e
+x|q u x iao l e
+x|q ue x iao e
+x|q ue x iao g e
+x|sh ou q i j ing p ian
+x|sh ou q i j ing p ian a
+x|t a j ian n ian
+x|t a j iang y in
+x|t a j in y in l e
+x|t ai m ai s ou y in
+x|t ao j in y an
+x|t ing zh i l u y ang
+x|t ing zh i l u y ing
+x|t ing zh i l u zh i
+x|t ing zh i l u zh i a
+x|x ian sh e j ing p ian
+x|x ian sh i z i m o
+x|x ian sh i z i m u
+x|x ian sh i z i m u a
+x|x ian y e d e
+x|x iang y in d e
+x|x ing y un
+x|x ue x iao
+x|y u q u x iao
+x|zh ou q i j ing p ian
