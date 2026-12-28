@@ -29,13 +29,29 @@ object Ghost {
     private fun wave(t: Float, n: Float = 1f) = sin(2 * PI * t * n).toFloat()
 
     /** age＝出來幾毫秒，left＝還剩幾毫秒（用來淡入淡出）。 */
-    fun draw(cv: Canvas, w: Int, h: Int, text: String, age: Long, left: Long) {
+    fun draw(cv: Canvas, w: Int, h: Int, text: String, age: Long, left: Long, dots: Int = 0, all: Int = 0) {
         val k = w / 480f
         val a = minOf(age / 180f, left / 180f, 1f).coerceIn(0f, 1f)
         val t = (age % LOOP) / LOOP.toFloat()
-        word.color = Color.argb((255 * a).toInt(), 0, 255, 0)
-        word.textSize = 17f * k
-        cv.drawText(text, w / 2f, h - 155f * k, word)
+        val cut = text.indexOf('\n')
+        if (cut < 0) {
+            word.color = Color.argb((255 * a).toInt(), 0, 255, 0)
+            word.textSize = 17f * k
+            cv.drawText(text, w / 2f, h - 155f * k, word)
+        } else {
+            // 0.46.0 練習（JJ 12-28 09:13 看過圖說「這個好，可以」）：上面小字、中間大字、一排點，小幽靈在下面
+            word.color = Color.argb((158 * a).toInt(), 0, 255, 0)
+            word.textSize = 17f * k
+            cv.drawText(text.substring(0, cut), w / 2f, h - 228f * k, word)
+            val big = text.substring(cut + 1)
+            word.color = Color.argb((255 * a).toInt(), 0, 255, 0)
+            word.textSize = 28f * k
+            val wide = word.measureText(big)
+            if (wide > w - 36f * k) word.textSize = 28f * k * (w - 36f * k) / wide
+            cv.drawText(big, w / 2f, h - 190f * k, word)
+            stroke.strokeWidth = 1.6f * k; stroke.color = col(a); fill.color = col(a)
+            for (i in 0 until all) cv.drawCircle(w / 2f + (i - (all - 1) / 2f) * 17f * k, h - 166f * k, 4.2f * k, if (i < dots) fill else stroke)
+        }
         cv.save()
         cv.translate(w / 2f, h - 120f * k)
         cv.scale(k, k)
