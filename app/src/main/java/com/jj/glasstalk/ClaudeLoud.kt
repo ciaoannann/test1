@@ -58,6 +58,12 @@ object ClaudeLoud {
                 val p = root("dumpsys audio | grep 'AudioPlaybackConfiguration'").lines().filter { it.contains("u/pid:$uid/") }.distinct()
                 val live = p.filter { it.contains("state:started") }
                 next = (live.ifEmpty { p }).firstNotNullOfOrNull { Regex("sessionId:(\\d+)").find(it)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { n -> n > 0 } } ?: 0
+                // 0.99.51：12-29 07:54 實際看到 Claude 用的是 AAudio 那一種，上面那裡不寫編號（-1）。混音那邊還是有給它編號，用行程號碼去找
+                if (next == 0) Regex("u/pid:$uid/(\\d+)").find((live.ifEmpty { p }).firstOrNull().orEmpty())?.groupValues?.get(1)?.let { pid ->
+                    val rows = Regex("(?m)^.*?\\b(yes|no)\\s+$pid\\s+(\\d+)\\s.*$").findAll(root("dumpsys media.audio_flinger")).toList()
+                    next = (rows.firstOrNull { it.groupValues[1] == "yes" } ?: rows.firstOrNull())?.groupValues?.get(2)?.toIntOrNull() ?: 0
+                    if (next != on && (next == 0 || next != bad)) log("混音那邊找到 ${rows.size} 條，用 $next：" + rows.firstOrNull()?.value.orEmpty().replace(Regex("\\s+"), " ").trim().take(200))
+                }
                 if ((next != on || fx == null) && (next == 0 || next != bad)) {
                     log("Claude 有 ${p.size} 條聲音，正在放 ${live.size} 條，編號 $next：" + (live.ifEmpty { p }).firstOrNull().orEmpty().replace(Regex("\\s+"), " ").trim().take(260))
                     if (next != 0) log("加大以前：" + power(next))
