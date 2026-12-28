@@ -266,6 +266,9 @@ object HelperLink {
     }
     /** 練習、測試：聽到的每一句只送「音」回來，不當口令。做完由 ear() 換回平常的樣子。 */
     fun earTeach(keep: Boolean) { earOn = true; send(if (keep) "EAR TEACH KEEP" else "EAR TEACH") }
+    /** 0.99.24：即時看收音（小幫手 0.51.0 起）。 */
+    fun canLive() = out != null && helperAtLeast(0, 51)
+    fun earLive() { earOn = true; send("EAR TEACH LIVE") }
     @Volatile var earOn = false
         private set
     fun canRestEar() = out != null && helperAtLeast(0, 34)
@@ -288,7 +291,8 @@ object HelperLink {
         val want = two()
         if (want == shared && !force) return
         shared = want
-        send("EAR SHARE ${if (want) 1 else 0}")
+        // 0.99.24：只選第二個的時候叫眼鏡完全不要跑模型（2），兩個都聽才兩邊都認（1）
+        send("EAR SHARE ${if (!want) 0 else if (Prefs.earModel == 1 && helperAtLeast(0, 51)) 2 else 1}")
         Ear2.live = want && earOn
         val c = appCtx ?: return
         if (want && earOn) uiPost { Ear2.open(c) } else if (!want) uiPost { Ear2.later() }
@@ -305,7 +309,10 @@ object HelperLink {
     private fun gotEar2(l: String) {
         val p = l.split(' ', limit = 7)
         if (p.size < 7 || !earOn || EarTeach.on) return
-        val one = p[1]; val info = "${p[2]} ${p[3]}"; val sound = p[6]
+        // ~＝眼鏡沒有認（只收音），long＝太長，只送了開頭
+        val one = if (p[1] == "~" || p[1] == "long") "-" else p[1]
+        val cut = p[1] == "long"; val id = p[4].substringAfter("id=", "").toIntOrNull()
+        val info = "${p[2]} ${p[3]}" + (if (cut) " 太長只看開頭" else ""); val sound = p[6]
         val mode = Prefs.earModel
         // 兩個都聽：眼鏡上的已經認到，就不用等手機
         if (mode != 1 && one != "-") { DiagLog.add("聽一句", "眼鏡上的認到 $one $info $sound"); doCode(one); return }
@@ -313,11 +320,13 @@ object HelperLink {
         ui.post {
             appCtx?.let { if (!Ear2.opened && Ear2.usable(it)) Ear2.open(it) }
             Ear2.ask(pcm, 1_500L) { r ->
-                val two = r?.let { Ear2.cmd(it) }
+                val two = r?.let { Ear2.cmd(it) }?.takeIf { !cut || it == "msg" }
                 // 只有認成口令的才寫聽到的字；傳訊息的內容不寫；別的話一個字都不記
                 val words = if (r == null || two == null || two == "msg") "" else " [${Ear2.face(r)}]"
                 when {
-                    r == null -> { if (one != "-") { DiagLog.add("聽一句", "第二個模型沒有回答，用眼鏡上的：$one $info $sound"); doCode(one) } else DiagLog.add("聽一句", "第二個模型沒有回答 $info") }
+                    r == null -> { if (one != "-") { DiagLog.add("聽一句", "第二個模型沒有回答，用眼鏡上的：$one $info $sound"); doCode(one) }
+                        else if (id != null && !cut) { DiagLog.add("聽一句", "第二個模型沒有回答，叫眼鏡自己認這一句 $info"); send("EAR SELF $id") }
+                        else DiagLog.add("聽一句", "第二個模型沒有回答 $info") }
                     two != null -> { DiagLog.add("聽一句", "第二個模型認到 $two $info ${Ear2.ms} 毫秒$words" + (if (one == two) "" else "（眼鏡上的：${if (one == "-") "沒認到" else one}）")); doCode(two) }
                     one != "-" -> DiagLog.add("聽一句", "眼鏡上的認成 $one，第二個說不是口令，不做 $info $sound")
                     sound != "[]" -> { DiagLog.add("聽一句", "near $info $sound"); try { EarLearn.near(sound.trim('[', ']')) } catch (_: Throwable) {} }

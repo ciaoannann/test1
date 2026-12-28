@@ -30,6 +30,13 @@
             android:textSize="28sp"
             android:textStyle="bold" />
 
+        <com.jj.glasstalk.LevelView
+            android:id="@+id/teach_level"
+            android:layout_width="match_parent"
+            android:layout_height="92dp"
+            android:layout_marginTop="12dp"
+            android:visibility="gone" />
+
         <TextView
             android:id="@+id/tv_teach_note"
             android:layout_width="match_parent"
@@ -55,6 +62,13 @@
             android:layout_height="64dp"
             android:text="測試：按了講一句"
             android:textSize="20sp" />
+
+        <Button
+            android:id="@+id/btn_teach_live"
+            android:layout_width="match_parent"
+            android:layout_height="64dp"
+            android:text="即時看收音：現在算不算有人講話"
+            android:textSize="18sp" />
 
         <TextView
             android:id="@+id/tv_teach_two"

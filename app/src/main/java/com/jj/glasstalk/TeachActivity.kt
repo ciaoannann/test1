@@ -37,6 +37,8 @@ class TeachActivity : Activity() {
     private lateinit var btnTwo: Button
     private lateinit var tvTwo: TextView
     private lateinit var btnModel: Button
+    private lateinit var btnLive: Button
+    private lateinit var level: LevelView
     private val items = LinkedHashMap<String, Button>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -59,6 +61,9 @@ class TeachActivity : Activity() {
         btnNear = findViewById(R.id.btn_teach_near)
         btnTwo = findViewById(R.id.btn_teach_two)
         tvTwo = findViewById(R.id.tv_teach_two)
+        btnLive = findViewById(R.id.btn_teach_live)
+        level = findViewById(R.id.teach_level)
+        btnLive.setOnClickListener { scroll.scrollTo(0, 0); EarTeach.startLive() }
         btnModel = findViewById(R.id.btn_teach_model)
         btnModel.setOnClickListener { EarPick.ask(this) { draw() } }
         btnTwo.setOnClickListener { Ear2.fetch(this); draw() }
@@ -90,12 +95,14 @@ class TeachActivity : Activity() {
         super.onStart()
         EarTeach.onChange = { runOnUiThread { draw() } }
         Ear2.onChange = { runOnUiThread { draw() } }
+        EarTeach.onLive = { if (EarTeach.live) { tvBig.text = EarTeach.liveState(); level.set(EarTeach.liveDb, EarTeach.liveGate, EarTeach.liveV, EarTeach.liveTalk) } }
         draw()
     }
 
     override fun onStop() {
         EarTeach.onChange = null
         Ear2.onChange = null
+        EarTeach.onLive = null
         EarClips.stop()
         EarTeach.stop("離開這一頁了")
         super.onStop()
@@ -108,7 +115,13 @@ class TeachActivity : Activity() {
         val idle = if (on || ask) View.GONE else View.VISIBLE
         tvTop.text = EarTeach.top
         tvBig.text = EarTeach.big.ifEmpty { "點一句，念三次" }
-        tvNote.text = EarTeach.note
+        val live = EarTeach.live
+        tvNote.text = if (live && EarTeach.seen.isNotEmpty()) EarTeach.seen.joinToString("\n\n") { it.at + "　" + it.head + "\n→ " + it.tail } else EarTeach.note
+        level.visibility = if (live) View.VISIBLE else View.GONE
+        if (live) { btnTest.visibility = View.GONE; btnTalk.visibility = View.GONE; btnLive.visibility = View.GONE; btnNear.visibility = View.GONE; btnTwo.visibility = View.GONE
+            btnModel.visibility = View.GONE; tvTwo.visibility = View.GONE; list.visibility = View.GONE; btnStop.visibility = View.VISIBLE; btnPlay.visibility = View.GONE; btnWipe.visibility = View.GONE; btnForget.visibility = View.GONE
+            btnYes.visibility = View.GONE; btnNo.visibility = View.GONE; if (EarTeach.seen.isNotEmpty()) tvBig.text = EarTeach.liveState(); return }
+        btnLive.visibility = idle
         btnTest.visibility = idle
         btnTalk.visibility = idle
         val near = EarTeach.nearCount()

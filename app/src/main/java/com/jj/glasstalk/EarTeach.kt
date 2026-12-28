@@ -112,12 +112,12 @@ object EarTeach {
         test = testOnly
         done = 0; blank = 0; good = 0; said = 0; ready = false
         startAt = now(); lastAt = startAt; holdUntil = 0L; shownAt = 0L
-        DiagLog.add("練習", if (testOnly) "測試：開始，請小幫手聽一句" else "錄「${ITEMS[word]}」：開始，$EACH 次")
+        DiagLog.add("練習", if (live) "即時看收音：開始" else if (testOnly) "測試：開始，請小幫手聽一句" else "錄「${ITEMS[word]}」：開始，$EACH 次")
         page("", "準備中", "等兩三秒，看到「請說」再講")
         EarClips.newRound(); clip = null; tries.clear(); dotsOn = false
         relist = null
         HelperLink.appCtx?.let { Ear2.open(it) }
-        HelperLink.earTeach(!talk)
+        if (live) HelperLink.earLive() else HelperLink.earTeach(true)
         main.postDelayed(tick, 500L)
     }
 
@@ -173,10 +173,79 @@ object EarTeach {
     private val talkBad = ArrayList<String>()
     private const val TALK_MS = 30_000L
 
+    // 0.99.24「即時看收音」（JJ 12-28 11:20「你也做一個即時測試的模式，讓我點下去之後就知道現在小幫手的收音狀況」「我想知道小幫手什麼時候會當做人聲，什麼時候會當做沒有人聲」）：
+    // 現在多大聲、過不過得了門檻、像不像人在講話，每一段送不送、為什麼。聽成什麼字只顯示在這一頁，不存、不寫進紀錄。口令不動作。
+    class Seen(val at: String, val head: String, var tail: String)
+    var live = false
+        private set
+    var liveDb = -90; private set
+    var liveGate = -58; private set
+    var liveV = 0; private set
+    var liveTalk = false; private set
+    val seen = ArrayDeque<Seen>()
+    var onLive: (() -> Unit)? = null
+    private const val LIVE_MS = 180_000L
+    private var human = 0; private var noise = 0; private var skipped = 0
+
+    fun startLive() {
+        if (on) return
+        if (!HelperLink.canLive()) { page("", "現在不能看", "小幫手沒連上，或還是舊版"); return }
+        queue.clear(); live = true; seen.clear(); human = 0; noise = 0; skipped = 0; liveDb = -90; liveV = 0; liveTalk = false
+        begin(null, false)
+        if (!on) live = false
+    }
+
+    fun liveState() = if (!liveTalk) "安靜" else if (liveV >= 50) "有人在講話" else "有聲音，不像人聲"
+    private val LIVE = Regex("^teach live db=(-?\\d+) gate=(-?\\d+) talk=(\\d) v=(\\d+)$")
+    private val SEG = Regex("^teach seg (ok|long|short) db=(-?\\d+)(?: len=(\\d+))?(?: v=(-?\\d+))?(?: as=(\\S+) \\[(.*)])?$")
+
+    private fun liveLine(l: String) {
+        LIVE.matchEntire(l)?.let { m ->
+            liveDb = m.groupValues[1].toInt(); liveGate = m.groupValues[2].toInt(); liveTalk = m.groupValues[3] == "1"
+            // 分數跳得快，往下掉的時候慢一點，眼睛才看得到
+            liveV = maxOf(m.groupValues[4].toInt(), if (liveTalk) liveV - 12 else 0)
+            try { onLive?.invoke() } catch (_: Throwable) {}
+            return
+        }
+        val m = SEG.matchEntire(l) ?: return
+        val pcm = clip; clip = null
+        val db = m.groupValues[2].toInt(); val v = m.groupValues[4].toIntOrNull() ?: -1
+        val at = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+        val sec = m.groupValues[3].toIntOrNull()?.let { "%.1f 秒".format(it / 10f) }
+        when (m.groupValues[1]) {
+            "short" -> { skipped++; row(Seen(at, "太短", "沒有拿去認")); DiagLog.add("即時收音", "太短 $db 分貝，不認") }
+            "long" -> { skipped++; row(Seen(at, "太長　" + (if (v >= 50) "是人聲" else "不像人聲"), "超過四秒半，只看開頭是不是「傳訊息」")); DiagLog.add("即時收音", "太長 $db 分貝，人聲 $v") }
+            else -> {
+                if (v >= 50) human++ else noise++
+                val s = Seen(at, listOfNotNull(sec, short(db), (if (v >= 50) "是人聲" else "不像人聲") + "（$v 分）").joinToString("　"), "認認看…")
+                row(s)
+                fun done(words: String?, c: String?) {
+                    s.tail = (if (words.isNullOrEmpty()) "聽不出字" else "聽成「$words」") + "　" + (if (c == null) "不是口令，丟掉" else "口令：「${NAMES[c] ?: c}」")
+                    DiagLog.add("即時收音", "${sec.orEmpty()} $db 分貝，人聲 $v，" + (if (words.isNullOrEmpty()) "聽不出字" else if (c == null) "不是口令" else "口令 $c"))
+                    try { onChange?.invoke() } catch (_: Throwable) {}
+                }
+                val one = m.groupValues[5]; val my = run
+                val sound = nice(m.groupValues[6].trim())
+                if (pcm == null) done(sound, one.takeIf { it != "-" && it != "~" })
+                else Ear2.ask(bytes(pcm)) { r -> if (my == run) { if (r == null) done(sound, one.takeIf { it != "-" && it != "~" }) else done(Ear2.face(r), Ear2.cmd(r)) } }
+            }
+        }
+    }
+
+    private fun row(s: Seen) { seen.addFirst(s); while (seen.size > 6) seen.removeLast(); try { onChange?.invoke() } catch (_: Throwable) {} }
+
     fun startTalk() { if (on) return; queue.clear(); talk = true; talkN = 0; talkBad.clear(); begin(null, false); if (!on) talk = false }
 
-    private fun talked(code: String, f: String, long: Boolean, db: Int) {
+    private fun talked(code: String, f: String, long: Boolean, db: Int, pcm: String?) {
         talkN++
+        // 0.99.24：第二個模型也要檢查。聽到的字不顯示、不存，只看有沒有被當成口令
+        if (!long && pcm != null) { val my = run
+            Ear2.ask(bytes(pcm)) { r -> val c = r?.let { Ear2.cmd(it) }
+                if (c != null && my == run && talk) {
+                    DiagLog.add("練習", "平常講話，第二個模型當成「${NAMES[c] ?: c}」$db 分貝")
+                    talkBad.add("第二個模型當成「${NAMES[c] ?: c}」")
+                    page("隨便聊，不要講口令", "聽了 $talkN 句", "亂認了：" + talkBad.joinToString("、")); lens()
+                } } }
         if (!long && code != "-") {
             val mine = EarLearn.all()[f] == code || (code == "hey" && EarLearn.all()[f] == "hey")
             if (mine) EarLearn.remove(f)
@@ -196,7 +265,7 @@ object EarTeach {
 
     /** 練習的時候，每一句的聲音會比「聽成什麼」早一點到。 */
     @Volatile private var clip: String? = null
-    fun clip(b64: String) { if (on && !talk) clip = b64 }
+    fun clip(b64: String) { if (on) clip = b64 }
 
     /** 小幫手送來的，不在主執行緒。 */
     fun heard(l: String) { main.post { hear(l) } }
@@ -204,6 +273,7 @@ object EarTeach {
     private fun hear(l: String) {
         if (!on) return
         if (l.startsWith("on load=")) { ready = true; lastAt = now(); lastTalk = lastAt; ask(); return }
+        if (live && l.startsWith("teach ")) { liveLine(l); return }
         if (l.startsWith("ERR") || l.startsWith("limit")) { finish("沒有做成", "小幫手開不了麥克風", l.take(60)); return }
         val m = LINE.matchEntire(l) ?: return
         val long = m.groupValues[1].isNotEmpty()
@@ -232,7 +302,7 @@ object EarTeach {
             return
         }
         val f = EarLearn.fold(sound)
-        if (talk) { talked(code, f, long, db); return }
+        if (talk) { talked(code, f, long, db, pcm); return }
         if (voice && !long && END.matches(f) && !(word == "recoff" && f.startsWith("t ing"))) { DiagLog.add("練習", "他說結束 [$sound]"); offer = emptyList(); finish("練習", "結束了", ""); return }
         if (asking) {
             when {
@@ -248,7 +318,9 @@ object EarTeach {
         DiagLog.add("練習", "「$name」 ${done + 1}/$EACH ${if (ok) "認到" else "沒認到"} as=$code $db 分貝 [$sound]")
         if (code == "-" && sound.isNotEmpty()) { val k = word to EarLearn.fold(sound); miss[k] = (miss[k] ?: 0) + 1 }
         // 完全聽不出字的最多重來兩次，第三次就算一次，不要一直卡在同一句
-        if (sound.isEmpty() && blank < 2) { blank++; show("沒聽清楚，再說一次", name); return }
+        // 0.99.24：聲音像人在講話、第二個模型也開著，就算一次，讓它也聽聽看（12-28 11:03 有一次眼鏡聽不出字就跳過了）
+        val v = Regex(" v=(\\d+)$").find(l)?.groupValues?.get(1)?.toIntOrNull() ?: -1
+        if (sound.isEmpty() && blank < 2 && !(v >= 50 && pcm != null && Ear2.opened)) { blank++; show("沒聽清楚，再說一次", name); return }
         blank = 0
         said++; if (ok) good++
         if (pcm != null) HelperLink.appCtx?.let { c -> try { EarClips.save(c, name, said, ok, pcm) } catch (e: Throwable) { DiagLog.error("練習", "存錄音出錯", e) } }
@@ -382,7 +454,7 @@ object EarTeach {
 
     private fun loud(db: Int) = when { db >= -25 -> "大小聲：夠大聲（$db）"; db >= -35 -> "大小聲：有點小聲（$db）"; else -> "大小聲：很小聲（$db）" }
 
-    private fun ask() = if (talk) { page("隨便聊，不要講口令", "三十秒", "講什麼都可以，看會不會被當成口令"); lens() } else if (test) show("請說", "隨便一句口令") else show("請說", ITEMS[word].orEmpty())
+    private fun ask() = if (live) page("現在這樣", "安靜", "講話、拍手、開水龍頭都可以，看它怎麼分。口令不會動作。") else if (talk) { page("隨便聊，不要講口令", "三十秒", "講什麼都可以，看會不會被當成口令"); lens() } else if (test) show("請說", "隨便一句口令") else show("請說", ITEMS[word].orEmpty())
 
     private val tick = object : Runnable {
         override fun run() {
@@ -392,11 +464,12 @@ object EarTeach {
                 !HelperLink.canTeach() -> { finish("停了", "跟眼鏡斷線了", "等它連回來再按一次"); return }
                 !ready && t - startAt > READY_MS -> { finish("沒有做成", "小幫手沒有開始聽", "再按一次試試"); return }
                 asking && t - lastAt > ANSWER_MS -> { offer = emptyList(); finish("沒聽到回答", "這句先不加", ""); return }
+                ready && live && t - lastTalk > LIVE_MS -> { finish("停了", "看滿三分鐘了", ""); return }
                 ready && talk && t - lastTalk > TALK_MS -> { talkEnd(); return }
-                ready && test && !talk && t - lastAt > ASK_MS -> { DiagLog.add("練習", "測試結果：${ASK_MS / 1000} 秒都沒聽到有人講話"); finish("沒聽到", "沒聽到有人講話", "靠近一點、大聲一點，再按一次"); return }
+                ready && test && !talk && !live && t - lastAt > ASK_MS -> { DiagLog.add("練習", "測試結果：${ASK_MS / 1000} 秒都沒聽到有人講話"); finish("沒聽到", "沒聽到有人講話", "靠近一點、大聲一點，再按一次"); return }
                 ready && !test && t - lastAt > IDLE_MS -> { finish("停了", "四十五秒沒聽到你講話", "想繼續就再按一次"); return }
             }
-            if (ready && t - shownAt > 8_000L) lens()      // 鏡片上那一頁快到時間了，續一下
+            if (ready && !live && t - shownAt > 8_000L) lens()      // 鏡片上那一頁快到時間了，續一下
             main.postDelayed(this, 500L)
         }
     }
@@ -419,12 +492,15 @@ object EarTeach {
         ready = false
         asking = false
         talk = false
+        val was = live
+        live = false
+        if (was) DiagLog.add("即時收音", "結束：是人聲 $human 段，不像人聲 $noise 段，太短或太長 $skipped 段")
         queue.clear()
         main.removeCallbacks(tick)
         DiagLog.add("練習", "結束：$t，$b")
         try { end?.invoke() } catch (e: Throwable) { DiagLog.error("練習", "做完要恢復的時候出錯", e) }
-        page(t, b, n)
-        HelperLink.ghostPage(t, b.take(14), 0, 0, 4_000L)
+        page(t, b, if (was && n.isEmpty()) "是人聲 $human 段，不像人聲 $noise 段，太短或太長 $skipped 段" + seen.joinToString("") { "\n\n" + it.at + "　" + it.head + "\n→ " + it.tail } else n)
+        if (!was) HelperLink.ghostPage(t, b.take(14), 0, 0, 4_000L)
         Ear2.later()
     }
 

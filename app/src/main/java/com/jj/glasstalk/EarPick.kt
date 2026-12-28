@@ -29,7 +29,7 @@ object EarPick {
         }
         Prefs.earModel = i
         DiagLog.add("第二個模型", "聽口令改用：" + NAMES[i])
-        HelperLink.share()
+        HelperLink.share(true)
         android.widget.Toast.makeText(a, say, android.widget.Toast.LENGTH_LONG).show()
     }
 }
