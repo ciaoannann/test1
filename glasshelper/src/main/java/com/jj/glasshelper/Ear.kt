@@ -60,7 +60,8 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
         private const val WANT_DB = -15.0
         // 0.52.0（JJ 12-28 11:52「周圍很大聲，卻沒有傳到手機的，有嗎？」）：四周一直吵的時候，看大小聲切不出他的話。
         // 電腦上用真的引擎、風、火車、雨聲疊口令（他的聲音比四周大 5 到 15 分貝）：看大小聲 516 次切出 131 次，改聽像不像人聲 407 次；
-        // 噪音本身一次都沒有被當成口令。所以最近兩秒最安靜的那一下都還超過 -50 分貝，就算很吵，改用人聲判斷；低於 -54 再換回來。
+        // 噪音本身一次都沒有被當成口令。所以最近五秒最安靜的那一下都還超過 -50 分貝，就算很吵，改用人聲判斷；最近兩秒有低於 -54 再換回來。
+        // 0.52.1：本來是兩秒，可是有人連續講兩秒沒停也會被當成很吵，一分鐘白換好幾次（12-28 12:12 的紀錄），改五秒。
         // 安靜的地方完全照舊。旁邊有人一直講話的，人聲判斷分不出是誰，還是靠他比較大聲（JUMP_DB、DROP_DB）。
         private const val NOISY_ON = -50.0
         private const val NOISY_OFF = -54.0
@@ -226,10 +227,11 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
                 topDb = max(topDb, db)
                 floor = if (db < floor) floor * 0.7 + db * 0.3 else min(floor + 0.15, db)
                 val gate = max(-58.0, floor + 12)
-                hist.addLast(db); if (hist.size > 20) hist.removeFirst()
-                ambient = if (hist.size == 20) hist.min() else -120.0
+                hist.addLast(db); if (hist.size > 50) hist.removeFirst()
+                ambient = if (hist.size == 50) hist.min() else -120.0
+                val lull = hist.takeLast(20).min()
                 if (!noisy && ambient > NOISY_ON && stream() != null) { noisy = true; if (lv == null) stream()?.reset(); say("EAR noisy on at=${(now - t0) / 1000}s amb=${ambient.toInt()}") }
-                else if (noisy && ambient < NOISY_OFF && !talking) { noisy = false; say("EAR noisy off at=${(now - t0) / 1000}s amb=${ambient.toInt()}") }
+                else if (noisy && lull < NOISY_OFF && !talking) { noisy = false; say("EAR noisy off at=${(now - t0) / 1000}s amb=${lull.toInt()}") }
                 if (noisy) noisyN++
                 val sv = if (noisy || lv != null) try { stream()?.feed(f) ?: 0 } catch (_: Throwable) { 0 } else 0
                 if (lv != null) {
