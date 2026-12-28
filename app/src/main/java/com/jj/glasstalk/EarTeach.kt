@@ -151,8 +151,8 @@ object EarTeach {
     }
 
     /** 鏡片上面那一行小字。 */
-    private fun line(t: Try) = (if (t.ok) "✓ " else "✗ ") + t.sound.ifEmpty { "聽不出字" }.take(if (t.two == null) 24 else 15) +
-        (t.two?.let { "　" + (if (t.twoOk) "✓ " else "✗ ") + it.ifEmpty { "聽不出字" }.take(8) } ?: "")
+    private fun line(t: Try) = (if (t.ok) "對　" else "錯　") + t.sound.ifEmpty { "聽不出字" }.take(if (t.two == null) 24 else 18).trim() +
+        (t.two?.let { "　　第二個：" + (if (t.twoOk) "對　" else "錯　") + it.ifEmpty { "聽不出字" }.take(7) } ?: "")
     /** 做完停在結果那一頁的時候，第二個答案晚到要怎麼重寫下面的字。 */
     private var relist: (() -> String)? = null
 
