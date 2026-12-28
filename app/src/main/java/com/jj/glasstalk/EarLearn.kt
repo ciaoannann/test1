@@ -53,6 +53,29 @@ object EarLearn {
 
     fun clear() = save(emptyMap())
 
+    // 0.99.21（JJ 12-28 10:21「讓我每一次講都有價值」）：平常喊了、很像口令卻沒認到的，小幫手本來就會把音送回來寫紀錄（near）。
+    // 這裡把它們存起來，他打開聽力那一頁就問要不要加。只有音，沒有聲音檔。
+    fun near(sound: String) {
+        val f = fold(sound)
+        if (f.isBlank() || all().containsKey(f)) return
+        val m = nears(); m[f] = (m[f] ?: 0) + 1
+        Prefs.earNear = m.entries.toList().takeLast(60).joinToString("\n") { "${it.value}|${it.key}" }
+    }
+
+    private fun nears(): LinkedHashMap<String, Int> {
+        val m = LinkedHashMap<String, Int>()
+        for (l in Prefs.earNear.lines()) { val p = l.split('|'); if (p.size == 2 && p[1].isNotBlank()) m[p[1]] = p[0].toIntOrNull() ?: 1 }
+        return m
+    }
+
+    fun nearClear() { Prefs.earNear = "" }
+
+    /** 可以加的：最像哪一句、音、幾次。檢查跟錄音的一樣，另外一定要像，不管講過幾次。 */
+    fun nearOffer(ctx: Context): List<Triple<String, String, Int>> = nears().entries.mapNotNull { (f, n) ->
+        val best = LIKE.entries.map { (c, l) -> c to l.minOf { far(it.split(' '), f.split(' ')) } }.minByOrNull { it.second } ?: return@mapNotNull null
+        if (best.second > 0.45 || no(ctx, best.first, f, 1) != null) null else Triple(best.first, f, n)
+    }
+
     fun remove(f: String) { val m = all(); if (m.remove(f) != null) save(m) }
 
     // 0.99.21：成績簿。一行一輪「月日 時分|哪一句|認到|講了|平均分貝|四周分貝」，留最近 400 輪

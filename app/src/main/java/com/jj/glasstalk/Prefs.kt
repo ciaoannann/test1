@@ -327,6 +327,11 @@ object Prefs {
         get() = sp.getString("ear_learned", "") ?: ""
         set(v) = sp.edit().putString("ear_learned", v).apply()
 
+    /** 0.99.21：平常用的時候很像口令、卻沒認到的音，一行一種「次數|音」。見 EarLearn.near。 */
+    var earNear: String
+        get() = sp.getString("ear_near", "") ?: ""
+        set(v) = sp.edit().putString("ear_near", v).apply()
+
     /** 0.99.21：練習的成績簿，見 EarLearn.rows。前面十行是 12-28 早上兩輪的成績，從紀錄抄下來的（四周多吵那時候沒有記，寫 0）。 */
     var earLast: String
         get() = sp.getString("ear_rows", EAR_ROWS) ?: ""

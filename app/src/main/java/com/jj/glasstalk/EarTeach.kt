@@ -96,7 +96,7 @@ object EarTeach {
         if (on) return
         voice = byVoice; asking = false
         val testOnly = code == null
-        offer = emptyList(); miss.clear()
+        offer = emptyList(); miss.clear(); fromNear = false
         if (code != null) word = code
         val b = begin
         on = true
@@ -285,11 +285,34 @@ object EarTeach {
         }, 1_600L)
     }
 
+    // 平常用的時候沒認到的那些，拿出來問
+    private var fromNear = false
+    fun nearCount(): Int { val c = HelperLink.appCtx ?: return 0; return try { EarLearn.nearOffer(c).size } catch (_: Throwable) { 0 } }
+    fun askNear() {
+        val c = HelperLink.appCtx ?: return
+        if (on) return
+        val l = EarLearn.nearOffer(c)
+        if (l.isEmpty()) return
+        EarClips.newRound()
+        fromNear = true
+        offer = l.map { it.first to it.second }
+        DiagLog.add("練習", "拿平常沒認到的 ${l.size} 種問他")
+        page("平常喊了沒反應的", "要加進去嗎？", l.joinToString("\n") { "像「${NAMES[it.first]}」　${it.second}　${it.third} 次" } + "\n不確定就按「不要」，會從這裡拿掉。")
+    }
+
     /** 他按了「加進去」或「不要」。 */
     fun answer(yes: Boolean) {
         val o = offer
         if (o.isEmpty() || on) return
         offer = emptyList()
+        if (fromNear) {
+            fromNear = false
+            EarLearn.nearClear()
+            if (yes) { EarLearn.add(o); HelperLink.learn() }
+            DiagLog.add("練習", "平常沒認到的：" + (if (yes) "加進去了 " else "他說不要 ") + o.joinToString("；") { "${NAMES[it.first]} [${it.second}]" })
+            page(if (yes) "加好了" else "", if (yes) "多學了 ${o.size} 種" else "沒有加", "")
+            return
+        }
         if (!yes) { DiagLog.add("練習", "他說這次不加，這一輪的錄音刪掉 ${EarClips.dropRound()} 個"); page("", "這次不算", "沒有加任何東西。想重錄就再點一次"); return }
         EarLearn.add(o)
         HelperLink.learn()

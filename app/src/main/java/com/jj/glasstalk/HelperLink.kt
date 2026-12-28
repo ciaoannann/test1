@@ -291,6 +291,7 @@ object HelperLink {
     private fun gotEar(l: String) {
         if (EarTeach.on) { if (!l.startsWith("teach")) DiagLog.add("聽一句", l.take(160)); EarTeach.heard(l); return }
         DiagLog.add("聽一句", l.take(160))
+        if (l.startsWith("near ")) try { EarLearn.near(l.substringAfter('[', "").substringBeforeLast(']')) } catch (_: Throwable) {}
         // 小幫手自己停了（聽滿一小時、或麥克風出錯）：記下來，還需要聽的話 awayTick 會再叫它
         if (l.startsWith("limit") || l.startsWith("ERR")) earOn = false
         if (l.startsWith("hit") && earOn) try { onEar?.invoke() } catch (_: Throwable) {}
