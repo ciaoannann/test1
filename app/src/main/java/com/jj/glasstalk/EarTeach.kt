@@ -132,8 +132,16 @@ object EarTeach {
     private var dotsOn = false
 
     private fun heardList() = tries.withIndex().joinToString("\n") { (i, t) ->
-        "${i + 1}　" + (if (t.ok) "✓" else "✗") + "　" + t.sound.ifEmpty { "（聽不出字）" } + (if (!t.ok && t.got.isNotEmpty()) "　當成「${t.got}」" else "") + "　" + short(t.db) +
+        "${i + 1}　" + (if (t.ok) "✓" else "✗") + "　" + nice(t.sound).ifEmpty { "（聽不出字）" } + (if (!t.ok && t.got.isNotEmpty()) "　當成「${t.got}」" else "") + "　" + short(t.db) +
             (t.two?.let { "\n　　第二個　" + (if (t.twoOk) "✓" else "✗") + "　" + it.ifEmpty { "（聽不出字）" } } ?: "") }
+
+    private val HEAD = setOf("b", "p", "m", "f", "d", "t", "n", "l", "g", "k", "h", "j", "q", "x", "zh", "ch", "sh", "r", "z", "c", "s", "y", "w")
+    /** 給人看的拼音：聲母跟韻母接起來（sh ōu y īn → shōu yīn），英文的音把數字拿掉。 */
+    private fun nice(s: String): String {
+        val b = StringBuilder()
+        for (t in s.split(' ')) { if (t.isEmpty()) continue; b.append(t.trimEnd('0', '1', '2')); if (t !in HEAD) b.append(' ') }
+        return b.toString().trim()
+    }
 
     private fun bytes(b64: String) = android.util.Base64.decode(b64, android.util.Base64.NO_WRAP)
 
@@ -151,7 +159,7 @@ object EarTeach {
     }
 
     /** 鏡片上面那一行小字。 */
-    private fun line(t: Try) = (if (t.ok) "對　" else "錯　") + t.sound.ifEmpty { "聽不出字" }.take(if (t.two == null) 24 else 18).trim() +
+    private fun line(t: Try) = (if (t.ok) "對　" else "錯　") + nice(t.sound).ifEmpty { "聽不出字" }.take(if (t.two == null) 24 else 18).trim() +
         (t.two?.let { "　　第二個：" + (if (t.twoOk) "對　" else "錯　") + it.ifEmpty { "聽不出字" }.take(7) } ?: "")
     /** 做完停在結果那一頁的時候，第二個答案晚到要怎麼重寫下面的字。 */
     private var relist: (() -> String)? = null
@@ -394,7 +402,16 @@ object EarTeach {
     }
 
     /** 他按「停止」、離開那一頁、電話來了、去 Rokid 那邊。 */
-    fun stop(why: String) { if (on) finish("停了", why, "") }
+    fun stop(why: String) {
+        if (!on) return
+        // 中途停掉，念過的也記一筆，不要白念（12-28 10:32 念「去 Rokid 那邊」把 Rokid 助理叫醒，兩次都沒算到）
+        if (!test && !talk && !asking && tries.isNotEmpty() && done < EACH) {
+            val two = tries.filter { it.two != null }
+            EarLearn.record(word, good, said, tries.map { it.db }.average().toInt(), around(), two.count { it.twoOk }, two.size)
+            DiagLog.add("練習", "中途停掉，念過的先記下來：「${ITEMS[word]}」 $good/$said")
+        }
+        finish("停了", why, "")
+    }
 
     private fun finish(t: String, b: String, n: String) {
         if (!on) return

@@ -2115,7 +2115,7 @@ class MirrorService : AccessibilityService() {
         val phone = mode == AudioManager.MODE_RINGTONE || mode == AudioManager.MODE_IN_CALL || GlassesLink.callShowing()
         // 0.99.17：小幫手聽力的練習、測試在做：電話來了或去 Rokid 那邊就停，不然這裡全部先不動
         if (EarTeach.on) {
-            if (phone) EarTeach.stop("電話來了") else if (GlassesLink.parked) EarTeach.stop("鏡片去 Rokid 那邊了") else return
+            if (phone) EarTeach.stop("電話來了") else if (GlassesLink.parked) EarTeach.stop("Rokid 被叫醒了") else return
         }
         val was = AwayEar.on
         var why = ""
