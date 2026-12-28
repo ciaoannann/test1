@@ -11,7 +11,7 @@ import java.text.Normalizer
  * 加之前先檢查：跟那句口令要有點像、不能太短、不能跟平常講的話或別的口令聽起來一樣（assets/ear_other.txt，合成人聲唸別的話量出來的）。
  */
 object EarLearn {
-    private const val MAX = 80
+    private const val MAX = 190      // 小幫手最多收 200 種
     private val LIKE = mapOf(
         "hey" to listOf("HH EY K L AW D", "HH EY K AW D", "h ei k e d e", "h ei k e l ao d e", "h ai k e l ao d e"),
         "mute" to listOf("j in y in", "j ing y in"),
@@ -59,7 +59,77 @@ object EarLearn {
     }
 
     private var plain: Set<String>? = null
-    /** 第二個模型聽成的字能不能加：可以就回 null。平常講話會出現的字不能加，不然會亂動。 */
+    /**
+     * 0.99.34（JJ 12-28 14:14「這個要不要加入的？是你幫我決定的哦。」、13:50「結果要不要加進去是我認定的」）：
+     * 以前有疑慮的程式自己擋掉，只說「不加」。現在通通列出來，一種一種讓他打勾。
+     * why＝有什麼疑慮（null 就是沒有）；lock＝不能打勾的，也寫明為什麼；on＝有沒有打勾，沒有疑慮的先打好。
+     */
+    class Pick(val code: String, val f: String, val why: String?, val lock: Boolean) {
+        var on = why == null
+        // 14:16「如果我自己不確定測驗有沒有念好，我可以自己去確認去重聽，從聽完我要不要決定加入就我自己決定啊」：念成這樣的那幾個錄音，旁邊一顆「聽」
+        var files: List<String> = emptyList()
+        /** 平常喊了沒反應的，聽到幾次。那種沒有錄音。 */
+        var times = 0
+    }
+
+    /** 這兩句會把麥克風打開。跟平常講的話一樣的先不開放：他關著麥克風講話，會自己打開。 */
+    private val OPENS = setOf("rec", "hey")
+    private fun also(code: String) = if (code in OPENS) "。你關著麥克風的時候，平常講到這個，麥克風會自己打開，所以先鎖著" else "。加了，平常講到這個，也會當成你在說「${EarTeach.nm(code)}」"
+
+    /** 他念這一句、聽成別的。已經會認的回 null，不用問；其他都回一個，要不要加由他決定。 */
+    fun pick(ctx: Context, code: String, f: String, times: Int): Pick? {
+        if (f.isBlank() || all()[f] == code) return null
+        val n = f.split(' ').size
+        val o = load(ctx)[f]
+        if (n < 2 || f.length < 5) return Pick(code, f, "只聽到半個音，太短了，小幫手沒辦法收", true)
+        if (o != null && o != code) {
+            if (o != "-" && o != "x") return Pick(code, f, "這是「${EarTeach.nm(o)}」的音，加了兩句會打架", true)
+            val s = say(ctx)[f]
+            return Pick(code, f, (if (s == null) "平常講的話也會聽成這樣" else "平常講「${Ear2.face(s)}」也會聽成這樣") + also(code), code in OPENS)
+        }
+        return Pick(code, f, when {
+            n < 3 -> "很短，旁邊有一點聲音也可能聽成這樣"
+            n > 22 -> "很長，可能錄到旁邊的人講話"
+            no(ctx, code, f, times) != null -> "聽起來不太像這一句，可能錄到別的聲音"
+            else -> null
+        }, false)
+    }
+
+    /** 第二個模型的，一樣。 */
+    fun pick2(ctx: Context, code: String, text: String): Pick? {
+        val k = Ear2.key(text)
+        val c = Ear2.cmd(text)
+        if (k.isBlank() || c == code || (code == "msgq" && c == "msg")) return null
+        if (c != null) return Pick("2:$code", k, "這是「${EarTeach.nm(c)}」，加了兩句會打架", true)
+        if (k.contains('|')) return null
+        return Pick("2:$code", k, when (no2(ctx, code, text)) {
+            null -> null
+            "太短" -> "很短，旁邊有一點聲音也可能聽成這樣"
+            "太長" -> "很長，可能錄到旁邊的人講話"
+            else -> "平常也會講到這個" + also(code)
+        }, code in OPENS && no2(ctx, code, text) == "跟平常講的話一樣")
+    }
+
+    private var says: Map<String, String>? = null
+    /** 平常講哪一句也會聽成這個音（電腦上用合成人聲量的），講給他聽才知道在擔心什麼。 */
+    private fun say(ctx: Context): Map<String, String> = says ?: HashMap<String, String>().also { m ->
+        try { ctx.assets.open("ear_say.txt").bufferedReader(Charsets.UTF_8).forEachLine { l -> val i = l.indexOf('|'); if (i > 0) m[l.substring(0, i)] = l.substring(i + 1) } } catch (_: Throwable) {}
+        says = m
+    }
+
+    // 用講的練習，有疑慮的先留著，等他看手機的時候再決定。一行一種「哪一句|音|錄音檔,錄音檔」
+    fun later(l: List<Pick>) {
+        val m = LinkedHashMap<String, String>()
+        for (x in Prefs.earWait.lines()) { val p = x.split('|'); if (p.size == 3) m[p[0] + "|" + p[1]] = p[2] }
+        for (p in l) m[p.code + "|" + p.f] = p.files.joinToString(",")
+        Prefs.earWait = m.entries.toList().takeLast(60).joinToString("\n") { it.key + "|" + it.value }
+    }
+    fun waits(ctx: Context): List<Pick> = Prefs.earWait.lines().mapNotNull { x ->
+        val p = x.split('|'); if (p.size != 3) return@mapNotNull null
+        (if (p[0].startsWith("2:")) pick2(ctx, p[0].substring(2), p[1]) else pick(ctx, p[0], p[1], 1))?.takeIf { !it.lock }?.also { it.files = p[2].split(',').filter { f -> f.isNotBlank() } }
+    }
+
+    /** 第二個模型聽成的字有沒有疑慮：沒有就回 null。 */
     fun no2(ctx: Context, code: String, text: String): String? {
         val k = Ear2.key(text)
         if (k.length < 2 || (k.all { it in 'a'..'z' } && k.length < 4)) return "太短"
@@ -118,15 +188,13 @@ object EarLearn {
         return m
     }
 
-    fun nearClear() { Prefs.earNear = ""; Prefs.ear2Near = "" }
+    fun nearClear() { Prefs.earNear = ""; Prefs.ear2Near = ""; Prefs.earWait = "" }
 
     /** 可以加的：最像哪一句、音、幾次。檢查跟錄音的一樣，另外一定要像，不管講過幾次。 */
     fun nearOffer(ctx: Context): List<Triple<String, String, Int>> = nears().entries.mapNotNull { (f, n) ->
         val best = LIKE.entries.map { (c, l) -> c to l.minOf { far(it.split(' '), f.split(' ')) } }.minByOrNull { it.second } ?: return@mapNotNull null
         if (best.second > 0.45 || no(ctx, best.first, f, 1) != null) null else Triple(best.first, f, n)
     } + nears2().entries.mapNotNull { (k, n) -> val i = k.indexOf('|'); val c = k.substring(0, i); val t = k.substring(i + 1); if (no2(ctx, c, t) != null) null else Triple("2:$c", t, n) }
-
-    fun remove(f: String) { val m = all(); if (m.remove(f) != null) save(m) }
 
     // 0.99.21：成績簿。一行一輪「月日 時分|哪一句|認到|講了|平均分貝|四周分貝」，留最近 400 輪
     class Row(val at: String, val code: String, val good: Int, val said: Int, val db: Int, val floor: Int, val two: Int = 0, val twoOf: Int = 0, val m: Int = 0, val h: Int = 0, val of: Int = 0)
@@ -172,7 +240,7 @@ object EarLearn {
         others = m
     }
 
-    /** 可以加就回傳 null；不行就回傳為什麼。 */
+    /** 沒有疑慮就回傳 null；有就回傳是什麼。 */
     fun no(ctx: Context, code: String, f: String, times: Int): String? {
         val n = f.split(' ').size
         if (n < 3) return "太短"

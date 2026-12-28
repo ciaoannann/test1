@@ -339,6 +339,10 @@ object Prefs {
     var ear2Near: String
         get() = sp.getString("ear2_near", "") ?: ""
         set(v) = sp.edit().putString("ear2_near", v).apply()
+    /** 0.99.34：用講的練習時有疑慮的，等他看手機再決定。一行一種「哪一句|音」。 */
+    var earWait: String
+        get() = sp.getString("ear_wait", "") ?: ""
+        set(v) = sp.edit().putString("ear_wait", v).apply()
 
     /** 0.99.26：小幫手怎麼知道有人在講話。0＝自動，1＝小模型優先，2＝小幫手優先。見 EarCut。 */
     var earCut: Int

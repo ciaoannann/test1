@@ -13,7 +13,6 @@ import java.nio.ByteOrder
  */
 object EarClips {
     private const val RATE = 16_000
-    private const val MAX = 400
     private val round = ArrayList<File>()
     private var player: MediaPlayer? = null
 
@@ -32,8 +31,7 @@ object EarClips {
             .putInt(RATE).putInt(RATE * 2).putShort(2).putShort(16).put("data".toByteArray()).putInt(pcm.size)
         FileOutputStream(f).use { it.write(h.array()); it.write(pcm) }
         round.add(f)
-        val all = files(ctx)
-        if (all.size > MAX) all.take(all.size - MAX).forEach { it.delete() }
+        // 0.99.34：以前超過四百個會自己刪掉最舊的。他要留著測以後的新模型，不自己刪
         return f.name
     }
 
@@ -71,12 +69,18 @@ object EarClips {
     }
     fun book(c: Context): Map<String, List<String>> = try { File(dir(c), BOOK).takeIf { it.exists() }?.readLines()?.map { it.split('｜') }?.associateBy { it[0] } ?: emptyMap() } catch (_: Throwable) { emptyMap() }
 
+    fun find(c: Context, name: String): File? = File(dir(c), name).takeIf { it.exists() }
+    /** 念成同一種的那幾個，照順序放。 */
+    fun playThese(c: Context, names: List<String>) { playAll(names.mapNotNull { find(c, it) }) }
+
     fun playOne(f: File) { stop(); try { player = MediaPlayer().apply { setDataSource(f.path); prepare(); start() } } catch (t: Throwable) { DiagLog.error("練習", "放錄音出錯", t) } }
 
     /** 把這一輪的錄音照順序放一遍。 */
-    fun play() {
+    fun play() = playAll(round.filter { it.exists() })
+
+    private fun playAll(l: List<File>) {
         stop()
-        val q = ArrayDeque(round.filter { it.exists() })
+        val q = ArrayDeque(l)
         fun next() {
             val f = q.removeFirstOrNull() ?: run { player = null; return }
             try {

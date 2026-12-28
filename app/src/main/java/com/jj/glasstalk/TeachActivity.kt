@@ -8,9 +8,11 @@ import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
 import android.text.style.StyleSpan
+import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -40,6 +42,8 @@ class TeachActivity : Activity() {
     private lateinit var btnLive: Button
     private lateinit var btnCut: Button
     private lateinit var level: LevelView
+    private lateinit var pick: LinearLayout
+    private var picked: List<EarLearn.Pick>? = null
     private val items = LinkedHashMap<String, Button>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -64,6 +68,7 @@ class TeachActivity : Activity() {
         tvTwo = findViewById(R.id.tv_teach_two)
         btnLive = findViewById(R.id.btn_teach_live)
         level = findViewById(R.id.teach_level)
+        pick = findViewById(R.id.teach_pick)
         btnLive.setOnClickListener { scroll.scrollTo(0, 0); EarTeach.startLive() }
         btnModel = findViewById(R.id.btn_teach_model)
         btnModel.setOnClickListener { EarPick.ask(this) { draw() } }
@@ -114,14 +119,52 @@ class TeachActivity : Activity() {
         val book = EarClips.book(this)
         android.app.AlertDialog.Builder(this).setTitle("我的錄音 ${l.size} 個，點了就放")
             .setItems(l.map { EarClips.label(it, book) }.toTypedArray()) { _, i ->
-                EarClips.playOne(l[i])
-                android.app.AlertDialog.Builder(this).setTitle(EarClips.label(l[i], book).substringBefore('\n'))
-                    .setMessage(EarClips.label(l[i], book).substringAfter('\n') + "\n\n錄音留著，以後換新模型可以拿來測。")
-                    .setPositiveButton("留著") { _, _ -> EarClips.stop(); clips() }
-                    .setNegativeButton("刪掉這一個") { _, _ -> EarClips.drop(this, l[i]); DiagLog.add("練習", "刪掉一個錄音檔"); draw(); clips() }
-                    .setNeutralButton("再聽一次") { _, _ -> EarClips.playOne(l[i]); clips() }
-                    .show()
+                one(l[i], book)
             }.setPositiveButton("關掉", null).show()
+    }
+
+    // 0.99.34（JJ 12-28 14:16「我可以自己去確認去重聽，從聽完我要不要決定加入就我自己決定」）：聽完覺得念得好，就可以從這裡教
+    private fun one(f: java.io.File, book: Map<String, List<String>>) {
+        EarClips.playOne(f)
+        val b = book[f.name]; val code = b?.getOrNull(1)?.let { n -> EarTeach.ITEMS.entries.firstOrNull { it.value == n }?.key }
+        val picks = if (b == null || b.size < 4 || code == null) emptyList() else listOfNotNull(
+            if (b[3].startsWith("（")) null else EarLearn.pick2(this, code, b[3]),
+            if (b[2].startsWith("（") || !f.name.endsWith("沒認到.wav")) null else EarLearn.pick(this, code, EarLearn.fold(b[2]), 1)).onEach { it.files = listOf(f.name) }
+        val teach = if (picks.isEmpty()) null else "教它這種唸法"
+        val acts = listOfNotNull("再聽一次", teach, "刪掉這一個")
+        android.app.AlertDialog.Builder(this).setTitle(EarClips.label(f, book))
+            .setItems(acts.toTypedArray()) { _, i -> when (acts[i]) {
+                "再聽一次" -> one(f, book)
+                "刪掉這一個" -> { EarClips.drop(this, f); DiagLog.add("練習", "刪掉一個錄音檔"); draw(); clips() }
+                else -> { scroll.scrollTo(0, 0); EarTeach.askClip(EarClips.label(f, book), picks) }
+            } }
+            .setPositiveButton("留著") { _, _ -> EarClips.stop(); clips() }
+            .show()
+    }
+
+    /** 一種一行：左邊打勾，右邊一顆「聽」。有疑慮的寫是什麼疑慮，不幫他決定。 */
+    private fun picks(l: List<EarLearn.Pick>) {
+        if (picked === l) return
+        picked = l
+        pick.removeAllViews()
+        val d = resources.displayMetrics.density
+        for (p in l) {
+            val two = p.code.startsWith("2:")
+            val head = "「" + EarTeach.nm(p.code.removePrefix("2:")) + "」聽成：" + (if (two) Ear2.face(p.f) else EarTeach.nice(p.f))
+            val who = (if (two) "第二個模型" else "第一個模型") + when (Prefs.earModel) { 0 -> if (two) "（沒在用）" else "（你現在用的）"; 1 -> if (two) "（你現在用的）" else "（備用的）"; else -> "" } + (if (p.times > 0) "，平常聽到 ${p.times} 次" else "")
+            val say = head + "\n" + who + "\n" + (p.why ?: "沒有跟平常講的話撞到") + (if (p.files.isEmpty()) "\n這種沒有錄音" else "")
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            row.addView(CheckBox(this).apply {
+                text = SpannableStringBuilder(say).apply { setSpan(StyleSpan(Typeface.BOLD), 0, head.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); setSpan(RelativeSizeSpan(1.2f), 0, head.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+                textSize = 16f
+                isChecked = p.on && !p.lock
+                isEnabled = !p.lock
+                setPadding((8 * d).toInt(), (10 * d).toInt(), (6 * d).toInt(), (10 * d).toInt())
+                setOnCheckedChangeListener { _, on -> p.on = on; draw() }
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            if (p.files.isNotEmpty()) row.addView(Button(this).apply { text = "聽"; textSize = 20f; setOnClickListener { EarClips.playThese(this@TeachActivity, p.files) } }, LinearLayout.LayoutParams((76 * d).toInt(), (64 * d).toInt()))
+            pick.addView(row)
+        }
     }
 
     private fun go(code: String?) { scroll.scrollTo(0, 0); EarTeach.start(code) }
@@ -153,6 +196,8 @@ class TeachActivity : Activity() {
         val live = EarTeach.live
         tvNote.text = if (live && EarTeach.seen.isNotEmpty()) EarTeach.seen.joinToString("\n\n") { it.at + "　" + it.head + "\n→ " + it.tail } else EarTeach.note
         level.visibility = if (live) View.VISIBLE else View.GONE
+        pick.visibility = if (ask) View.VISIBLE else View.GONE
+        if (ask) picks(EarTeach.offer) else { picked = null; pick.removeAllViews() }
         if (live) { btnTest.visibility = View.GONE; btnTalk.visibility = View.GONE; btnLive.visibility = View.GONE; btnNear.visibility = View.GONE; btnTwo.visibility = View.GONE
             btnModel.visibility = View.GONE; btnCut.visibility = View.GONE; tvTwo.visibility = View.GONE; list.visibility = View.GONE; btnStop.visibility = View.VISIBLE; btnPlay.visibility = View.GONE; btnWipe.visibility = View.GONE; btnForget.visibility = View.GONE
             btnYes.visibility = View.GONE; btnNo.visibility = View.GONE; if (EarTeach.seen.isNotEmpty()) tvBig.text = EarTeach.liveState(); return }
@@ -160,7 +205,7 @@ class TeachActivity : Activity() {
         btnTest.visibility = idle
         btnTalk.visibility = idle
         val near = EarTeach.nearCount()
-        btnNear.text = "平常喊了沒反應的：$near 種"
+        btnNear.text = "還沒決定要不要加的：$near 種"
         btnNear.visibility = if (near > 0 && !on && !ask) View.VISIBLE else View.GONE
         val have = Ear2.ready(this)
         btnTwo.text = if (Ear2.fetching) "第二個模型：" + Ear2.state.ifEmpty { "準備下載" } else Ear2.state.ifEmpty { "下載第二個模型（82 MB，一次就好）" }
@@ -175,7 +220,10 @@ class TeachActivity : Activity() {
         list.visibility = idle
         btnStop.visibility = if (on) View.VISIBLE else View.GONE
         btnYes.visibility = if (ask) View.VISIBLE else View.GONE
-        btnNo.visibility = if (ask) View.VISIBLE else View.GONE
+        val n = EarTeach.offer.count { it.on && !it.lock }; val had = EarClips.inRound() > 0
+        btnYes.text = if (n > 0) "把打勾的 $n 種加進去" else if (had) "都不加，錄音留著" else "都不加"
+        btnNo.text = if (had) "這次不算，錄音也刪掉" else "都不加"
+        btnNo.visibility = if (ask && (had || n > 0)) View.VISIBLE else View.GONE
         btnPlay.visibility = if (!on && EarClips.inRound() > 0) View.VISIBLE else View.GONE
         val clips = EarClips.files(this).size
         btnWipe.text = "我的錄音（$clips 個）"
