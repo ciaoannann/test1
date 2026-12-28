@@ -588,7 +588,13 @@ object EarTeach {
         page("我的錄音", "要加進去嗎？", name)
     }
 
-    private fun put(l: List<EarLearn.Pick>) { EarLearn.add(l.map { it.code to it.f }); HelperLink.learn() }
+    /** 加進去會算誰的。 */
+    fun whoOf(p: EarLearn.Pick): String = p.files.firstOrNull()?.let { f -> HelperLink.appCtx?.let { EarClips.ownerOf(it, f) } } ?: EarWho.now
+    private fun put(l: List<EarLearn.Pick>) {
+        // 0.99.45：有錄音的，算錄音那個人的；沒有錄音的（平常喊了沒反應的），算現在選的那個人
+        for ((who, x) in l.groupBy { whoOf(it) }) EarLearn.add(x.map { it.code to it.f }, who)
+        HelperLink.learn()
+    }
 
     /** 他按了「把打勾的加進去」（yes）或「這次不算」。沒打勾的就不加，錄音留著。 */
     fun answer(yes: Boolean) {
@@ -668,8 +674,10 @@ object EarTeach {
         lens()
     }
 
+    /** 不是他自己在練的時候，鏡片上面那一行前面寫名字，才知道這一輪算誰的。 */
+    private fun whose() = if (test || talk || live || EarWho.now == EarWho.ME || top.length > 12) "" else EarWho.name() + "　"
     private var lastTalk = 0L
-    private fun lens() { shownAt = now(); val d = dotsOn && !test && !asking; HelperLink.ghostPage(top, big, if (d) done else 0, if (d) EACH else 0, 14_000L) }
+    private fun lens() { shownAt = now(); val d = dotsOn && !test && !asking; HelperLink.ghostPage(whose() + top, big, if (d) done else 0, if (d) EACH else 0, 14_000L) }
 
     private fun page(t: String, b: String, n: String) {
         top = t; big = b; note = n

@@ -16,7 +16,36 @@ object EarClips {
     private val round = ArrayList<File>()
     private var player: MediaPlayer? = null
 
-    private fun dir(ctx: Context) = File(ctx.getExternalFilesDir(null), "練習錄音").apply { mkdirs() }
+    // 0.99.45（JJ 12-28 16:57）：每個人一個資料夾，名字就是資料夾的名字；他自己的照舊放在最外面，舊的檔案都不搬
+    private fun root(ctx: Context) = File(ctx.getExternalFilesDir(null), "練習錄音").apply { mkdirs() }
+    private fun dir(ctx: Context, who: String = EarWho.now): File = if (who == EarWho.ME) root(ctx) else File(root(ctx), EarWho.name(who)).apply { mkdirs() }
+    private fun dirs(ctx: Context) = EarWho.users().map { dir(ctx, it.id) }
+    /** 這個錄音是誰的。 */
+    fun ownerOf(ctx: Context, name: String): String? = EarWho.users().firstOrNull { File(dir(ctx, it.id), name).exists() }?.id
+    /** 改名字：資料夾跟著改。他自己的在最外面，不用動。 */
+    fun renameDir(ctx: Context, who: String, to: String): Boolean {
+        if (who == EarWho.ME || EarWho.name(who) == to) return true
+        stop()
+        return try { dir(ctx, who).renameTo(File(root(ctx), to)) } catch (_: Throwable) { false }
+    }
+    /** 換成別人的：檔案搬過去，「聽到的字」那一行也搬過去。 */
+    fun move(ctx: Context, f: File, to: String): Boolean {
+        stop()
+        val from = f.parentFile ?: return false; val d = dir(ctx, to)
+        if (d == from) return true
+        val g = File(d, f.name)
+        if (g.exists() || !f.renameTo(g)) return false
+        try {
+            val a = File(from, BOOK); val b = File(d, BOOK)
+            val l = if (a.exists()) a.readLines().filter { it.isNotBlank() } else emptyList()
+            val mine = l.filter { it.substringBefore('｜') == f.name }
+            if (mine.isNotEmpty()) {
+                b.writeText(((if (b.exists()) b.readLines().filter { it.isNotBlank() } else emptyList()) + mine).joinToString("\n") + "\n")
+                a.writeText((l - mine.toSet()).joinToString("\n") + "\n")
+            }
+        } catch (t: Throwable) { DiagLog.error("練習", "搬「聽到的字」出錯", t) }
+        return true
+    }
 
     fun newRound() { stop(); round.clear() }
 
@@ -44,14 +73,23 @@ object EarClips {
         ctx = c.applicationContext
         if (lines.isEmpty()) return
         val f = File(dir(c), BOOK)
-        val keep = files(c).map { it.name }.toHashSet()
+        val keep = files(c, EarWho.now).map { it.name }.toHashSet()
         // 錄音檔已經刪掉的那幾行一起拿掉
         val old = (if (f.exists()) f.readLines() else emptyList()).filter { it.substringBefore('｜') in keep }
         f.writeText((old + lines).joinToString("\n") + "\n")
     }
-    private fun tidy() { try { val c = ctx ?: return; val f = File(dir(c), BOOK); if (f.exists()) { val k = files(c).map { it.name }.toHashSet(); f.writeText(f.readLines().filter { it.substringBefore('｜') in k }.joinToString("\n") + "\n") } } catch (_: Throwable) {} }
+    private fun tidy() {
+        val c = ctx ?: return
+        for (u in EarWho.users()) try {
+            val f = File(dir(c, u.id), BOOK)
+            if (!f.exists()) continue
+            val k = files(c, u.id).map { it.name }.toHashSet()
+            f.writeText(f.readLines().filter { it.substringBefore('｜') in k }.joinToString("\n") + "\n")
+        } catch (_: Throwable) {}
+    }
 
-    fun files(ctx: Context): List<File> = dir(ctx).listFiles { f -> f.name.endsWith(".wav") }?.sortedBy { it.name } ?: emptyList()
+    /** 一個人的錄音。 */
+    fun files(ctx: Context, who: String): List<File> = dir(ctx, who).listFiles { f -> f.name.endsWith(".wav") }?.sortedBy { it.name } ?: emptyList()
 
     fun inRound() = round.count { it.exists() }
 
@@ -67,9 +105,13 @@ object EarClips {
         val b = book[f.name]
         return "$at　${p.getOrNull(2).orEmpty().replace('_', ' ')}\n" + (if (b == null || b.size < 4) (p.lastOrNull().orEmpty()) else "聽成：${EarTeach.nice(b[2])}　／　${Ear2.face(b[3])}")
     }
-    fun book(c: Context): Map<String, List<String>> = try { File(dir(c), BOOK).takeIf { it.exists() }?.readLines()?.map { it.split('｜') }?.associateBy { it[0] } ?: emptyMap() } catch (_: Throwable) { emptyMap() }
+    fun book(c: Context): Map<String, List<String>> {
+        val m = HashMap<String, List<String>>()
+        for (d in dirs(c)) try { val f = File(d, BOOK); if (f.exists()) for (l in f.readLines()) if (l.isNotBlank()) { val p = l.split('｜'); m[p[0]] = p } } catch (_: Throwable) {}
+        return m
+    }
 
-    fun find(c: Context, name: String): File? = File(dir(c), name).takeIf { it.exists() }
+    fun find(c: Context, name: String): File? = dirs(c).map { File(it, name) }.firstOrNull { it.exists() }
     /** 念成同一種的那幾個，照順序放。 */
     fun playThese(c: Context, names: List<String>) { playAll(names.mapNotNull { find(c, it) }) }
 

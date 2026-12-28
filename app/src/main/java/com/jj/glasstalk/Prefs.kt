@@ -327,6 +327,17 @@ object Prefs {
         get() = sp.getString("ear_learned", "") ?: ""
         set(v) = sp.edit().putString("ear_learned", v).apply()
 
+    /** 0.99.45：練習是誰在念，見 EarWho。 */
+    var earUsers: String
+        get() = sp.getString("ear_users", "") ?: ""
+        set(v) = sp.edit().putString("ear_users", v).apply()
+    var earWho: String
+        get() = sp.getString("ear_who", "") ?: ""
+        set(v) = sp.edit().putString("ear_who", v).apply()
+    var earOwner: String
+        get() = sp.getString("ear_owner", "") ?: ""
+        set(v) = sp.edit().putString("ear_owner", v).apply()
+
     /** 0.99.23：平常聽口令用哪一個模型。0＝原本的（在眼鏡裡），1＝第二個（在手機裡），2＝兩個都聽。JJ 自己在設定裡選，預設不變。 */
     var earModel: Int
         get() = sp.getInt("ear_model", 0).coerceIn(0, 2)

@@ -184,7 +184,12 @@ object EarLearn {
         return m
     }
 
-    fun add(items: List<Pair<String, String>>) {
+    /** 0.99.45：每一種記是誰的。 */
+    fun add(items: List<Pair<String, String>>, who: String) {
+        add(items)
+        for ((code, f) in items) EarWho.set(code, if (code.startsWith("2:")) Ear2.key(f) else f, who)
+    }
+    private fun add(items: List<Pair<String, String>>) {
         val t = LinkedHashMap(two())
         for ((code, f) in items) if (code.startsWith("2:")) { t.remove(Ear2.key(f)); t[Ear2.key(f)] = code.substring(2) }
         while (t.size > MAX) t.remove(t.keys.first())
@@ -198,8 +203,12 @@ object EarLearn {
     /** 教過的全部列出來，最近教的在前面。代號前面有「2:」的是第二個模型的。 */
     fun list(): List<Pair<String, String>> = (two().entries.map { "2:" + it.value to it.key }.reversed() + all().entries.map { it.value to it.key }.reversed())
 
+    /** 只看一個人的。 */
+    fun list(who: String): List<Pair<String, String>> { val o = EarWho.owners(); return list().filter { (c, f) -> (o["$c|$f"] ?: EarWho.ME) == who } }
+
     // 0.99.33（JJ 12-28 14:00「已經加了十二種，你讓我全部刪掉，也太誇張了吧？」）：沒有全部清掉這種事，只能一種一種刪
     fun drop(code: String, f: String) {
+        EarWho.set(code, f, EarWho.ME)
         if (code.startsWith("2:")) { val t = LinkedHashMap(two()); t.remove(f); Prefs.ear2Learned = t.entries.joinToString("\n") { it.value + "|" + it.key } }
         else { val m = all(); m.remove(f); save(m) }
     }
@@ -228,16 +237,18 @@ object EarLearn {
     } + nears2().entries.mapNotNull { (k, n) -> val i = k.indexOf('|'); val c = k.substring(0, i); val t = k.substring(i + 1); if (no2(ctx, c, t) != null) null else Triple("2:$c", t, n) }
 
     // 0.99.21：成績簿。一行一輪「月日 時分|哪一句|認到|講了|平均分貝|四周分貝」，留最近 400 輪
-    class Row(val at: String, val code: String, val good: Int, val said: Int, val db: Int, val floor: Int, val two: Int = 0, val twoOf: Int = 0, val m: Int = 0, val h: Int = 0, val of: Int = 0)
+    class Row(val at: String, val code: String, val good: Int, val said: Int, val db: Int, val floor: Int, val two: Int = 0, val twoOf: Int = 0, val m: Int = 0, val h: Int = 0, val of: Int = 0, val who: String = EarWho.ME)
 
-    fun rows(): List<Row> = Prefs.earLast.lines().mapNotNull { l ->
+    /** 現在練的那個人的。 */
+    fun rows(): List<Row> { val w = EarWho.now; return every().filter { it.who == w } }
+    private fun every(): List<Row> = Prefs.earLast.lines().mapNotNull { l ->
         val p = l.split('|')
-        if (p.size < 6) null else Row(p[0], p[1], p[2].toIntOrNull() ?: 0, p[3].toIntOrNull() ?: 0, p[4].toIntOrNull() ?: 0, p[5].toIntOrNull() ?: 0, p.getOrNull(6)?.toIntOrNull() ?: 0, p.getOrNull(7)?.toIntOrNull() ?: 0, p.getOrNull(8)?.toIntOrNull() ?: 0, p.getOrNull(9)?.toIntOrNull() ?: 0, p.getOrNull(10)?.toIntOrNull() ?: 0)
+        if (p.size < 6) null else Row(p[0], p[1], p[2].toIntOrNull() ?: 0, p[3].toIntOrNull() ?: 0, p[4].toIntOrNull() ?: 0, p[5].toIntOrNull() ?: 0, p.getOrNull(6)?.toIntOrNull() ?: 0, p.getOrNull(7)?.toIntOrNull() ?: 0, p.getOrNull(8)?.toIntOrNull() ?: 0, p.getOrNull(9)?.toIntOrNull() ?: 0, p.getOrNull(10)?.toIntOrNull() ?: 0, p.getOrNull(11)?.takeIf { it.isNotBlank() } ?: EarWho.ME)
     }
 
     fun record(code: String, good: Int, said: Int, db: Int, floor: Int, two: Int, twoOf: Int, m: Int = 0, h: Int = 0, of: Int = 0) {
         val at = java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.US).format(java.util.Date())
-        Prefs.earLast = (Prefs.earLast.lines().filter { it.isNotBlank() } + "$at|$code|$good|$said|$db|$floor|$two|$twoOf|$m|$h|$of").takeLast(400).joinToString("\n")
+        Prefs.earLast = (Prefs.earLast.lines().filter { it.isNotBlank() } + "$at|$code|$good|$said|$db|$floor|$two|$twoOf|$m|$h|$of|${EarWho.now}").takeLast(400).joinToString("\n")
     }
 
     /** 每一句上一輪的結果：認到幾次、講了幾次。 */

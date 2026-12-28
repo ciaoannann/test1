@@ -13,6 +13,33 @@
         android:orientation="vertical"
         android:padding="16dp">
 
+        <LinearLayout
+            android:id="@+id/teach_who"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btn_teach_who"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1.6"
+                android:minHeight="68dp"
+                android:textAllCaps="false"
+                android:textSize="16sp" />
+
+            <Button
+                android:id="@+id/btn_teach_newwho"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:minHeight="68dp"
+                android:text="新增使用者"
+                android:textAllCaps="false"
+                android:textSize="16sp" />
+        </LinearLayout>
+
         <TextView
             android:id="@+id/tv_teach_top"
             android:layout_width="match_parent"
