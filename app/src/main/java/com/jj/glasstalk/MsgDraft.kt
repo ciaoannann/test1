@@ -106,6 +106,15 @@ object MsgDraft {
     }
 
     private var ready: Job? = null
+    private var stopAt = 0L
+    /** 還可以「改成」的那一份：正在等「送出」的，或一分鐘內沒打成的（例如名字找不到）。 */
+    fun pending(): Job? = ready ?: job?.takeIf { step == 0 && System.currentTimeMillis() - stopAt < 60_000L }
+    /** 那一份不等了（他要改、或重新講「傳訊息」）。 */
+    /** 現在畫面上的話都算舊的，之後多出來的「送出」「不要」才算。 */
+    fun rebase(flow: List<Transcript.Block>) { if (flow.isEmpty()) return; based = true; watch.reset(flow); lastBefore = flow.lastOrNull { it.user }?.text ?: "" }
+    fun drop() { ready = null; staying = false; stopAt = 0L }
+    /** 他講完了、還沒去打：先讓他看傳給誰、說什麼。跟打字的時候同一個樣子。 */
+    fun preview(who: String, text: String) = lens(Job("", who, text), "正在打字⋯")
     private var readyAt = 0L
     private var based = false
     private val watch = BubbleWatch { answer(it) }
@@ -130,6 +139,7 @@ object MsgDraft {
     }
 
     private fun reply(s: AccessibilityService, j: Job, yes: Boolean, how: String) {
+        if (!yes) MsgTalk.refused()
         ready = null
         val here = staying
         staying = false
@@ -165,7 +175,7 @@ object MsgDraft {
 
     fun start(s: AccessibilityService, j: Job) {
         if (running) return
-        svc = s; job = j; ready = null; staying = false; based = false; backs = 0; wipes = 0; leftover = false; byHand = false; noted = false; typedAt = 0L
+        svc = s; job = j; ready = null; staying = false; based = false; backs = 0; wipes = 0; leftover = false; stopAt = 0L; byHand = false; noted = false; typedAt = 0L
         t0 = System.currentTimeMillis()
         log("開始：打一份草稿（編號 ${j.id}，名字 ${j.who.length} 字、內容 ${j.text.length} 字）")
         lens(j, "正在打字⋯")
@@ -180,8 +190,11 @@ object MsgDraft {
     private fun lensSay(big: String, small: String, ms: Long) = GlassesLink.showNotice(GlassesLink.Notice("", big, small), ms)
 
     /** 0.99.0（JJ 12-27 18:12「那畫面應該是要有一個開始輸入要講什麼之類的吧」）：說「傳訊息」之後，鏡片問一句。他一開口講別的就收掉。 */
-    fun ask() {
-        if (running || ready != null) return
+    fun ask(since: Long, quiet: Boolean = false) {
+        if (running) return
+        drop()
+        MsgTalk.open(since)
+        if (quiet) return
         // 這一句長什麼樣，JJ 看過圖說可以之後才放上鏡片（「打開設定頁 編號：傳訊息可以問」那一行打開）
         if (!Prefs.askOk) { log("「傳訊息」的提示還沒給他看過，先不放上鏡片"); return }
         askAt = System.currentTimeMillis()
@@ -232,6 +245,7 @@ object MsgDraft {
                     if (listed.size == 1) {
                         if (press(listed[0])) { log("1 就在聊天清單上，直接點進去${took()}"); go(4); return }
                     } else if (listed.size > 1) log("1 清單上名字一樣的有 ${listed.size} 個，改用搜尋")
+                    else alike(root, j.who, true)?.let { (n, name) -> if (press(n)) { took(j, name); log("1 清單上同音的只有一個，點進去${took()}"); go(4); return } }
                     val b = first(root) { n -> !n.isEditable && label(n).let { it.length in 2..30 && SEARCH.containsMatchIn(it) } && top(n) < height(root) * 0.35 } ?: searchByPlace(root)
                     if (b != null && press(b)) { log("1 按了搜尋${took()}"); go(2); return }
                 }
@@ -255,6 +269,7 @@ object MsgDraft {
                     return
                 }
                 if (here() < 5_000L && rows.isEmpty()) return
+                if (rows.isEmpty()) alike(root, j.who, false)?.let { (n, name) -> if (press(n)) { took(j, name); log("3 同音的只有一個，點進去${took()}"); go(4); return } }
                 log("3 名字對得上的有 ${rows.size} 個，請他自己點")
                 note(root)
                 if (inPocket()) return stop(if (rows.isEmpty()) "找不到「${j.who}」" else "叫「${j.who}」的有 ${rows.size} 個，要拿手機點")
@@ -351,7 +366,7 @@ object MsgDraft {
 
     private fun stuck(s: AccessibilityService) { log("卡在第 $step 步"); root(s)?.let { note(it) }; stop("停在第 $step 步，沒做完") }
     private fun stop(why: String) {
-        step = 0; log("停止：$why"); svc?.let { toast(it, why) }
+        step = 0; stopAt = System.currentTimeMillis(); log("停止：$why"); svc?.let { toast(it, why) }
         lensSay(why, "傳給 ${job?.who ?: ""} 的沒有送出", 8_000L)
         // 口袋模式裡停在 Messenger 沒有人看得到，回 Claude
         holdUntil = System.currentTimeMillis() + 5_000L
@@ -397,6 +412,27 @@ object MsgDraft {
         val out = ArrayList<AccessibilityNodeInfo>()
         for (h in hits) { val y = mid(h); if (out.none { kotlin.math.abs(mid(it) - y) < 90 }) out.add(h) }
         return out
+    }
+    /** 0.99.43：語音把名字寫成同音的別的字。音一樣、字數一樣、而且只有一個人，才算是他。 */
+    private fun alike(r: AccessibilityNodeInfo, who: String, list: Boolean): Pair<AccessibilityNodeInfo, String>? {
+        if (who.none { it.code in 0x3400..0x9FFF }) return null
+        val sound = Ear2.sound(who)
+        if (sound.isEmpty()) return null
+        val h = height(r); r.getBoundsInScreen(box); val w = box.width()
+        // 搜尋結果裡，陌生人跟群組那幾段不算（跟 rows 一樣）
+        val stopAt = if (list) Int.MAX_VALUE else ArrayList<AccessibilityNodeInfo>().also { all(r, 0, it) { n -> OTHERS.matches(label(n)) && top(n) > h * 0.2 } }.minOfOrNull { top(it) } ?: Int.MAX_VALUE
+        val hits = ArrayList<AccessibilityNodeInfo>()
+        all(r, 0, hits) { n -> !n.isEditable && mid(n) < stopAt && (!list || inList(n, w, h)) && head(n).let { it.length == who.length && Ear2.sound(it) == sound } }
+        val names = hits.map { head(it) }.distinct()
+        return if (names.size == 1) hits[0] to names[0] else null
+    }
+    private fun head(n: AccessibilityNodeInfo) = label(n).split(',', '，', '、', '\n', '·')[0].trim()
+    /** 名字換成 Messenger 上寫的那個，鏡片也跟著換。 */
+    private fun took(j: Job, name: String) {
+        val n = Job(j.id, name, j.text, j.go)
+        job = n
+        MsgTalk.renamed(n)
+        lens(n, "正在打字⋯")
     }
     private fun inList(n: AccessibilityNodeInfo, w: Int, h: Int): Boolean {
         n.getBoundsInScreen(box)

@@ -334,6 +334,8 @@ object HelperLink {
         ui.post {
             appCtx?.let { if (!Ear2.opened && Ear2.usable(it)) Ear2.open(it) }
             Ear2.hear(pcm, 1_500L, cut) { r ->
+                // 0.99.43：打好字停在 Messenger 等「送出」的時候，說「改成⋯」也要聽得到。只看開頭那兩個字，內容不記
+                if (r != null && MsgDraft.staying && MsgSlots.isEdit(r)) { DiagLog.add("聽一句", "第二個模型認到「改成」 $info"); doCode("edit"); return@hear }
                 val two = r?.let { Ear2.cmd(it) }?.takeIf { !cut || it == "msg" }
                 // 只有認成口令的才寫聽到的字；傳訊息的內容不寫；別的話一個字都不記
                 val words = if (r == null || two == null || two == "msg") "" else " [${Ear2.face(r)}]"

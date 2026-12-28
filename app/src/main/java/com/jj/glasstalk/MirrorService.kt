@@ -670,7 +670,8 @@ class MirrorService : AccessibilityService() {
         LensRec.resume(applicationContext)
         ProbeLook.once(applicationContext)
         MsgLook.once(applicationContext)
-        LensVoice.onAsk = { main.post { if (pocketView == null) { askWhenBack = System.currentTimeMillis(); claudePocket("傳訊息") } else MsgDraft.ask() } }
+        LensVoice.onAsk = { main.post { if (pocketView == null) { askWhenBack = System.currentTimeMillis(); claudePocket("傳訊息") } else MsgDraft.ask(System.currentTimeMillis()) } }
+        MsgTalk.go = { j -> startDraft(j) }
         LensVoice.onMessenger = { main.post { openMessenger("用講的") } }
         // 只這一次：JJ 14:12「我畫面開著，你試試吧，我現在畫面放在桌面上」
         if (Prefs.msgDemo != "1227m") { Prefs.msgDemo = "1227m"; main.postDelayed({ openMessenger("裝好之後示範一次") }, 6_000L) }
@@ -1505,10 +1506,12 @@ class MirrorService : AccessibilityService() {
         // 這裡只給旁聽跟捲動用，另外找一次；字幕用的 live 不動。
         val spoken = live.ifEmpty { spokenLine(texts, tops, lefts, listEnd, screen, width) }
         MsgDraft.spoke(spoken)
+        MsgTalk.live(spoken)
         PhotoVoice.heard(spoken, blocks, transcript.lastSyncReset, talking(), wasAtEnd)
         // 0.76.0：「正在做事」那一排右半邊的字（跟左半邊同一個高度）不是對話，聽口令的時候拿掉。字幕照舊
         val flow = flowAll.filter { (top, b) -> b.user || stepTops.none { kotlin.math.abs(it - top) <= 4 } }.map { it.second }
         MsgDraft.heard(this, flow, draftTop?.let { y -> flowAll.filter { (top, b) -> b.user && top > y }.map { it.second.text } }, { endState() == true })
+        MsgTalk.heard(this, flow, pocketView != null, talking()) { endState() == true }
         LensVoice.heard(spoken, blocks, transcript.lastSyncReset, talking(), pocketView != null, flow, wasAtEnd)
         // 0.78.0：不在口袋模式的時候，記住這次對話是不是停在最底，下次多出一句口令時用得到。畫面有變才去看
         // 0.80.0：在口袋模式的時候把上次的記號也清掉。12-26 19:02 他剛離開口袋模式，畫面沒變，就一直沿用「不在最底」，
@@ -2058,6 +2061,7 @@ class MirrorService : AccessibilityService() {
             return
         }
         // 0.99.0：有草稿在等的時候才理這兩句
+        if (c == "edit") { MsgTalk.edit(); return }
         if (c == "send" || c == "nosend") { MsgDraft.fromHelper(this, c == "send"); return }
         // 0.99.37（JJ 12-28 15:24「我在隨便的畫面講傳訊息，但是沒有反應呢，他也沒有回到你這裡，然後照用口袋模式」）：
         // 在哪裡講、有沒有靜音，都跟「Hey Claude」一樣做到底：Claude 在最前面、麥克風打開、口袋模式，再問傳給誰。以前靜音的時候聽到了也不動
@@ -2065,7 +2069,8 @@ class MirrorService : AccessibilityService() {
             // 那時候 Claude 沒在聽：傳給誰、說什麼它都沒聽到，回來要再問一次
             val deaf = GlassesLink.parked || RestEar.on || micHold || sysMuted || mutedByUs || (AwayEar.voice && MicTruth.buttonOff)
             if (!deaf && !AwayEar.on) return
-            if (c == "msgq" || deaf) askWhenBack = System.currentTimeMillis()
+            askWhenBack = System.currentTimeMillis()
+            askQuiet = c == "msg" && !deaf
             DiagLog.add("訊息", "聽到「傳訊息」（小幫手聽到的）：把 Claude 叫到最前面、進口袋模式" + (if (deaf) "，Claude 那時候沒在聽，回來再問一次" else ""))
             if (!GlassesLink.parked) ownMic("傳訊息")
             if (GlassesLink.parked || RestEar.on) { allIn("傳訊息"); return }
@@ -2866,11 +2871,13 @@ class MirrorService : AccessibilityService() {
      */
     /** 說了「傳訊息」、正在叫 Claude 回來：進了口袋模式就在鏡片上問一句。 */
     private var askWhenBack = 0L
+    private var askQuiet = false      // 0.99.43：「傳訊息給誰⋯」他已經在講了，不用再問，回來直接看他講了什麼
     private fun askNow() {
         if (askWhenBack == 0L) return
-        val fresh = System.currentTimeMillis() - askWhenBack < 40_000L
-        askWhenBack = 0L
-        if (fresh) main.postDelayed({ MsgDraft.ask() }, 700L)
+        val t0 = askWhenBack
+        val quiet = askQuiet
+        askWhenBack = 0L; askQuiet = false
+        if (System.currentTimeMillis() - t0 < 40_000L) main.postDelayed({ MsgDraft.ask(t0, quiet) }, 700L)
     }
 
     private fun claudePocket(how: String) {
@@ -4072,10 +4079,16 @@ class MirrorService : AccessibilityService() {
             return
         }
         Prefs.draftDone = (done + j.id).filter { it.isNotEmpty() }.takeLast(30).joinToString(",")
+        if (MsgTalk.did(j)) { DiagLog.add("Messenger", "Claude 也寫了這一份（編號 ${j.id}），剛剛已經自己打過了，不重打"); return }
+        startDraft(j)
+    }
+    private fun startDraft(j: MsgDraft.Job): Boolean {
+        if (MsgDraft.running || !screenOn || GlassesLink.callShowing() || PhotoAttach.running || GlassesLink.parked) return false
         MsgDraft.back = { bringClaude(pocket = false) }
         MsgDraft.inPocket = { pocketView != null }
         MsgDraft.canStay = { HelperLink.canHearSend() && AwayEar.voice && !micHold }
         MsgDraft.start(this, j)
+        return true
     }
 
     private var scanPage: PhoneLook.Page? = null
