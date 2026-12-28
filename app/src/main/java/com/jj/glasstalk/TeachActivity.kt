@@ -73,12 +73,12 @@ class TeachActivity : Activity() {
         btnNear.setOnClickListener { scroll.scrollTo(0, 0); EarTeach.askNear() }
         btnTalk.setOnClickListener { scroll.scrollTo(0, 0); EarTeach.startTalk() }
         btnPlay.setOnClickListener { EarClips.play() }
-        btnWipe.setOnClickListener { val n = EarClips.clear(this); DiagLog.add("練習", "錄音檔刪掉 $n 個"); draw() }
+        btnWipe.setOnClickListener { sure("要刪掉全部錄音檔嗎？", "以後換新模型要拿這些錄音來測，刪了就要重錄。") { val n = EarClips.clear(this); DiagLog.add("練習", "錄音檔刪掉 $n 個"); draw() } }
         btnTest.setOnClickListener { go(null) }
         btnStop.setOnClickListener { EarTeach.stop("你按了停止") }
         btnYes.setOnClickListener { EarTeach.answer(true) }
         btnNo.setOnClickListener { EarTeach.answer(false) }
-        btnForget.setOnClickListener { EarTeach.forget() }
+        btnForget.setOnClickListener { sure("要全部忘掉嗎？", "你按「加進去」教過的唸法會全部不見，要重練。原本就會認的不受影響。") { EarTeach.forget() } }
         val d = resources.displayMetrics.density
         for (pair in EarTeach.ITEMS.keys.chunked(2)) {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -90,6 +90,11 @@ class TeachActivity : Activity() {
             if (pair.size == 1) row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
             list.addView(row)
         }
+    }
+
+    /** 0.99.33（JJ 12-28 13:58「把加過的十二種清掉，這是在幹嘛？」）：會刪東西的兩顆，按了再問一次，免得按錯。 */
+    private fun sure(title: String, what: String, yes: () -> Unit) {
+        android.app.AlertDialog.Builder(this).setTitle(title).setMessage(what).setPositiveButton("確定") { _, _ -> yes() }.setNegativeButton("不要", null).show()
     }
 
     private fun go(code: String?) { scroll.scrollTo(0, 0); EarTeach.start(code) }
@@ -146,10 +151,10 @@ class TeachActivity : Activity() {
         btnNo.visibility = if (ask) View.VISIBLE else View.GONE
         btnPlay.visibility = if (!on && EarClips.inRound() > 0) View.VISIBLE else View.GONE
         val clips = EarClips.files(this).size
-        btnWipe.text = "把 $clips 個錄音檔刪掉"
+        btnWipe.text = "刪掉全部錄音檔（$clips 個）"
         btnWipe.visibility = if (clips > 0 && !on && !ask) View.VISIBLE else View.GONE
         val learned = EarLearn.all().values + EarLearn.two().values
-        btnForget.text = "把加過的 ${learned.size} 種清掉"
+        btnForget.text = "忘掉我教過的唸法（${learned.size} 種）"
         btnForget.visibility = if (learned.isNotEmpty() && !on && !ask) View.VISIBLE else View.GONE
         if (idle == View.VISIBLE) {
             val last = EarLearn.last()
