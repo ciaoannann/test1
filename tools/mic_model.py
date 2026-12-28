@@ -174,7 +174,7 @@ def cmd(s,c):
         elif s.parked:
             if F['leave']: mute(s)
             return
-        elif not(cap or away(s) or s.hold): return
+        elif not(cap or away(s) or s.hold or rest(s)): return
         else:
             if s.place!='claude' and not F['leave']:
                 if s.place=='pw': return

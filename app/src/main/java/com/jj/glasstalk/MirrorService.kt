@@ -2037,6 +2037,8 @@ class MirrorService : AccessibilityService() {
         if (c == "pocket" && (GlassesLink.parked || RestEar.on)) { allIn("進口袋"); return }
         // 人已經在 Rokid 那邊：說「去 Rokid 那邊」就留著，說「靜音」也一樣，麥克風要是開著就關掉
         if (GlassesLink.parked && (c == "leave" || c == "mute")) { if (c == "leave" && RokidTurn.mine) RokidTurn.stay(); shutHere(if (c == "leave") "去 Rokid 那邊" else "靜音"); return }
+        // 0.99.41：語音沒開的時候說「去 Rokid 那邊」，以前聽到了也不動；跟點三下一樣，去就是了
+        if (c == "leave" && RestEar.on && !GlassesLink.callShowing()) { LensVoice.fromHelper(LensVoice.Cmd.LEAVE, pocketView != null); return }
         // 0.93.1：錄鏡片不用 Claude 在畫面上，手機鎖著、停在別的 App、在 Rokid 那邊都照做
         if (c == "recon") { LensVoice.fromHelper(LensVoice.Cmd.REC_ON, pocketView != null); return }
         if (c == "recoff") { LensVoice.fromHelper(LensVoice.Cmd.REC_OFF, pocketView != null); return }
