@@ -152,10 +152,11 @@ class TeachActivity : Activity() {
             val two = p.code.startsWith("2:")
             val head = "「" + EarTeach.nm(p.code.removePrefix("2:")) + "」聽成：" + (if (two) Ear2.face(p.f) else EarTeach.nice(p.f))
             val who = (if (two) "第二個模型" else "第一個模型") + when (Prefs.earModel) { 0 -> if (two) "（沒在用）" else "（你現在用的）"; 1 -> if (two) "（你現在用的）" else "（備用的）"; else -> "" } + (if (p.times > 0) "，平常聽到 ${p.times} 次" else "")
-            val say = head + "\n" + who + "\n" + (p.why ?: "沒有跟平常講的話撞到") + (if (p.files.isEmpty()) "\n這種沒有錄音" else "")
+            val say = head + "\n" + who + "\n" + (p.why?.let { "提醒：$it" } ?: "不像生活用語，可以放心加") + (if (p.files.isEmpty()) "\n這種沒有錄音" else "")
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             row.addView(CheckBox(this).apply {
-                text = SpannableStringBuilder(say).apply { setSpan(StyleSpan(Typeface.BOLD), 0, head.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); setSpan(RelativeSizeSpan(1.2f), 0, head.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+                text = SpannableStringBuilder(say).apply { setSpan(StyleSpan(Typeface.BOLD), 0, head.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); setSpan(RelativeSizeSpan(1.2f), 0, head.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    val w = say.indexOf("提醒："); if (w >= 0) setSpan(ForegroundColorSpan(0xFFE65100.toInt()), w, w + 3 + p.why!!.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
                 textSize = 16f
                 isChecked = p.on && !p.lock
                 isEnabled = !p.lock
