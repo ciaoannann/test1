@@ -53,15 +53,30 @@ object EarLearn {
 
     fun clear() = save(emptyMap())
 
-    /** 每一句上次錄的結果：認到幾次、講了幾次。寫在按鈕上，一看就知道哪一句該錄。 */
-    fun last(): Map<String, Pair<Int, Int>> {
-        val m = HashMap<String, Pair<Int, Int>>()
-        for (l in Prefs.earLast.lines()) { val p = l.split('|', '/'); if (p.size == 3) m[p[0]] = (p[1].toIntOrNull() ?: 0) to (p[2].toIntOrNull() ?: 0) }
-        return m
+    fun remove(f: String) { val m = all(); if (m.remove(f) != null) save(m) }
+
+    // 0.99.21：成績簿。一行一輪「月日 時分|哪一句|認到|講了|平均分貝|四周分貝」，留最近 400 輪
+    class Row(val at: String, val code: String, val good: Int, val said: Int, val db: Int, val floor: Int)
+
+    fun rows(): List<Row> = Prefs.earLast.lines().mapNotNull { l ->
+        val p = l.split('|')
+        if (p.size < 6) null else Row(p[0], p[1], p[2].toIntOrNull() ?: 0, p[3].toIntOrNull() ?: 0, p[4].toIntOrNull() ?: 0, p[5].toIntOrNull() ?: 0)
     }
 
-    fun last(code: String, good: Int, said: Int) {
-        Prefs.earLast = (last() + (code to (good to said))).entries.joinToString("\n") { it.key + "|" + it.value.first + "/" + it.value.second }
+    fun record(code: String, good: Int, said: Int, db: Int, floor: Int) {
+        val at = java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.US).format(java.util.Date())
+        Prefs.earLast = (Prefs.earLast.lines().filter { it.isNotBlank() } + "$at|$code|$good|$said|$db|$floor").takeLast(400).joinToString("\n")
+    }
+
+    /** 每一句上一輪的結果：認到幾次、講了幾次。 */
+    fun last(): Map<String, Pair<Int, Int>> { val m = HashMap<String, Pair<Int, Int>>(); for (r in rows()) m[r.code] = r.good to r.said; return m }
+
+    /** 按鈕下面那一行：上一輪，跟全部加起來。 */
+    fun face(code: String): String {
+        val r = rows().filter { it.code == code }
+        if (r.isEmpty()) return "還沒錄過"
+        val l = r.last(); val g = r.sumOf { it.good }; val s = r.sumOf { it.said }
+        return "上次 ${l.good}／${l.said}" + (if (r.size > 1) "，全部 $g／$s" else "")
     }
 
     private var others: Map<String, String>? = null

@@ -327,10 +327,12 @@ object Prefs {
         get() = sp.getString("ear_learned", "") ?: ""
         set(v) = sp.edit().putString("ear_learned", v).apply()
 
-    /** 0.99.19：每一句上次錄的結果，一行一句「哪一句|認到/講了」。預設是 12-28 09:57 那一輪。 */
+    /** 0.99.21：練習的成績簿，見 EarLearn.rows。前面十行是 12-28 早上兩輪的成績，從紀錄抄下來的。 */
     var earLast: String
-        get() = sp.getString("ear_last", "hey|5/5\nmute|4/5\nrec|5/5\npocket|5/5\nsend|5/5") ?: ""
-        set(v) = sp.edit().putString("ear_last", v).apply()
+        get() = sp.getString("ear_rows", EAR_ROWS) ?: ""
+        set(v) = sp.edit().putString("ear_rows", v).apply()
+    private const val EAR_ROWS = "12-28 09:25|hey|4|5|-20|-60\n12-28 09:25|mute|3|5|-25|-60\n12-28 09:25|rec|1|5|-16|-60\n12-28 09:25|pocket|5|5|-26|-60\n12-28 09:26|send|5|5|-17|-60\n" +
+        "12-28 09:57|hey|5|5|-17|-60\n12-28 09:57|mute|4|5|-24|-60\n12-28 09:57|rec|5|5|-15|-60\n12-28 09:58|pocket|5|5|-21|-60\n12-28 09:58|send|5|5|-15|-60"
 
     /** 0.79.0：停在別的 App 的時候說「靜音」，是從手機系統把麥克風關掉的。GlassTalk 被重啟也要記得開回來。 */
     var sysMuted: Boolean

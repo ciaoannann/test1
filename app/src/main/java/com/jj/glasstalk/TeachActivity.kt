@@ -32,6 +32,7 @@ class TeachActivity : Activity() {
     private lateinit var btnForget: Button
     private lateinit var btnPlay: Button
     private lateinit var btnWipe: Button
+    private lateinit var btnTalk: Button
     private val items = LinkedHashMap<String, Button>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -50,6 +51,8 @@ class TeachActivity : Activity() {
         btnForget = findViewById(R.id.btn_teach_forget)
         btnPlay = findViewById(R.id.btn_teach_play)
         btnWipe = findViewById(R.id.btn_teach_wipe)
+        btnTalk = findViewById(R.id.btn_teach_talk)
+        btnTalk.setOnClickListener { scroll.scrollTo(0, 0); EarTeach.startTalk() }
         btnPlay.setOnClickListener { EarClips.play() }
         btnWipe.setOnClickListener { val n = EarClips.clear(this); DiagLog.add("練習", "錄音檔刪掉 $n 個"); draw() }
         btnTest.setOnClickListener { go(null) }
@@ -94,6 +97,7 @@ class TeachActivity : Activity() {
         tvBig.text = EarTeach.big.ifEmpty { "點一句，念三次" }
         tvNote.text = EarTeach.note
         btnTest.visibility = idle
+        btnTalk.visibility = idle
         list.visibility = idle
         btnStop.visibility = if (on) View.VISIBLE else View.GONE
         btnYes.visibility = if (ask) View.VISIBLE else View.GONE
@@ -111,7 +115,7 @@ class TeachActivity : Activity() {
                 val r = last[code]
                 val n = learned.count { it == code }
                 b.text = face(EarTeach.ITEMS[code].orEmpty(),
-                    (if (r == null) "還沒錄過" else "上次 ${r.second} 次認到 ${r.first} 次") + (if (n > 0) "，加過 $n 種" else ""),
+                    EarLearn.face(code) + (if (n > 0) "，加過 $n 種" else ""),
                     r != null && r.first < r.second)
             }
         }
