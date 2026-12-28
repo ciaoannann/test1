@@ -14,8 +14,8 @@ android {
         // 裝在眼鏡上的（眼鏡是 Android 12 左右），所以最低版本放低一點
         minSdk = 26
         targetSdk = 32
-        versionCode = 70
-        versionName = "0.50.0"
+        versionCode = 71
+        versionName = "0.50.1"
         ndk { abiFilters += "arm64-v8a" }
     }
 
@@ -31,6 +31,8 @@ android {
 
     // 辨識那一塊（sherpa-onnx 2.0.4）的程式庫很大，壓起來放，不然每次更新要傳很久
     packaging { jniLibs { useLegacyPackaging = true } }
+    // 0.50.1：報給手機的版本直接用這裡的，不要再手動抄一份（0.50.0 忘了改，手機以為是舊版，選了模型不會換）
+    buildFeatures { buildConfig = true }
     androidResources { noCompress += "onnx" }
 
     compileOptions {
