@@ -333,6 +333,7 @@ object HelperLink {
                         else DiagLog.add("聽一句", "第二個模型沒有回答 $info") }
                     two != null -> { DiagLog.add("聽一句", "第二個模型認到 $two $info ${Ear2.ms} 毫秒${if (Ear2.trimmed) "，切掉旁邊的才認" else ""}$words" + (if (one == two) "" else "（眼鏡上的：${if (one == "-") "沒認到" else one}）")); doCode(two) }
                     one != "-" -> DiagLog.add("聽一句", "眼鏡上的認成 $one，第二個說不是口令，不做 $info $sound")
+                    mode == 1 && r != null -> { val n = Ear2.near(r); DiagLog.add("聽一句", "送來一段，不是口令 $info" + (if (n == null) "" else "，很像「$n」[${Ear2.sound(r)}]")) }
                     sound != "[]" -> { DiagLog.add("聽一句", "near $info $sound"); try { EarLearn.near(sound.trim('[', ']')) } catch (_: Throwable) {} }
                 }
             }

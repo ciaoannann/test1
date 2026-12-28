@@ -26,10 +26,10 @@ class LevelView @JvmOverloads constructor(c: Context, a: AttributeSet? = null) :
         cv.drawRoundRect(0f, top, x(db), bot, 8 * k, 8 * k, p)
         p.color = Color.rgb(200, 40, 40)
         if (pair || !noisy) cv.drawRect(x(gate) - 1.5f * k, 0f, x(gate) + 1.5f * k, bot + 6 * k, p)
-        if (pair) { p.color = Color.rgb(40, 100, 220); cv.drawRect(x(-38) - 1.5f * k, 0f, x(-38) + 1.5f * k, bot + 6 * k, p) }
+        if (pair) { p.color = Color.rgb(40, 100, 220); cv.drawRect(x(-50) - 1.5f * k, 0f, x(-50) + 1.5f * k, bot + 6 * k, p) }
         p.color = if (dark) Color.rgb(230, 230, 230) else Color.rgb(40, 40, 40); p.textSize = 15 * k; p.textAlign = Paint.Align.LEFT
         cv.drawText(if (pair) "聲音 $db" + (if (noisy) "　四周很吵" else "　四周安靜") else if (noisy) "聲音 $db　四周很吵，改聽像不像人聲" else "聲音 $db　超過紅線（$gate）才算有聲音", 0f, bot + 24 * k, p)
         cv.drawText("像不像人聲：$v 分（50 分以上算人聲）", 0f, bot + 45 * k, p)
-        if (pair) { cv.drawText("紅線：小幫手優先，會跟著四周跑（$gate）", 0f, bot + 66 * k, p); cv.drawText("藍線：小模型優先，固定（-38），還要像人聲", 0f, bot + 87 * k, p) }
+        if (pair) { cv.drawText("紅線：小幫手優先，會跟著四周跑（$gate）", 0f, bot + 66 * k, p); cv.drawText("藍線：小模型優先，固定（-50），還要像人聲", 0f, bot + 87 * k, p) }
     }
 }

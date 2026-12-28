@@ -266,5 +266,23 @@ object Ear2 {
         return if (s.length <= 6) tones[tone(s)] else null
     }
 
+    /** 去掉聲調的拼音，寫紀錄用。 */
+    fun sound(text: String) = java.text.Normalizer.normalize(latin?.transliterate(text) ?: "", java.text.Normalizer.Form.NFD).filter { it.code < 128 }.trim().take(40)
+
+    /** 0.99.29：不是口令、可是短短的而且音很像哪一句，回傳那一句；不像就 null。別的話一個字都不寫進紀錄。 */
+    fun near(text: String): String? {
+        val s = text.replace(Regex("[\\s，,。.！!？?、]"), "")
+        if (s.length !in 2..7) return null
+        val a = sound(s).replace(" ", "").lowercase()
+        if (a.length < 4) return null
+        return SAME.keys.map { it to sound(it).replace(" ", "").lowercase() }.map { (k, b) -> k to far(a, b).toDouble() / maxOf(a.length, b.length) }
+            .minByOrNull { it.second }?.takeIf { it.second <= 0.45 }?.first
+    }
+    private fun far(a: String, b: String): Int {
+        var p = IntArray(b.length + 1) { it }
+        for (i in 1..a.length) { val c = IntArray(b.length + 1); c[0] = i; for (j in 1..b.length) c[j] = minOf(p[j] + 1, c[j - 1] + 1, p[j - 1] + (if (a[i - 1] == b[j - 1]) 0 else 1)); p = c }
+        return p[b.length]
+    }
+
     fun face(text: String) = (hant?.transliterate(text) ?: text).trim()
 }
