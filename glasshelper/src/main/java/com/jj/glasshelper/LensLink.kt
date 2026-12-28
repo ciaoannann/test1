@@ -38,7 +38,7 @@ class LensLink(private val svc: HelperService) {
 
     companion object {
         const val PORT = 47820
-        const val VERSION = "0.46.0"
+        const val VERSION = "0.47.0"
         const val GREEN = 0xFF40FF5E.toInt()
         const val DIM = 0xFF1E8A32.toInt()
     }
@@ -211,6 +211,14 @@ class LensLink(private val svc: HelperService) {
                         ui.post { ghostOn(ms, t, d?.getOrNull(0)?.toIntOrNull() ?: 0, all) }
                     }
                     "OFF" -> ui.post { ghostOff() }
+                }
+                // 0.47.0：JJ 錄完同意加進去的唸法，手機整份送來（一行一種「哪一句|音」）。整句一模一樣才算
+                "LEARN" -> {
+                    val m = HashMap<String, String>()
+                    try { String(android.util.Base64.decode(w.getOrElse(1) { "" }, android.util.Base64.NO_WRAP), Charsets.UTF_8) } catch (_: Exception) { "" }
+                        .lines().forEach { l -> val i = l.indexOf('|'); if (i > 0 && l.length - i > 5 && m.size < 200) m[l.substring(i + 1).trim()] = l.substring(0, i) }
+                    EarWords.learned = m
+                    send("LEARNED ${m.size}")
                 }
                 "EAR" -> when (w.getOrNull(1)) {
                     "ON" -> { ear.teach = false; ear.start() }

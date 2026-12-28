@@ -54,8 +54,12 @@ object EarWords {
         else Normalizer.normalize(x, Normalizer.Form.NFD).filter { it.code < 128 }
     }
 
+    /** 0.47.0：JJ 自己錄、自己同意加的唸法：音（去聲調）→ 哪一句。手機每次連上會送一份過來。 */
+    @Volatile var learned: Map<String, String> = emptyMap()
+
     fun hit(t: String): Boolean {
         val f = fold(t)
+        learned[f]?.let { return it == "hey" }
         if (RX2.matches(f) || RX3.matches(f) || RX5.matches(f) || RX6.matches(f) || RX7.matches(f) || RX8.matches(f) || RX9.matches(f)) return true
         if (RX4.matches(f) && !DENY.containsMatchIn(f)) return true
         if (!RX.matches(f) || DENY.containsMatchIn(f)) return false
@@ -131,6 +135,7 @@ object EarWords {
     /** 是哪一句口令：mute、show、hide、pocket、leave；都不是就 null。「取消靜音」那種先由 rec() 認掉。 */
     fun cmd(t: String): String? {
         val f = fold(t)
+        learned[f]?.let { return if (it == "hey" || it == "rec") null else it }
         return when {
             mute(t, f) -> "mute"
             SHOW.matches(f) -> "show"
@@ -163,7 +168,7 @@ object EarWords {
 
     private val NEAR3 = Regex("^(?:sh|s|zh|z) (?:ou|ao|u|ong) (?:y |i)")
 
-    fun rec(t: String): Boolean { val f = fold(t); return REC.matches(f) || REC2.matches(f) || REC3.matches(f) }
+    fun rec(t: String): Boolean { val f = fold(t); learned[f]?.let { return it == "rec" }; return REC.matches(f) || REC2.matches(f) || REC3.matches(f) }
 
     /** 沒認到，但開頭像「回…」「Hey…」、又很短：把聽到的音記下來，之後照 JJ 真正的唸法調。其他的話一律不記。 */
     fun near(t: String): Boolean {
