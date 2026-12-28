@@ -67,6 +67,15 @@
             android:visibility="gone" />
 
         <Button
+            android:id="@+id/btn_teach_model"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="64dp"
+            android:textAllCaps="false"
+            android:textSize="17sp"
+            android:visibility="gone" />
+
+        <Button
             android:id="@+id/btn_teach_two"
             android:layout_width="match_parent"
             android:layout_height="64dp"

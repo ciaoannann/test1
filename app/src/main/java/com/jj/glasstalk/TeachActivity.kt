@@ -36,6 +36,7 @@ class TeachActivity : Activity() {
     private lateinit var btnNear: Button
     private lateinit var btnTwo: Button
     private lateinit var tvTwo: TextView
+    private lateinit var btnModel: Button
     private val items = LinkedHashMap<String, Button>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,6 +59,8 @@ class TeachActivity : Activity() {
         btnNear = findViewById(R.id.btn_teach_near)
         btnTwo = findViewById(R.id.btn_teach_two)
         tvTwo = findViewById(R.id.tv_teach_two)
+        btnModel = findViewById(R.id.btn_teach_model)
+        btnModel.setOnClickListener { EarPick.ask(this) { draw() } }
         btnTwo.setOnClickListener { Ear2.fetch(this); draw() }
         btnNear.setOnClickListener { scroll.scrollTo(0, 0); EarTeach.askNear() }
         btnTalk.setOnClickListener { scroll.scrollTo(0, 0); EarTeach.startTalk() }
@@ -115,6 +118,8 @@ class TeachActivity : Activity() {
         btnTwo.text = if (Ear2.fetching) "第二個模型：" + Ear2.state.ifEmpty { "準備下載" } else Ear2.state.ifEmpty { "下載第二個模型（82 MB，一次就好）" }
         btnTwo.isEnabled = !Ear2.fetching
         btnTwo.visibility = if (have) View.GONE else idle
+        btnModel.text = EarPick.label()
+        btnModel.visibility = if (have) idle else View.GONE
         tvTwo.text = EarLearn.both()
         tvTwo.visibility = if (tvTwo.text.isEmpty()) View.GONE else idle
         list.visibility = idle

@@ -151,7 +151,7 @@ object EarTeach {
         val my = run; val w = word; val n = tries.size
         Ear2.ask(bytes(pcm)) { r ->
             if (r == null || my != run || t !in tries) return@ask
-            t.two = Ear2.face(r); t.twoOk = Ear2.which(r) == w
+            t.two = Ear2.face(r); t.twoOk = Ear2.cmd(r).let { it == w || (w == "msgq" && it == "msg") }
             DiagLog.add("練習", "第二個模型：「${ITEMS[w]}」 $n/$EACH ${if (t.twoOk) "對" else "不對"} ${Ear2.ms} 毫秒 [${if (w == "msgq") "（傳訊息，內容不寫）" else t.two}]")
             // 還停在這一次的畫面才補上去
             if (on && !asking && tries.lastOrNull() === t) { page(line(t), big, "講了 $done 次，共 $EACH 次\n" + heardList()); lens() } else if (!on) relist?.let { page(top, big, it()) }
@@ -218,7 +218,7 @@ object EarTeach {
             val got = NAMES[code] ?: if (code.startsWith("train-")) "練習" + NAMES[code.substring(6)].orEmpty() else null
             if (!long && pcm != null) { val my = run
                 Ear2.ask(bytes(pcm)) { r -> if (r != null && my == run && !on) {
-                    val c = Ear2.which(r); val msg = c == "msgq"
+                    val c = Ear2.cmd(r); val msg = c == "msgq" || c == "msg"
                     DiagLog.add("練習", "測試，第二個模型：${NAMES[c] ?: "不是口令"} ${Ear2.ms} 毫秒 [${if (msg) "（傳訊息，內容不寫）" else Ear2.face(r)}]")
                     page(top, big, note + "\n第二個模型聽成：" + Ear2.face(r).ifEmpty { "（聽不出字）" } + (if (c != null) "，認成「${NAMES[c]}」" else "，不是口令"))
                 } } }

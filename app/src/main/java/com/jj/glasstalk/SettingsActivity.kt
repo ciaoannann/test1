@@ -128,6 +128,7 @@ class SettingsActivity : Activity() {
             etPrompt.setText(Prefs.DEFAULT_PROMPT)
         }
         findViewById<Button>(R.id.btn_save).setOnClickListener { save() }
+        findViewById<Button>(R.id.btn_ear_model).apply { text = EarPick.label(); setOnClickListener { EarPick.ask(this@SettingsActivity) { text = EarPick.label() } } }
     }
 
     private fun bindSpinner(spinner: Spinner, labels: Array<String>, selected: Int) {

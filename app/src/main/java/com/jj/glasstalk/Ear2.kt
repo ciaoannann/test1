@@ -18,7 +18,8 @@ import java.net.URL
 import java.security.MessageDigest
 
 /**
- * 0.99.22：第二個模型，練習跟測試的時候把同一句也給它聽，兩個答案一起顯示。只顯示，不拿來做口令。
+ * 0.99.22：第二個模型，練習跟測試的時候把同一句也給它聽，兩個答案一起顯示。
+ * 0.99.23：JJ 可以在設定裡選平常就用它聽口令（12-28 10:48「你就在設定裡讓我選吧」），見 HelperLink.gotEar2。沒選就只有練習的時候用。
  * Paraformer 中英小模型（csukuangfj/sherpa-onnx-paraformer-zh-small-2024-03-09），12-28 比過：
  * 安靜的地方跟現在這個差不多，有風的雜音好很多。小幫手裡原本的模型沒有動。
  * 模型 82 MB，不放在安裝檔裡，由手機下載一次，對過指紋才用。
@@ -125,6 +126,9 @@ object Ear2 {
     })
     var ms = 0L
         private set
+    /** 自己停掉過幾次。三次以上這次就不再用它，等 GlassTalk 重開。 */
+    private var fell = 0
+    fun usable(ctx: Context) = fell < 3 && ready(ctx)
     private val con = object : ServiceConnection {
         override fun onServiceConnected(n: ComponentName?, b: IBinder?) {
             out = Messenger(b)
@@ -133,7 +137,8 @@ object Ear2 {
         }
         override fun onServiceDisconnected(n: ComponentName?) {
             out = null
-            DiagLog.add("第二個模型", "它自己停掉了，練習照樣做，只是沒有第二個答案")
+            fell++
+            DiagLog.add("第二個模型", "它自己停掉了（第 $fell 次），先用眼鏡上的")
             close()
         }
     }
@@ -149,9 +154,11 @@ object Ear2 {
     }
 
     val opened get() = bound != null
-    private val closer = Runnable { close() }
+    /** 平常聽口令正在用它：不要關。 */
+    @Volatile var live = false
+    private val closer = Runnable { if (!live) close() }
     /** 練習結束：留一分鐘，馬上再練就不用重載。 */
-    fun later() { main.removeCallbacks(closer); if (bound != null) main.postDelayed(closer, 60_000L) }
+    fun later() { main.removeCallbacks(closer); if (bound != null && !live) main.postDelayed(closer, 60_000L) }
 
     private fun close() {
         main.removeCallbacks(closer)
@@ -174,35 +181,56 @@ object Ear2 {
     }
 
     /** 主執行緒叫。聽不到、太慢、沒開都回 null。 */
-    fun ask(pcm: ByteArray, cb: (String?) -> Unit) {
+    fun ask(pcm: ByteArray, wait4: Long = 6_000L, cb: (String?) -> Unit) {
         if (bound == null || pcm.size > 600_000) { cb(null); return }
         val id = ++seq
         wait[id] = cb
         post(id, pcm)
-        main.postDelayed({ wait.remove(id)?.invoke(null) }, 6_000L)
+        main.postDelayed({ wait.remove(id)?.invoke(null) }, wait4)
     }
 
     // ---- 它聽到的字是哪一句口令 ----
-    private val HEY = Regex("^(?:好|嗯|啊)?(?:hey|hei|hi|he|a|嘿|黑|嗨|海|还|可以|哎|诶|欸|唉|喂)[ ,，]*(?:cl|kl|cod|crowd|could|克劳|克老|克拉|克罗|克洛|克兰|科劳|科罗|可老|可劳|可罗|靠|考|扣的|快).*$", RegexOption.IGNORE_CASE)
-    private val SAY = mapOf(
-        "mute" to listOf("静音"), "rec" to listOf("收音"), "pocket" to listOf("进口袋", "口袋模式"), "leave" to listOf("去rokid那边", "去rocket那边", "去rocky那边", "去若奇那边"),
-        "show" to listOf("显示镜片"), "hide" to listOf("关掉镜片"), "recon" to listOf("录镜片"), "recoff" to listOf("停止录镜片"),
-        "send" to listOf("送出"), "nosend" to listOf("不要"), "msgr" to listOf("打开messenger"),
-        "look" to listOf("我现在看到的这是什么", "我看到的这是什么", "看到的这是什么"), "pair" to listOf("配对眼镜"))
-    private val trans: Transliterator? by lazy { try { Transliterator.getInstance("Han-Latin; Latin-ASCII; Lower") } catch (_: Throwable) { null } }
+    // 練習的「對、錯」跟平常聽口令用同一套，成績才是真的。一定要整句就是這一句才算，中間提到不算。
+    // 在電腦上跟踩坑紀錄四十的 strict.py 是同一份，改了兩邊一起改。
+    private const val PRE = "(?:好|啊|嗯|呃|哦|喔|欸|诶|哎|那|那个|我要|我想|帮我|请|你|先|来)*"
+    private const val END = "(?:一下)?(?:了|啦|喽|啊|吧|哦|喔|呀|耶)*"
+    private const val PIAN = "(?:镜片|镜面|字幕|静片|近片|进片|净片)"
+    private const val ROKID = "(?:rokid|rokit|rocket|rocky|roky|loki|rock|若奇|洛基|乐奇|罗基|络基)"
+    private const val MSGR = "(?:messenger|messager|message|massager|messenge|messinger)"
+    private val HEY = Regex("^(?:好|嗯|啊|呃|那)?(?:hey|hei|hi|嘿|黑|嗨|嘿嘿|诶|欸|哎|ey)(?:cloud|claude|clouds|cloude|clout|clau|clod|clo|klaud|klau|克劳德|克劳的|克劳|克老德|克老的|克罗德|克洛德|克拉德|cloud的|可劳德)(?:回来)?(?:了|啊|吧)?$")
+    private val RX = listOf(
+        "mute" to "^$PRE(?:静音|(?:关|关掉|关闭)麦克风)$END$",
+        "rec" to "^$PRE(?:开始|恢复|开启)?收音$END$|^$PRE(?:打开|开|开启)麦克风$END$|^$PRE(?:取消|解除|关掉|不要)静音$END$",
+        "show" to "^$PRE(?:显示|打开|开启)(?:一下)?$PIAN$END$",
+        "hide" to "^$PRE(?:关掉|关闭|关|收起来|收起|收掉|隐藏)(?:一下)?$PIAN$END$",
+        "pocket" to "^$PRE(?:(?:进|进入|进到|回|回到)口袋|(?:进|进入|开|打开|开启|切到|回到|用)?口袋模式)$END$",
+        "leave" to "^$PRE(?:去|切到|回到|到|退到)$ROKID(?:的)?那(?:边|里)$END$",
+        "recon" to "^$PRE(?:开始|来)?录(?:一下)?$PIAN$END$",
+        "recoff" to "^$PRE(?:停止|结束|不要|不用)(?:再)?录(?:$PIAN|影片|影|音|制)?$END$",
+        "msgq" to "^$PRE(?:传|发)(?:一个|个)?(?:讯息|信息|短讯|消息|$MSGR)$END$",
+        "msg" to "^$PRE(?:传|发)(?:一个|个)?(?:讯息|信息|消息|$MSGR)给(?!我$).+$",
+        "send" to "^$PRE(?:送出|传送)(?:去)?$END$",
+        "nosend" to "^$PRE(?:不要|不用|取消)(?:送|传|送出)?$END$",
+        "msgr" to "^$PRE(?:打开|开启|开|叫)$MSGR(?:出来)?$END$",
+        "look" to "^(?:好|啊|嗯|那|请问|你看)*(?:我)?(?:现在)?看到的(?:这个|这|那个|是)?(?:东西)?(?:是)?什么(?:东西)?(?:啊|呢|呀|哦)?$",
+        "pair" to "^$PRE(?:重新|再)?配对(?:一下)?(?:我的)?眼镜$END$|^${PRE}眼镜(?:重新)?配对$END$",
+        "train" to "^${PRE}练习(?:一下)?口令$END$").map { it.first to Regex(it.second) }
+    // 字不一樣、可是音跟聲調都一樣的也算（靜因、敬音…）。經營、金銀的聲調不同，不會混到
+    private val SAME = mapOf("静音" to "mute", "收音" to "rec", "进口袋" to "pocket", "口袋模式" to "pocket", "显示镜片" to "show", "关掉镜片" to "hide",
+        "录镜片" to "recon", "停止录镜片" to "recoff", "送出" to "send", "配对眼镜" to "pair", "练习口令" to "train")
+    private val latin: Transliterator? by lazy { try { Transliterator.getInstance("Han-Latin") } catch (_: Throwable) { null } }
     private val hant: Transliterator? by lazy { try { Transliterator.getInstance("Hans-Hant") } catch (_: Throwable) { null } }
+    private fun tone(s: String) = latin?.transliterate(s)?.replace(" ", "")
+    private val tones: Map<String, String> by lazy { val m = HashMap<String, String>(); for ((k, v) in SAME) tone(k)?.let { m[it] = v }; m }
 
-    private fun py(s: String) = (trans?.transliterate(s) ?: s).lowercase()
-        .replace("zh", "z").replace("ch", "c").replace("sh", "s").replace("ng", "n").replace("l", "n").replace("uo", "o").replace(Regex("[^a-z]"), "")
-    private val table: Map<String, String> by lazy { val m = HashMap<String, String>(); for ((c, l) in SAY) for (t in l) m[py(t)] = c; m }
-
-    /** 哪一句；都不是就 null。 */
-    fun which(text: String): String? {
-        val t = text.trim()
-        if (HEY.matches(t) && t.length <= 24) return "hey"
-        val p = py(t)
-        if (p.startsWith(py("传讯息")) || p.startsWith(py("传讯"))) return "msgq"
-        return table[p]
+    /** 哪一句口令（代號跟小幫手的一樣）；都不是就 null。 */
+    fun cmd(text: String): String? {
+        val s = text.lowercase().replace(Regex("[\\s，,。.！!？?、]"), "").replace("搜音", "收音").replace("甚么", "什么")
+        if (s.isEmpty() || s.length > 30) return null
+        if (HEY.matches(s)) return "hey"
+        for ((c, r) in RX) if (r.matches(s)) return c
+        if (s.startsWith("练习") && s.length in 4..14) cmd(s.substring(2))?.let { if (!it.startsWith("train")) return "train-" + (if (it == "msg") "msgq" else it) }
+        return if (s.length <= 6) tones[tone(s)] else null
     }
 
     fun face(text: String) = (hant?.transliterate(text) ?: text).trim()

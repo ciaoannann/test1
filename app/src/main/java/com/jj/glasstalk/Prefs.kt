@@ -327,6 +327,11 @@ object Prefs {
         get() = sp.getString("ear_learned", "") ?: ""
         set(v) = sp.edit().putString("ear_learned", v).apply()
 
+    /** 0.99.23：平常聽口令用哪一個模型。0＝原本的（在眼鏡裡），1＝第二個（在手機裡），2＝兩個都聽。JJ 自己在設定裡選，預設不變。 */
+    var earModel: Int
+        get() = sp.getInt("ear_model", 0).coerceIn(0, 2)
+        set(v) = sp.edit().putInt("ear_model", v).apply()
+
     /** 0.99.21：平常用的時候很像口令、卻沒認到的音，一行一種「次數|音」。見 EarLearn.near。 */
     var earNear: String
         get() = sp.getString("ear_near", "") ?: ""
