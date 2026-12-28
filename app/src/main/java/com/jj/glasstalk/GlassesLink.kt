@@ -924,12 +924,17 @@ object GlassesLink {
         (i?.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
     } catch (_: Throwable) { false }
 
+    /** 0.99.41（JJ 12-28 16:05「現在是通話的模式，你卻顯示麥克風斜線」）：鏡片下面那排畫了什麼，有變就記一行，之後他說哪裡不對，直接查得到。 */
+    private var iconsNoted = ""
+    private fun noteIcons(what: String) { if (what != iconsNoted) { iconsNoted = what; DiagLog.add("鏡片圖示", what) } }
+
     private fun pushHelper2() { if (helperActive()) pushHelper() else pushIfChanged() }
 
     private fun pushHelper() {
         val empty = bodyText.isEmpty() && userText.isEmpty() && cardText.isEmpty() && clockPart().isEmpty() && stepPart().isBlank()
         // 退下了、來電中（讓眼鏡自己的來電畫面出來）、測試畫面：把小幫手的畫面收起來，鏡片還給 Rokid。
         if (parked || callWho != null || layoutOverride != null || GlassCamera.on) {
+            noteIcons("鏡片還給 Rokid，我們什麼都不畫")
             HelperLink.hide()
             return
         }
@@ -957,6 +962,9 @@ object GlassesLink {
         // 0.80.0（JJ 12-26 18:52 要的，18:56 看圖同意）：不在口袋模式、也沒開語音，右下角只留眼鏡電量，一樣暗、同一個位置。
         // 要看得到鏡片就得亮著，可是眼鏡自己要熄（例如拿下來）的時候不去叫醒它，見小幫手的 rest。
         val restRow = empty && !cardLive && !idleRow && Prefs.mirrorTranscript && lastBattNum.isNotEmpty() && HelperLink.canRest()
+        noteIcons("麥克風＝" + (if (micOn && inVoiceCall()) "開著" else if (micOff && inVoiceCall()) "斜線" else "不畫") +
+            "，口袋＝" + (if ((empty || promptOnly) && !cardLive && !idleRow) "不畫" else if (pocketOn) "在口袋模式" else "斜線（不在口袋模式）") +
+            (if (restRow) "，只留眼鏡電量跟時間" else if (idleRow) "，沒有字，只留下面那排" else ""))
         val dim = idleRow || restRow
         HelperLink.show(
             JSONObject()

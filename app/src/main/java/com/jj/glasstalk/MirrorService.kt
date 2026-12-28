@@ -371,7 +371,7 @@ class MirrorService : AccessibilityService() {
                             label.isNotEmpty() -> "$label（$pkg）"
                             else -> pkg
                         }
-                        DiagLog.add("手機", "畫面最前面換成：$what")
+                        DiagLog.add("手機", "畫面最前面換成：$what" + (if (pkg == "android") "，上面寫：" + coverText() else ""))
                         if (PhoneLook.reading() && (pkg == "com.android.settings" || pkg == "com.google.android.gms"))
                             for (d in longArrayOf(1_500L, 6_000L, 14_000L)) main.postDelayed({ val t = settingsLabels(); if (t != lastLabels) { lastLabels = t; DiagLog.add("解鎖", "這一頁上的字：$t") } }, d)
                         if (PhoneLook.watching() && pkg.startsWith(CLAUDE_PKG_PREFIX)) PhoneLook.stateLater("回到 Claude")
@@ -1902,7 +1902,7 @@ class MirrorService : AccessibilityService() {
         }
         val keep = if (n.isChecked) "1" else "0"
         if (keep != micKept || nowSeen - micKeptAt > 30_000L) { micKept = keep; micKeptAt = nowSeen; Prefs.micSeen = "$keep|$nowSeen" }
-        if (micHold && n.isChecked && mutedByUs && System.currentTimeMillis() - micHoldAt > 3_000L) releaseHold("你自己在手機上打開了", stillMuted = false)
+        if (micHold && n.isChecked && mutedByUs && System.currentTimeMillis() - micHoldAt > 3_000L) { if (GlassesLink.parked) handOpen = true; releaseHold("你自己在手機上打開了", stillMuted = false) }
         if (n.isChecked && mutedByUs && GlassesLink.parked && !handOpen && nowSeen - pressedAt > 3_000L) {
             handOpen = true; mutedByUs = false
             if (sysMuted) sysMute(false, "你自己在手機上打開了")
@@ -1913,6 +1913,17 @@ class MirrorService : AccessibilityService() {
         if (seen != lastMicSeen) {
             lastMicSeen = seen
             DiagLog.add("麥克風", "Claude 的麥克風鈕現在顯示：$seen" + (if (GlassesLink.parked) "，鏡片已退出" else ""))
+        }
+        // 0.99.41：應該關著，回到 Claude 看到那顆鈕本來就關著（之前他自己用手關的）：就當成是關那顆，系統的麥克風還給手機。
+        // 不這樣做的話，他自己用手按開，我們會以為是沒關好又關回去（電腦上的模型走出來的）
+        if (n.isChecked || !n.isEnabled || mutedByUs || !(micHold || GlassesLink.parked && !RokidTurn.mine)) offSince = 0L
+        else if (offSince == 0L) offSince = nowSeen
+        else if (nowSeen - offSince > 2_000L) {
+            offSince = 0L
+            mutedByUs = true
+            pressedAt = nowSeen
+            DiagLog.add("麥克風", "Claude 那顆鈕本來就關著，就當成是關那顆")
+            if (sysMuted) sysMute(false, "Claude 那顆鈕已經關著，不用再關系統的")
         }
         // 0.99.30（JJ 12-28 13:17「我剛才說的收音兩三次，他都聽不到」）：麥克風是他自己用手按掉的，以前不歸我們管，沒有人在等「收音」。
         // 跟說「靜音」一樣，請小幫手等「收音」。連續兩秒都關著才算，語音剛接上閃一下的不算。
@@ -1927,6 +1938,7 @@ class MirrorService : AccessibilityService() {
         }
     }
     private var handOffAt = 0L
+    private var offSince = 0L
 
     // ── 0.75.0：說「靜音」只關麥克風，鏡片留在 Claude 這邊；說「收音」（或 Hey Claude）開回來 ──
     // JJ 12-26 12:20：「如果我想现在不收音的话，我可不可以讲静音？」
@@ -2259,15 +2271,35 @@ class MirrorService : AccessibilityService() {
             startActivity(it)
         } catch (t: Throwable) { DiagLog.error("口袋", "叫不回 Claude", t); return }
         if (!pocket && then == null) return
-        val until = System.currentTimeMillis() + 8_000L
+        // 0.99.41（JJ 12-28 15:44、16:03 點三下回來，沒有進口袋模式）：手機暗著叫亮的時候，有時候被一個系統的畫面（android）蓋住十幾秒，
+        // Claude 其實已經叫出來了，只是在它下面。以前 8 秒就放棄，現在等到 25 秒，它一讓開就接著做
+        val from = System.currentTimeMillis()
+        val until = from + 25_000L
+        var told = false
         main.postDelayed(object : Runnable {
             override fun run() {
-                if (pocket && pocketView != null) return
+                if (pocket && pocketView != null || GlassesLink.parked) return
+                if (!told && System.currentTimeMillis() - from > 8_000L) { told = true; DiagLog.add("口袋", "叫了 Claude，8 秒還沒看到，繼續等。擋在前面的：" + coverText()) }
                 if (claudeOnScreen()) { main.postDelayed({ if (claudeOnScreen()) { if (then != null) then() else enterPocket() } }, 700L); return }
                 if (System.currentTimeMillis() < until) main.postDelayed(this, 400L)
-                else DiagLog.add("口袋", "叫了 Claude，8 秒內沒出現。鎖著=" + (getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked + "，小米的「背景彈出介面」權限：" + popAllowed())
+                else DiagLog.add("口袋", "叫了 Claude，25 秒內沒出現。鎖著=" + (getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked + "，小米的「背景彈出介面」權限：" + popAllowed())
             }
         }, 600L)
+    }
+
+    /** 擋在前面的是什麼。只有系統自己的畫面（android）才記上面的字，別的 App 只記名字。 */
+    private fun coverText(): String {
+        val root = try { rootInActiveWindow } catch (_: Throwable) { null } ?: return "看不到"
+        val pkg = root.packageName?.toString().orEmpty()
+        if (pkg != "android") return pkg
+        val sb = StringBuilder()
+        fun walk(n: AccessibilityNodeInfo?, depth: Int) {
+            if (n == null || depth > 20 || sb.length > 80) return
+            (n.text ?: n.contentDescription)?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { sb.append(it).append("｜") }
+            for (i in 0 until n.childCount) walk(try { n.getChild(i) } catch (_: Throwable) { null }, depth + 1)
+        }
+        walk(root, 0)
+        return "android「" + sb.toString().take(80) + "」"
     }
 
     private fun releaseHold(why: String, stillMuted: Boolean) {

@@ -131,12 +131,13 @@ def settle(s):
             if F['truth'] and s.btn and s.ours and not s.hold:
                 s.ours=0
                 if s.parked: s.hopen=1; s.sys=0          # 人在 Rokid 那邊、自己到手機上按開：照他的
-            if s.hold and s.btn and s.ours: s.hold=0; s.sys=0; s.ours=0         # 他自己在手機上打開
+            if s.hold and s.btn and s.ours: s.hold=0; s.sys=0; s.ours=0; s.hopen=int(bool(s.parked))         # 他自己在手機上打開
+            if (s.hold or s.parked==1) and not s.btn and not s.ours: s.ours=1; s.sys=0       # 說過靜音，那顆鈕本來就關著：當成是關那顆，系統的還給手機
             if not s.btn and not s.hold and not s.ours and not s.sys and not s.parked: s.hold=1; s.ours=1
         if s.place=='claude' and not s.voice: s.seen=None; s.hold=0; s.sys=0; s.ours=0
         if not s.voice and s.sys: s.sys=0; s.hold=0
         if s.sys and not s.hold and not s.parked: s.sys=0
-        if s.sys and vis(s) and s.hold:
+        if s.sys and vis(s) and (s.hold or s.parked):
             r=setMute(s,1)
             if s.ours: s.sys=0
             elif F['sysbtn'] and not s.btn: s.sys=0; s.ours=1
@@ -238,6 +239,8 @@ def run(show=12):
             if a in NEU and h0 and not hears(t) : p='沒叫它關，自己關了'
             if a.startswith('go:') and hears(t) and not h0 and not s.ours: p='換畫面，麥克風自己開了'
             if a=='rokidend' and hears(t) and s.hold: p='說過靜音，助理結束自己開了'
+            if a=='hand' and s.btn==0 and not hears(t): p='自己手按開了，還是聽不到'
+            if a=='hand' and s.btn==1 and hears(t): p='自己手按關了，又開回來'
             if r=='deaf': p='沒人在聽'
             if not hears(t) and not helper(t): p=(p or '')+'／之後沒人在聽'
             if p: bad.setdefault((a,p),[]).append((path,s.key()))
