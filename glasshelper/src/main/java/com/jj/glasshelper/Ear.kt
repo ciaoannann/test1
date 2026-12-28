@@ -67,9 +67,12 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
         private const val NOISY_OFF = -54.0
         private const val MAX_GAIN_DB = 30.0
         // 0.53.0（JJ 12-28 11:56「如果他收到很小聲人聲也要傳，這也不行吧？」）：小模型優先的時候，像人聲之外還要夠大聲。
-        // 他的嘴離麥克風最近，紀錄裡他最小聲那次是 -32 分貝，所以整句最大聲不到 -38 的，當作遠處的人，不送。不跟四周比，吵的地方不用喊。
-        private const val LINE_DB = -38.0
-        private const val LOW_DB = LINE_DB - 12      // 低於這個小模型連開都不用開，安靜的時候不多花電
+        // 不跟四周比，吵的地方不用喊。
+        // 0.53.1：0.53.0 訂 -38，太高了。12-28 13:15 到 13:17 JJ 靜音中小聲說了兩三次「收音」都沒反應：麥克風有開，
+        // 可是六段都不到 -38，當成遠處的人丟掉了。電腦上量過：-42 分貝的口令，線訂 -38 一句都送不出去，訂 -50 全部送得出去、也認得對。
+        // 多送幾段旁邊人的話沒有關係，手機會擋（到今天一百多段平常講話沒有一段當成口令）；漏掉他自己的才嚴重。
+        private const val LINE_DB = -50.0
+        private const val LOW_DB = LINE_DB - 6       // 低於這個小模型連開都不用開，安靜的時候不多花電
         private const val HANG = 10                  // 掉到線下面之後，小模型再聽一秒
     }
 
@@ -310,6 +313,8 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
                 }
                 val g = one.feed(f, db, gate, sv, noisy) ?: continue
                 val cur = g.f; val peak = g.peak; val loudN = g.loud
+                // 丟掉的也記一筆多大聲、像不像人聲（不記內容），之後他說「喊了沒反應」才查得到
+                if ((g.kind == "far" || g.kind == "short") && !teach && far + short < 40) say("EAR drop ${g.kind} at=${(now - t0) / 1000}s db=${peak.toInt()} len=${cur.size - QUIET} floor=${floor.toInt()}")
                 if (g.kind == "far") { far++; if (teach && watch) say("EAR teach seg far db=${peak.toInt()} len=${cur.size - QUIET}"); continue }
                 if (g.kind == "long") {
                     tooLong++
