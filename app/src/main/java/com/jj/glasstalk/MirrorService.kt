@@ -1538,7 +1538,7 @@ class MirrorService : AccessibilityService() {
     private fun captionsOn() = pocketView != null || LensVoice.showing
     // 0.99.27（JJ 12-28 12:51「對，只在口袋模式的時候才往下拉」）：不在口袋模式，一律不動 Claude 的畫面，他要往上看就往上看。
     // 以前還有兩種會拉：說過「顯示鏡片」的時候（0.70.0），跟他一開口的時候（0.69.3，followSpeech）。都拿掉了。
-    // 往上看的時候口令照樣有人聽：對話沒停在最底，AwayEar 會換小幫手聽。
+    // 往上看的時候，口令從「正在講的那一行」認（見 blindWhy）。
     private fun followOn() = pocketView != null
 
     /** 「正在講的那一行」左右兩邊留的空一樣寬（像 84 跟 1356），浮在麥克風上面，不跟著對話捲。清單以外的那些裡面找。 */
@@ -2045,20 +2045,16 @@ class MirrorService : AccessibilityService() {
 
     // 手機現在讀不讀得到字幕
     private var lastReadAt = 0L
-    private var endAskAt = 0L
-    private var offEndSince = 0L
 
     /** 為什麼讀不到字幕；讀得到就是 null。 */
     private fun blindWhy(now: Long): String? {
         if (!screenOn) return "手機螢幕關著"
         if (!claudeOnScreen()) return "手機停在別的 App"
         if (now - lastReadAt > 6_000L) return "Claude 畫面 6 秒讀不到字"
-        // 對話沒停在最底，新的話都長在螢幕外面。看一次要走整個畫面，兩秒看一次就好
-        if (now - endAskAt > 1_900L) {
-            endAskAt = now
-            if (endState() == false) { if (offEndSince == 0L) offEndSince = now } else offEndSince = 0L
-        }
-        return if (offEndSince != 0L && now - offEndSince > 2_500L) "對話沒停在最底" else null
+        // 0.99.28：拿掉「對話沒停在最底」那一種（0.79.0 加的）。0.99.27 起不在口袋模式不往下拉，他往上看的時候這裡就會一直成立，
+        // 小幫手一直開著眼鏡的麥克風。12-28 12:53 到 12:59 JJ 說 Claude 講話的時候「啵啵啵」，兩段都是它開著的時候；關著就沒有。
+        // Claude 就在畫面上，他正在講的那一行浮在麥克風上面，往上捲也看得到（spokenLine），口令從那裡認。
+        return null
     }
 
     private val awayWatch = object : Runnable {
