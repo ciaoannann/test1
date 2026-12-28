@@ -222,10 +222,11 @@ class LensLink(private val svc: HelperService) {
                 }
                 "EAR" -> when (w.getOrNull(1)) {
                     "SHARE" -> { ear.share = w.getOrNull(2)?.toIntOrNull()?.coerceIn(0, 2) ?: 0; send("NOTE ear share=${ear.share}") }
+                    "CUT" -> { ear.cut = w.getOrNull(2)?.toIntOrNull()?.coerceIn(0, 2) ?: 0; send("NOTE ear cut=${ear.cut}") }
                     "SELF" -> ear.self = w.getOrNull(2)?.toIntOrNull() ?: -1
-                    "ON" -> { ear.teach = false; ear.keep = false; ear.watch = false; ear.start() }
-                    "OFF" -> { ear.stop(); ear.teach = false; ear.keep = false; ear.watch = false }
-                    "TEACH" -> { ear.teach = true; ear.keep = w.getOrNull(2) == "KEEP"; ear.watch = w.getOrNull(2) == "LIVE"; ear.start() }
+                    "ON" -> { ear.teach = false; ear.keep = false; ear.watch = false; ear.pair = false; ear.start() }
+                    "OFF" -> { ear.stop(); ear.teach = false; ear.keep = false; ear.watch = false; ear.pair = false }
+                    "TEACH" -> { ear.teach = true; ear.keep = w.getOrNull(2) == "KEEP"; ear.watch = w.getOrNull(2) == "LIVE"; ear.pair = w.getOrNull(3) == "PAIR"; ear.start() }
                 }
                 "SNAP" -> ui.post {
                     // 0.17.0：把小幫手自己現在畫在鏡片上的那張畫面，原樣畫一份成圖傳回手機。
