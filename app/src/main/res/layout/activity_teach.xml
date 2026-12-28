@@ -56,6 +56,23 @@
             android:text="測試：按了講一句"
             android:textSize="20sp" />
 
+        <TextView
+            android:id="@+id/tv_teach_two"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:layout_marginBottom="8dp"
+            android:gravity="center"
+            android:textSize="16sp"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/btn_teach_two"
+            android:layout_width="match_parent"
+            android:layout_height="64dp"
+            android:textSize="17sp"
+            android:visibility="gone" />
+
         <Button
             android:id="@+id/btn_teach_near"
             android:layout_width="match_parent"

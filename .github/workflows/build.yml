@@ -27,6 +27,8 @@ jobs:
           if [ -z "$GLASSTALK_KS_B64" ]; then echo "::error::沒有 GLASSTALK_KS_B64，不能用固定簽章打包"; exit 1; fi
           printf '%s' "$GLASSTALK_KS_B64" | base64 -d > app/signing.p12
           echo "signing.p12 bytes: $(stat -c %s app/signing.p12)"
+      - name: 下載第二個模型用的程式庫
+        run: bash ear2/fetch.sh
       - name: Build debug APK
         env:
           GLASSTALK_KS_PW: ${{ secrets.GLASSTALK_KS_PW }}

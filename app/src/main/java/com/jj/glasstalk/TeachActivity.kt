@@ -34,6 +34,8 @@ class TeachActivity : Activity() {
     private lateinit var btnWipe: Button
     private lateinit var btnTalk: Button
     private lateinit var btnNear: Button
+    private lateinit var btnTwo: Button
+    private lateinit var tvTwo: TextView
     private val items = LinkedHashMap<String, Button>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -54,6 +56,9 @@ class TeachActivity : Activity() {
         btnWipe = findViewById(R.id.btn_teach_wipe)
         btnTalk = findViewById(R.id.btn_teach_talk)
         btnNear = findViewById(R.id.btn_teach_near)
+        btnTwo = findViewById(R.id.btn_teach_two)
+        tvTwo = findViewById(R.id.tv_teach_two)
+        btnTwo.setOnClickListener { Ear2.fetch(this); draw() }
         btnNear.setOnClickListener { scroll.scrollTo(0, 0); EarTeach.askNear() }
         btnTalk.setOnClickListener { scroll.scrollTo(0, 0); EarTeach.startTalk() }
         btnPlay.setOnClickListener { EarClips.play() }
@@ -81,11 +86,13 @@ class TeachActivity : Activity() {
     override fun onStart() {
         super.onStart()
         EarTeach.onChange = { runOnUiThread { draw() } }
+        Ear2.onChange = { runOnUiThread { draw() } }
         draw()
     }
 
     override fun onStop() {
         EarTeach.onChange = null
+        Ear2.onChange = null
         EarClips.stop()
         EarTeach.stop("離開這一頁了")
         super.onStop()
@@ -104,6 +111,12 @@ class TeachActivity : Activity() {
         val near = EarTeach.nearCount()
         btnNear.text = "平常喊了沒反應的：$near 種"
         btnNear.visibility = if (near > 0 && !on && !ask) View.VISIBLE else View.GONE
+        val have = Ear2.ready(this)
+        btnTwo.text = if (Ear2.fetching) "第二個模型：" + Ear2.state.ifEmpty { "準備下載" } else Ear2.state.ifEmpty { "下載第二個模型（82 MB，一次就好）" }
+        btnTwo.isEnabled = !Ear2.fetching
+        btnTwo.visibility = if (have) View.GONE else idle
+        tvTwo.text = EarLearn.both()
+        tvTwo.visibility = if (tvTwo.text.isEmpty()) View.GONE else idle
         list.visibility = idle
         btnStop.visibility = if (on) View.VISIBLE else View.GONE
         btnYes.visibility = if (ask) View.VISIBLE else View.GONE

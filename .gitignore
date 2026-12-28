@@ -8,3 +8,7 @@ captures/
 
 app/signing.p12
 *.p12
+
+ear2/dl/
+app/libs/
+app/src/main/jniLibs/

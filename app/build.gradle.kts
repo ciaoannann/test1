@@ -14,8 +14,10 @@ android {
         // CXR-L SDK 要求 Android 12 以上
         minSdk = 31
         targetSdk = 34
-        versionCode = 249
-        versionName = "0.99.21"
+        versionCode = 250
+        versionName = "0.99.22"
+        // 他的手機是 arm64；別種手機的程式庫不放，省下來的位置給第二個模型的程式庫
+        ndk { abiFilters += "arm64-v8a" }
     }
 
     // 0.57.1：固定用同一把簽章。
@@ -45,6 +47,8 @@ android {
     }
 
     packaging {
+        // 程式庫壓起來放：守門程式只收 30 MB 以內的安裝檔
+        jniLibs { useLegacyPackaging = true }
         resources {
             excludes += setOf("META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/AL2.0", "META-INF/LGPL2.1", "META-INF/*.kotlin_module")
         }
@@ -68,4 +72,6 @@ dependencies {
     // 鏡腿操作：手機用無線偵錯連進眼鏡，聽鏡腿觸控板的訊號（只在自己的區域網路裡）
     implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
     implementation("org.conscrypt:conscrypt-android:2.5.3")
+    // 練習口令用的第二個模型（ear2/fetch.sh 打包前下載）
+    implementation(files("libs/sherpa-onnx.jar"))
 }

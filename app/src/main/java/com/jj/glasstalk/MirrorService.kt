@@ -657,6 +657,8 @@ class MirrorService : AccessibilityService() {
         LensVoice.onChange = { main.post { try { showTranscript() } catch (_: Throwable) {} } }
         EarTeach.begin = { teachBegin() }
         EarTeach.end = { teachEnd() }
+        // 0.99.22：第二個模型只下載一次（JJ 說好才裝這一版的），開機的事忙完再抓
+        main.postDelayed({ Ear2.fetch(applicationContext) }, 45_000L)
         DiagLog.add("鏡像", "無障礙服務已啟動")
         PhoneLook.check(applicationContext)
         LensRec.say = { t -> main.post { try { android.widget.Toast.makeText(this, t, android.widget.Toast.LENGTH_LONG).show() } catch (_: Throwable) {} } }

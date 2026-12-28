@@ -173,6 +173,12 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
+        <!-- 練習口令用的第二個模型，跑在自己的程序，當掉不影響鏡像 -->
+        <service
+            android:name=".Ear2Service"
+            android:exported="false"
+            android:process=":ear2" />
+
         <!-- Claude 鏡像：讀 Claude App 畫面上的對話文字，顯示到鏡片 -->
         <service
             android:name=".MirrorService"
