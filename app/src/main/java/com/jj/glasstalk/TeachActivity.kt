@@ -95,7 +95,7 @@ class TeachActivity : Activity() {
         super.onStart()
         EarTeach.onChange = { runOnUiThread { draw() } }
         Ear2.onChange = { runOnUiThread { draw() } }
-        EarTeach.onLive = { if (EarTeach.live) { tvBig.text = EarTeach.liveState(); level.set(EarTeach.liveDb, EarTeach.liveGate, EarTeach.liveV, EarTeach.liveTalk) } }
+        EarTeach.onLive = { if (EarTeach.live) { tvBig.text = EarTeach.liveState(); level.set(EarTeach.liveDb, EarTeach.liveGate, EarTeach.liveV, EarTeach.liveTalk, EarTeach.liveNoisy) } }
         draw()
     }
 

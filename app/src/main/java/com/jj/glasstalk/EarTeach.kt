@@ -182,6 +182,8 @@ object EarTeach {
     var liveGate = -58; private set
     var liveV = 0; private set
     var liveTalk = false; private set
+    /** 0.99.25：四周很吵，小幫手改用人聲判斷（0.52.0 起）。 */
+    var liveNoisy = false; private set
     val seen = ArrayDeque<Seen>()
     var onLive: (() -> Unit)? = null
     private const val LIVE_MS = 180_000L
@@ -190,18 +192,19 @@ object EarTeach {
     fun startLive() {
         if (on) return
         if (!HelperLink.canLive()) { page("", "現在不能看", "小幫手沒連上，或還是舊版"); return }
-        queue.clear(); live = true; seen.clear(); human = 0; noise = 0; skipped = 0; liveDb = -90; liveV = 0; liveTalk = false
+        queue.clear(); live = true; seen.clear(); human = 0; noise = 0; skipped = 0; liveDb = -90; liveV = 0; liveTalk = false; liveNoisy = false
         begin(null, false)
         if (!on) live = false
     }
 
     fun liveState() = if (!liveTalk) "安靜" else if (liveV >= 50) "有人在講話" else "有聲音，不像人聲"
-    private val LIVE = Regex("^teach live db=(-?\\d+) gate=(-?\\d+) talk=(\\d) v=(\\d+)$")
+    private val LIVE = Regex("^teach live db=(-?\\d+) gate=(-?\\d+) talk=(\\d) v=(\\d+)(?: noisy=(\\d))?$")
     private val SEG = Regex("^teach seg (ok|long|short) db=(-?\\d+)(?: len=(\\d+))?(?: v=(-?\\d+))?(?: as=(\\S+) \\[(.*)])?$")
 
     private fun liveLine(l: String) {
         LIVE.matchEntire(l)?.let { m ->
             liveDb = m.groupValues[1].toInt(); liveGate = m.groupValues[2].toInt(); liveTalk = m.groupValues[3] == "1"
+            liveNoisy = m.groupValues[5] == "1"
             // 分數跳得快，往下掉的時候慢一點，眼睛才看得到
             liveV = maxOf(m.groupValues[4].toInt(), if (liveTalk) liveV - 12 else 0)
             try { onLive?.invoke() } catch (_: Throwable) {}
