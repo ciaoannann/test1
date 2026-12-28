@@ -22,4 +22,9 @@ tar -xjOf "ear/dl/$M.tar.bz2" "$M/encoder-$T.int8.onnx" > $K/encoder.onnx
 tar -xjOf "ear/dl/$M.tar.bz2" "$M/decoder-$T.onnx" > $K/decoder.onnx
 tar -xjOf "ear/dl/$M.tar.bz2" "$M/joiner-$T.int8.onnx" > $K/joiner.onnx
 tar -xjOf "ear/dl/$M.tar.bz2" "$M/tokens.txt" > $K/tokens.txt
+# 0.51.0：分是不是人聲（Silero VAD，MIT，sherpa-onnx 轉好的那一份），0.6 MB
+V=glasshelper/src/main/assets/vad; mkdir -p $V
+[ -f ear/dl/silero_vad.onnx ] || curl -fsSL --retry 3 -o ear/dl/silero_vad.onnx "$B/asr-models/silero_vad.onnx"
+echo "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6  ear/dl/silero_vad.onnx" | sha256sum -c -
+cp ear/dl/silero_vad.onnx $V/
 ls -la glasshelper/libs $K glasshelper/src/main/jniLibs/arm64-v8a

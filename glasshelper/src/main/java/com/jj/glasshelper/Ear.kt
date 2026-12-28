@@ -32,6 +32,8 @@ import kotlin.math.sqrt
  * - 聲音只在眼鏡的記憶體裡過一下就丟掉，不存檔、不送出去。送給手機的只有「聽到了」，跟次數、電量這些數字；
  *   開頭像「回…」「Hey…」但沒認到的短句，會把聽到的音（拼音）送去寫紀錄，拿來調準。
  * - 例外（0.50.0，JJ 12-28 10:48 自己在手機設定裡選的）：選了手機上的第二個模型，4.5 秒以內的短句才把那一句的聲音送到他的手機去認，認完就丟，不存、不上網。
+ *   0.51.0（JJ 12-28 11:26「那起碼我現在沒叫他跑模型了」）：只選第二個的時候，眼鏡完全不跑辨識的模型，手機沒回答才自己認那一句（EAR SELF）。
+ *   太長的只送開頭 2.6 秒，手機只看是不是「傳訊息給…」。
  * - 省電：先看有沒有聲音，有聲音才切成一句一句，而且只有短的（0.4 到 3.5 秒）才拿去認。長篇講話、講電話不會拿去認。
  * - 辨識用 sherpa-onnx（Apache 2.0）的小模型，放在小幫手裡面，不用網路。
  */
@@ -66,8 +68,12 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
      * 只有手機說要（EAR TEACH KEEP）才送，平常聽口令一樣只在記憶體裡過一下就丟掉。
      */
     @Volatile var keep = false
-    /** 0.50.0：短句也送給手機上的第二個模型認，要不要做由手機決定。預設不送。 */
-    @Volatile var share = false
+    /** 0.50.0：短句也送給手機上的第二個模型認，要不要做由手機決定。0＝不送，1＝眼鏡也認，2＝眼鏡不認、只送（0.51.0）。 */
+    @Volatile var share = 0
+    /** 0.51.0：即時看收音。一秒五次報大小聲跟像不像人聲，每一段報為什麼送、為什麼不送。不當口令。 */
+    @Volatile var watch = false
+    /** 手機說沒回答，要眼鏡自己認第幾段。 */
+    @Volatile var self = -1
 
     @Volatile private var gen = 0
     @Volatile private var live = false
@@ -99,6 +105,11 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
 
     fun stop() { gen++ }
 
+    private var vox: Voice? = null
+    private var voxLive: Voice? = null
+    private fun vox(): Voice? = vox ?: try { Voice(svc.assets).also { vox = it } } catch (t: Throwable) { say("EAR voice ERR ${t.javaClass.simpleName}"); null }
+    private fun voiced(f: List<FloatArray>): Int = try { vox()?.score(f) ?: -1 } catch (_: Throwable) { -1 }
+
     private fun batt() = try { (svc.getSystemService(Context.BATTERY_SERVICE) as BatteryManager).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) } catch (_: Throwable) { -1 }
 
     private fun load(): OnlineRecognizer = OnlineRecognizer(
@@ -122,11 +133,13 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
         val t0 = SystemClock.elapsedRealtime()
         val b0 = batt()
         var tried = 0; var tooLong = 0; var hits = 0; var cpuMs = 0L
+        var human = 0; var scored = 0                // 有打人聲分數的幾段、其中幾段像人聲
+        var sid = 0; var last: List<FloatArray>? = null; var lastDb = 0
         var frames = 0L; var recAt = 0L
         val pm = svc.getSystemService(Context.POWER_SERVICE) as PowerManager
         fun lens() = if (try { pm.isInteractive } catch (_: Throwable) { true }) "on" else "off"
         // lost＝這段時間少收到幾毫秒的聲音（鏡片暗掉之後眼鏡如果睡著，這個數字會變大）
-        fun stat(tag: String) = say("EAR $tag mins=${(SystemClock.elapsedRealtime() - t0) / 60_000} tried=$tried long=$tooLong hits=$hits ms=$cpuMs batt=$b0>${batt()} lost=${if (recAt == 0L) 0 else SystemClock.elapsedRealtime() - recAt - frames * 100} lens=${lens()}")
+        fun stat(tag: String) = say("EAR $tag mins=${(SystemClock.elapsedRealtime() - t0) / 60_000} tried=$tried long=$tooLong hits=$hits voice=$human/$scored ms=$cpuMs batt=$b0>${batt()} lost=${if (recAt == 0L) 0 else SystemClock.elapsedRealtime() - recAt - frames * 100} lens=${lens()}")
         var wake: PowerManager.WakeLock? = null
         try {
             // 0.33.0：先開麥克風、再準備小模型。模型第一次要兩三秒，這段時間說的先留在收音的暫存裡，準備好馬上補認。
@@ -135,7 +148,8 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
             rec = open()
             if (rec == null) { say("EAR ERR microphone did not open"); return }
             recAt = SystemClock.elapsedRealtime()
-            asr = take()
+            // 只送給手機認的時候，眼鏡這邊不用準備模型
+            if (share != 2 || (teach && !watch)) asr = take()
             val loadMs = SystemClock.elapsedRealtime() - t0
             if (my != gen) return
             // 鏡片暗掉之後也要繼續聽：不讓眼鏡睡著（鏡片照樣會暗，只是處理器醒著）
@@ -146,6 +160,21 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
             var hush: Boolean? = null
             var topDb = -120.0; var topAt = t0
 
+            fun eng(): OnlineRecognizer = asr ?: take().also { asr = it }
+            fun score(f: List<FloatArray>): Int { val v = voiced(f); if (v >= 0) { scored++; if (v >= 50) human++ }; return v }
+            fun report(heard: String, ms: Long, db: Int, at: Long) {
+                val l = lens()
+                if (EarWords.hit(heard)) { hits++; say("EAR hit ms=$ms lens=$l db=$db [$heard]") }
+                else if (EarWords.rec(heard)) { hits++; say("EAR rec ms=$ms lens=$l db=$db [$heard]") }
+                else if (EarWords.cmd(heard) != null) { hits++; say("EAR cmd ${EarWords.cmd(heard)} ms=$ms lens=$l db=$db" + (if (EarWords.cmd(heard) == "msg") "" else " [$heard]")) }
+                else if (EarWords.near(heard)) say("EAR near lens=$l db=$db [$heard]")
+                // 別的話：內容不送，只說有一段、多長、多大聲、第幾秒，才分得出是沒聽到還是沒認出來
+                // 0.36.0：只在前半分鐘說，不然靜音的時候整晚都在寫，把前面的紀錄洗掉（12-26 晚上就是這樣）
+                else if (at - t0 < 31_000L) say("EAR other at=${(at - t0) / 1000}s tokens=${if (heard.isBlank()) 0 else heard.trim().split(' ').size} db=$db")
+            }
+            val lv = if (watch) (voxLive ?: try { Voice(svc.assets).also { voxLive = it } } catch (_: Throwable) { null }) else null
+            lv?.reset()
+            var lvTop = 0
             val buf = ShortArray(FRAME)
             var have = 0
             var floor = -70.0                       // 四周平常多大聲，慢慢跟著變
@@ -159,6 +188,13 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
                 val now = SystemClock.elapsedRealtime()
                 if (now - t0 > LIMIT_MS) { say("EAR limit (1 hour), microphone off"); break }
                 if (now > statAt) { statAt = now + STAT_MS; stat("stat") }
+                val q = self
+                if (q >= 0) {
+                    self = -1
+                    val l = last
+                    if (q == sid && l != null) { val c1 = SystemClock.elapsedRealtime(); val h = decode(eng(), l); cpuMs += SystemClock.elapsedRealtime() - c1; report(h, SystemClock.elapsedRealtime() - c1, lastDb, c1) }
+                    last = null
+                }
                 val k = rec.read(buf, have, FRAME - have, AudioRecord.READ_NON_BLOCKING)
                 if (k < 0) { say("EAR ERR read $k"); break }
                 if (k == 0) { if (now - lastData > 5000L) { say("EAR ERR no sound data for 5s"); break }; Thread.sleep(40); continue }
@@ -180,6 +216,10 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
                 topDb = max(topDb, db)
                 floor = if (db < floor) floor * 0.7 + db * 0.3 else min(floor + 0.15, db)
                 val gate = max(-58.0, floor + 12)
+                if (lv != null) {
+                    lvTop = max(lvTop, try { lv.feed(f) } catch (_: Throwable) { 0 })
+                    if (frames % 2 == 0L) { say("EAR teach live db=${db.toInt()} gate=${gate.toInt()} talk=${if (talking) 1 else 0} v=$lvTop"); lvTop = 0 }
+                }
                 if (!talking) {
                     pre.addLast(f); while (pre.size > PRE + 1) pre.removeFirst()
                     if (db > gate) { talking = true; cur.clear(); cur.addAll(pre); pre.clear(); loudN = 1; quietN = 0; peak = db }
@@ -195,34 +235,43 @@ class Ear(private val svc: HelperService, private val say: (String) -> Unit) {
                 talking = false
                 if (cur.size > MAX_FRAMES) {
                     tooLong++
+                    if (teach && watch) { say("EAR teach seg long db=${peak.toInt()} v=${score(cur.take(26))}"); cur.clear(); continue }
                     if (teach) { say("EAR teach long db=${peak.toInt()}"); cur.clear(); continue }
+                    if (share == 2) {
+                        if (loudN >= MIN_LOUD) { last = null; sid++; val cut = cur.take(26); say("EAR2 long db=${peak.toInt()} lens=$lensWas,v=${score(cut)} id=$sid ${pack(cut)} []") }
+                        cur.clear(); continue
+                    }
                     // 0.41.0：「傳訊息給誰，說什麼」整句常常超過 4.5 秒。太長的只聽開頭 2.6 秒，只認這一種
-                    if (loudN >= MIN_LOUD && EarWords.cmd(decode(asr, cur.take(26))) == "msg") { hits++; say("EAR cmd msg long lens=$lensWas db=${peak.toInt()}") }
+                    if (loudN >= MIN_LOUD && EarWords.cmd(decode(eng(), cur.take(26))) == "msg") { hits++; say("EAR cmd msg long lens=$lensWas db=${peak.toInt()}") }
                     cur.clear(); continue
                 }
-                if (loudN < MIN_LOUD) { cur.clear(); continue }
+                if (loudN < MIN_LOUD) { if (teach && watch) say("EAR teach seg short db=${peak.toInt()} len=${cur.size - QUIET}"); cur.clear(); continue }
                 val c0 = SystemClock.elapsedRealtime()
-                val heard = decode(asr, cur)
-                if (teach && keep) say("PCM " + pack(cur))
-                val snd = if (share && !teach) pack(cur) else null
+                val v = if (teach || share != 0) score(cur) else -1
+                if (share == 2 && (watch || !teach)) {
+                    tried++
+                    if (teach) { say("PCM " + pack(cur)); say("EAR teach seg ok db=${peak.toInt()} len=${cur.size - QUIET} v=$v as=~ []") }
+                    else { last = ArrayList(cur); lastDb = peak.toInt(); sid++; say("EAR2 ~ db=${peak.toInt()} lens=$lensWas,v=$v id=$sid ${pack(cur)} []") }
+                    cur.clear(); cpuMs += SystemClock.elapsedRealtime() - c0
+                    continue
+                }
+                val heard = decode(eng(), cur)
+                if (teach && (keep || watch)) say("PCM " + pack(cur))
+                val snd = if (share == 1 && !teach) pack(cur) else null
+                val len = cur.size - QUIET
                 cur.clear()
                 cpuMs += SystemClock.elapsedRealtime() - c0
                 tried++
-                if (teach) { say("EAR teach db=${peak.toInt()} floor=${floor.toInt()} as=${if (EarWords.hit(heard)) "hey" else if (EarWords.rec(heard)) "rec" else EarWords.cmd(heard) ?: "-"} [$heard]"); continue }
-                if (share && snd != null) {
+                if (teach && watch) { say("EAR teach seg ok db=${peak.toInt()} len=$len v=$v as=${if (EarWords.hit(heard)) "hey" else if (EarWords.rec(heard)) "rec" else EarWords.cmd(heard) ?: "-"} [$heard]"); continue }
+                if (teach) { say("EAR teach db=${peak.toInt()} floor=${floor.toInt()} as=${if (EarWords.hit(heard)) "hey" else if (EarWords.rec(heard)) "rec" else EarWords.cmd(heard) ?: "-"} [$heard] v=$v"); continue }
+                if (snd != null) {
                     val c = if (EarWords.hit(heard)) "hey" else if (EarWords.rec(heard)) "rec" else EarWords.cmd(heard) ?: "-"
                     if (c != "-") hits++
                     val show = c != "msg" && (c != "-" || EarWords.near(heard))
-                    say("EAR2 $c db=${peak.toInt()} lens=$lensWas ms=${SystemClock.elapsedRealtime() - c0} $snd ${if (show) "[$heard]" else "[]"}")
+                    say("EAR2 $c db=${peak.toInt()} lens=$lensWas,v=$v ms=${SystemClock.elapsedRealtime() - c0} $snd ${if (show) "[$heard]" else "[]"}")
                     continue
                 }
-                if (EarWords.hit(heard)) { hits++; say("EAR hit ms=${SystemClock.elapsedRealtime() - c0} lens=$lensWas db=${peak.toInt()} [$heard]") }
-                else if (EarWords.rec(heard)) { hits++; say("EAR rec ms=${SystemClock.elapsedRealtime() - c0} lens=$lensWas db=${peak.toInt()} [$heard]") }
-                else if (EarWords.cmd(heard) != null) { hits++; say("EAR cmd ${EarWords.cmd(heard)} ms=${SystemClock.elapsedRealtime() - c0} lens=$lensWas db=${peak.toInt()}" + (if (EarWords.cmd(heard) == "msg") "" else " [$heard]")) }
-                else if (EarWords.near(heard)) say("EAR near lens=$lensWas db=${peak.toInt()} [$heard]")
-                // 別的話：內容不送，只說有一段、多長、多大聲、第幾秒，才分得出是沒聽到還是沒認出來
-                // 0.36.0：只在前半分鐘說，不然靜音的時候整晚都在寫，把前面的紀錄洗掉（12-26 晚上就是這樣）
-                else if (c0 - t0 < 31_000L) say("EAR other at=${(c0 - t0) / 1000}s tokens=${if (heard.isBlank()) 0 else heard.trim().split(' ').size} db=${peak.toInt()}")
+                report(heard, SystemClock.elapsedRealtime() - c0, peak.toInt(), c0)
             }
         } catch (t: Throwable) {
             say("EAR ERR ${t.javaClass.simpleName} ${(t.message ?: "").take(80)}")
