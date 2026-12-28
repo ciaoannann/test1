@@ -229,6 +229,9 @@ object Ear2 {
     private const val PIAN = "(?:镜片|镜面|字幕|字母|子幕|静片|近片|进片|净片|景片|径片|井片)"
     private const val ROKID = "(?:rokid|rokit|rocket|rocky|roky|loki|rock|若奇|洛基|乐奇|罗基|络基|若琪|落基|落机|rocy|roche|rocer)"
     private const val MSGR = "(?:messenger|messager|message|massager|messenge|messinger|mesenger|mesenge)"
+    // 0.99.37（JJ 12-28 15:24「我在隨便的畫面講傳訊息，但是沒有反應呢」）：台灣念「訊ㄒㄧˊ」，這個模型學的是大陸的「訊ㄒㄧ」，常寫成 傳訊席、傳訊習。
+    // 電腦上照台灣念法試 42 段，本來只認到 15 段。整句一模一樣才算，這些寫法平常不會單獨講
+    private const val XUNXI = "(?:(?:讯|训|迅|信)(?:息|席|习|袭|媳|锡|西|洗|喜|细|鞋|邪)|短讯|消息|${MSGR})"
     private val HEY = Regex("^(?:好|嗯|啊|呃|那)?(?:hey|hei|hi|he|high|hay|pay|take|嘿|黑|嗨|嘿嘿|诶|欸|哎|ey)(?:cloud|claude|cloudy|clouding|clouds|cloude|clout|clau|clod|clo|klaud|klau|克劳德|克劳的|克劳|克老德|克老的|克罗德|克洛德|克拉德|cloud的|可劳德|客劳德|客劳的)(?:回来)?(?:了|啊|吧)?$")
     private val RX = listOf(
         "hey" to "^${PRE}(?:回|回到|回去|灰|维|会|we)(?:cloud|cloudy|clouding|claude|克劳德|克劳的)(?:那边|这边)?${END}$",
@@ -242,8 +245,8 @@ object Ear2 {
         "recoff" to "^${PRE}(?:停止|结束|不要|不用)(?:再)?(?:(?:录|路)(?:${PIAN}|影片|影|营|音|制)?|露营)${END}$",
         // 0.99.31：JJ 12-28 13:42 念了六次「收音」，三次寫成 so in、一次 show in。3282 段別的聲音（含所以、手印、收銀）沒有一段寫成這樣
         "rec" to "^(?:so|show)(?:in|yin|yn|inn|inin|印)(?:了|啦|啊|吧)?$",
-        "msgq" to "^${PRE}(?:传|发)(?:一个|个)?(?:讯息|信息|短讯|消息|${MSGR})${END}$",
-        "msg" to "^${PRE}(?:传|发)(?:一个|个)?(?:讯息|信息|消息|讯|${MSGR})给(?!我(?:$|[，,。]))..*$",
+        "msgq" to "^${PRE}(?:传|发|船|穿)(?:一个|个)?${XUNXI}${END}$",
+        "msg" to "^${PRE}(?:传|发|船|穿)(?:一个|个)?(?:${XUNXI}|讯)给(?!我(?:$|[，,。]))..*$",
         "send" to "^${PRE}(?:送出|传送)(?:去)?${END}$",
         "nosend" to "^${PRE}(?:不要|不用|取消)(?:送|传|送出)?${END}$",
         "msgr" to "^${PRE}(?:打开|开启|开|叫)${MSGR}(?:出来)?${END}$",
@@ -273,7 +276,9 @@ object Ear2 {
     /** 比對用的樣子：小寫、去掉空白標點。跟 cmd 裡面一樣。 */
     fun key(text: String) = text.lowercase().replace(Regex("[\\s，,。.！!？?、]"), "").replace("搜音", "收音").replace("甚么", "什么")
     /** 這幾句的代號。 */
-    fun codeOf(name: String): String? = if (name == "Hey Claude") "hey" else SAME[name]
+    fun codeOf(name: String): String? = if (name == "Hey Claude") "hey" else (SAME + MORE)[name]
+    /** 0.99.37：沒中的要記，每一句口令都要有。以前只記靜音、收音那幾句，傳訊息、打開 Messenger、去 Rokid 那邊都漏了。 */
+    private val MORE = mapOf("传讯息" to "msgq", "打开messenger" to "msgr", "去rokid那边" to "leave", "去洛基那边" to "leave", "不要" to "nosend", "我现在看到的这是什么" to "look")
 
     // 0.99.36：「Hey Claude」沒中的以前完全沒有記，查不到它聽成什麼。很像的就跟別的口令一樣，記下來問他
     private val HEYLIKE = listOf("heycloud", "hicloud", "heiclaude", "heikelaode", "heikelao")
@@ -292,10 +297,10 @@ object Ear2 {
     fun near(text: String): String? {
         if (nearHey(text)) return "Hey Claude"
         val s = text.replace(Regex("[\\s，,。.！!？?、]"), "")
-        if (s.length !in 2..7) return null
+        if (s.length !in 2..14) return null
         val a = sound(s).replace(" ", "").lowercase()
         if (a.length < 4) return null
-        return SAME.keys.map { it to sound(it).replace(" ", "").lowercase() }.map { (k, b) -> k to far(a, b).toDouble() / maxOf(a.length, b.length) }
+        return (SAME + MORE).keys.filter { it != "不要" && (s.length <= 7 || it.length >= 7) }.map { it to sound(it).replace(" ", "").lowercase() }.map { (k, b) -> k to far(a, b).toDouble() / maxOf(a.length, b.length) }
             .minByOrNull { it.second }?.takeIf { it.second <= 0.45 }?.first
     }
     private fun far(a: String, b: String): Int {

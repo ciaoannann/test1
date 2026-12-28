@@ -2025,13 +2025,23 @@ class MirrorService : AccessibilityService() {
         }
         // 0.99.0：有草稿在等的時候才理這兩句
         if (c == "send" || c == "nosend") { MsgDraft.fromHelper(this, c == "send"); return }
+        // 0.99.37（JJ 12-28 15:24「我在隨便的畫面講傳訊息，但是沒有反應呢，他也沒有回到你這裡，然後照用口袋模式」）：
+        // 在哪裡講、有沒有靜音，都跟「Hey Claude」一樣做到底：Claude 在最前面、麥克風打開、口袋模式，再問傳給誰。以前靜音的時候聽到了也不動
         if (c == "msg" || c == "msgq") {
-            when {
-                // 人在 Rokid 那邊、或語音沒開：Claude 沒聽到那句，先一路叫回來，再說一次
-                GlassesLink.parked || RestEar.on -> { DiagLog.add("訊息", "聽到「傳訊息給…」（小幫手聽到的）：Claude 那時候沒在聽，先叫回來，要再說一次"); askWhenBack = System.currentTimeMillis(); allIn("傳訊息") }
-                micHold -> DiagLog.add("訊息", "聽到「傳訊息給…」，可是現在靜音，Claude 沒聽到，不動")
-                AwayEar.on -> { DiagLog.add("訊息", "聽到「傳訊息給…」（小幫手聽到的）：把 Claude 叫到最前面"); if (c == "msgq") askWhenBack = System.currentTimeMillis(); claudePocket("傳訊息") }
+            val byHand = !GlassesLink.parked && !micHold && !mutedByUs && !sysMuted && AwayEar.voice && MicTruth.buttonOff
+            // 那時候 Claude 沒在聽：傳給誰、說什麼它都沒聽到，回來要再問一次
+            val deaf = GlassesLink.parked || RestEar.on || micHold || sysMuted || mutedByUs || byHand
+            if (!deaf && !AwayEar.on) return
+            if (c == "msgq" || deaf) askWhenBack = System.currentTimeMillis()
+            DiagLog.add("訊息", "聽到「傳訊息」（小幫手聽到的）：把 Claude 叫到最前面、進口袋模式" + (if (deaf) "，Claude 那時候沒在聽，回來再問一次" else ""))
+            if (byHand) mutedByUs = true          // 回到 Claude 由 fixMuteIfCrossed 按開
+            if (GlassesLink.parked || RestEar.on) { allIn("傳訊息"); return }
+            if (micHold) {
+                micHold = false
+                main.removeCallbacks(muteWatch)
+                if (sysMuted) sysMute(false, "聽到「傳訊息」") else mutedByUs = true
             }
+            claudePocket("傳訊息")
             return
         }
         if (!AwayEar.on && !micHold) return
