@@ -72,6 +72,11 @@
             android:label="@string/settings"
             android:windowSoftInputMode="adjustResize" />
 
+        <activity
+            android:name=".TeachActivity"
+            android:exported="false"
+            android:label="小幫手聽力" />
+
         <!-- 桌面上的「Smart Lock」跟「藍牙解鎖」兩顆：打開小米藏起來的那兩頁 -->
         <activity
             android:name=".UnlockPageActivity"

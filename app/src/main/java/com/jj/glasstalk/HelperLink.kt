@@ -253,6 +253,14 @@ object HelperLink {
     fun canGhost() = out != null && helperAtLeast(0, 44) && !imageLive()
     fun ghost(on: Boolean, ms: Long = 0L) =
         if (on) send("GHOST ON $ms " + android.util.Base64.encodeToString("我在聽".toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)) else send("GHOST OFF")
+    /** 0.99.17：練習、測試的那一頁：上面小字、下面大字、一排點（0.46.0 起）。 */
+    fun canTeach() = out != null && helperAtLeast(0, 46)
+    fun ghostPage(top: String, big: String, done: Int, all: Int, ms: Long) {
+        if (!canTeach() || imageLive()) return
+        send("GHOST ON $ms " + android.util.Base64.encodeToString((top + "\n" + big).toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP) + " $done/$all")
+    }
+    /** 練習、測試：聽到的每一句只送「音」回來，不當口令。做完由 ear() 換回平常的樣子。 */
+    fun earTeach() { earOn = true; send("EAR TEACH") }
     @Volatile var earOn = false
         private set
     fun canRestEar() = out != null && helperAtLeast(0, 34)
@@ -264,6 +272,7 @@ object HelperLink {
     }
 
     fun ear(on: Boolean) {
+        if (EarTeach.on) return        // 練習中：別的流程不要去開關它，做完會照當時的狀況恢復
         if (on) {
             if (out == null || !helperAtLeast(0, 25)) { DiagLog.add("聽一句", "小幫手沒連上或太舊，這次只能連點三下回來"); return }
             earOn = true
@@ -275,6 +284,7 @@ object HelperLink {
     }
 
     private fun gotEar(l: String) {
+        if (EarTeach.on) { if (!l.startsWith("teach")) DiagLog.add("聽一句", l.take(160)); EarTeach.heard(l); return }
         DiagLog.add("聽一句", l.take(160))
         // 小幫手自己停了（聽滿一小時、或麥克風出錯）：記下來，還需要聽的話 awayTick 會再叫它
         if (l.startsWith("limit") || l.startsWith("ERR")) earOn = false

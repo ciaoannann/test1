@@ -654,6 +654,8 @@ class MirrorService : AccessibilityService() {
         RokidTurn.back = { rokidBack() }
         RokidTurn.onPhone = { val m = audioMode(); m == AudioManager.MODE_IN_CALL || m == AudioManager.MODE_RINGTONE }
         LensVoice.onChange = { main.post { try { showTranscript() } catch (_: Throwable) {} } }
+        EarTeach.begin = { teachBegin() }
+        EarTeach.end = { teachEnd() }
         DiagLog.add("鏡像", "無障礙服務已啟動")
         PhoneLook.check(applicationContext)
         LensRec.say = { t -> main.post { try { android.widget.Toast.makeText(this, t, android.widget.Toast.LENGTH_LONG).show() } catch (_: Throwable) {} } }
@@ -806,6 +808,7 @@ class MirrorService : AccessibilityService() {
         HelperLink.onTriple = null
         main.removeCallbacks(awayWatch)
         // 系統麥克風是我們關的話，GlassTalk 停掉之前一定要開回來，不能留著
+        EarTeach.stop("鏡像關掉了"); EarTeach.begin = null; EarTeach.end = null
         if (sysMuted) { sysMute(false, "GlassTalk 停掉"); micHold = false }
         releaseScreen("服務停止")
         main.removeCallbacks(pocketResumeRunnable)
@@ -2095,6 +2098,10 @@ class MirrorService : AccessibilityService() {
         // 0.84.0：聲音走「Glasses」那條時聲音模式是「一般」，改看 Claude 還有沒有在收音
         val comm = mode == AudioManager.MODE_IN_COMMUNICATION || (mode == AudioManager.MODE_NORMAL && AwayEar.voice && someoneRecording())
         val phone = mode == AudioManager.MODE_RINGTONE || mode == AudioManager.MODE_IN_CALL || GlassesLink.callShowing()
+        // 0.99.17：小幫手聽力的練習、測試在做：電話來了或去 Rokid 那邊就停，不然這裡全部先不動
+        if (EarTeach.on) {
+            if (phone) EarTeach.stop("電話來了") else if (GlassesLink.parked) EarTeach.stop("鏡片去 Rokid 那邊了") else return
+        }
         val was = AwayEar.on
         var why = ""
         val want = AwayEar.tick(now, comm, phone,
@@ -2135,6 +2142,29 @@ class MirrorService : AccessibilityService() {
             val r = setCallMute(true)
             if (mutedByUs) { micHoldAt = now; sysMute(false, "回到 Claude 了，換成按 Claude 的麥克風鈕（$r）") }
         }
+    }
+
+    // 0.99.17：小幫手聽力的練習、測試。跟 Claude 的語音開著的話，先關掉手機系統的麥克風，免得 Claude 以為在跟它講話
+    private var teachMuted = false
+    private fun teachBegin(): String? {
+        val mode = audioMode()
+        val no = when {
+            !HelperLink.canTeach() -> "小幫手沒連上，或還是舊版"
+            TalkState.running -> "GlassTalk 自己的對話開著，先結束它"
+            GlassesLink.parked -> "鏡片在 Rokid 那邊，先喊「Hey Claude」回來"
+            GlassesLink.callShowing() || mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_RINGTONE -> "正在講電話或響鈴"
+            GlassCamera.on || PhotoAttach.running -> "正在拍照"
+            else -> null
+        }
+        if (no != null) return no
+        teachMuted = false
+        if (AwayEar.voice && !sysMuted) { teachMuted = true; sysMute(true, "小幫手聽力在做") }
+        return null
+    }
+
+    private fun teachEnd() {
+        if (teachMuted) { teachMuted = false; if (sysMuted && !micHold && !GlassesLink.parked) sysMute(false, "小幫手聽力做完了") }
+        HelperLink.ear(HelperLink.wantEar())
     }
 
     private var voiceByBtn = false

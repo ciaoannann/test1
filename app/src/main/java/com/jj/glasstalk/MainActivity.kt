@@ -79,6 +79,7 @@ class MainActivity : Activity() {
         }
         findViewById<Button>(R.id.btn_teach).setOnClickListener { tapped("讓 Claude 看懂畫面"); onTeachClicked() }
         findViewById<Button>(R.id.btn_photo).setOnClickListener { tapped("把最新的 Rokid 照片帶進通話"); onPhotoClicked() }
+        findViewById<Button>(R.id.btn_ear).setOnClickListener { tapped("小幫手聽力"); startActivity(Intent(this, TeachActivity::class.java)) }
         findViewById<Button>(R.id.btn_rec).let { b ->
             fun face() { b.text = if (LensRec.since != 0L) "停止錄鏡片，把影片拿回來" else "錄鏡片（最長五分鐘）" }
             face()

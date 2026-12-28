@@ -97,6 +97,12 @@
         android:text="錄鏡片（最長五分鐘）" />
 
     <Button
+        android:id="@+id/btn_ear"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="小幫手聽力：測試、幫我錄" />
+
+    <Button
         android:id="@+id/btn_trust"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
