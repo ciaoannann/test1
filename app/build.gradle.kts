@@ -14,8 +14,8 @@ android {
         // CXR-L SDK 要求 Android 12 以上
         minSdk = 31
         targetSdk = 34
-        versionCode = 283
-        versionName = "0.99.55"
+        versionCode = 284
+        versionName = "0.99.56"
         // 他的手機是 arm64；別種手機的程式庫不放，省下來的位置給第二個模型的程式庫
         ndk { abiFilters += "arm64-v8a" }
     }

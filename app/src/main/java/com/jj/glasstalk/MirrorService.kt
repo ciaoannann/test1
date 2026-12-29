@@ -3230,6 +3230,7 @@ class MirrorService : AccessibilityService() {
             it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
             startActivity(it)
         } catch (t: Throwable) { DiagLog.error("ChatGPT", "叫不出來", t); return }
+        exitPocket("打開 ChatGPT")          // 黑幕要先拿掉，不然等一下往下滑的那一下會滑在黑幕上
         gptOn = true; gptReady = false; gptVoiceAt = 0L; gptGone = 0L; gptShapes = 0; gptShape = ""
         gptWatch(true)
         transcript.entries.clear(); transcriptBack = 0; transcriptShown = ""; transcriptLive = ""; transcriptStep = ""
@@ -3265,6 +3266,7 @@ class MirrorService : AccessibilityService() {
                         }
                         2 -> if (now - at > 1_800L) {     // 球球往下滑，字幕才出來
                             DiagLog.add("ChatGPT", "4 語音畫面上的鈕：" + gptText(k))
+                            exitPocket("要滑 ChatGPT 的球球")
                             val z = screenSize()
                             Thread { try { ProcessBuilder("su", "-c", "input swipe ${z[0] / 2} ${z[1] * 30 / 100} ${z[0] / 2} ${z[1] * 78 / 100} 260").start().waitFor() } catch (_: Throwable) {} }.start()
                             stage = 3; step("4 把球球往下滑")
