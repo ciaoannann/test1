@@ -3099,7 +3099,7 @@ class MirrorService : AccessibilityService() {
                             // 語音停了，畫面最上面那一行是這個對話的標題：記下來，「回上一個對話」要用
                             step(1, "1 語音結束了")
                         } else if (can) {
-                            val b = hangKnob(k)
+                            val b = hangKnob(k, voiceScreen(root))
                             if (b != null) { hits++; pressedAt = now; DiagLog.add("新對話", "1 按「${b.name}」@${b.x},${b.y}：" + (if (clickUp(b.n)) "按下去了" else "按不下去")) }
                             else if (now - at > 3_000L) { fail("找不到結束通話的鈕"); return }
                         }
@@ -3146,7 +3146,7 @@ class MirrorService : AccessibilityService() {
     }
 
     /** 語音畫面上結束語音的那顆：右下角、名字是「停止」或「結束…」。 */
-    private fun hangKnob(k: List<Knob>): Knob? = k.filter { it.tap && ChatButton.hang(it.name) && it.y > 80 && it.x > 60 }.maxByOrNull { it.x }
+    private fun hangKnob(k: List<Knob>, voice: Boolean): Knob? = (if (voice) k.filter { it.tap && ChatButton.hang(it.name) && it.y > 80 && it.x > 60 }.maxByOrNull { it.x } else null)
         ?: k.firstOrNull { it.tap && ChatButton.end(it.name) }
 
     // ── 0.99.55 ChatGPT（JJ 12-29 09:13、09:14「按語音的時候，畫面會出現一個大球球，藍色的，必須把畫面往下滑一下，才會顯示字幕」）──
@@ -3205,7 +3205,7 @@ class MirrorService : AccessibilityService() {
                 if (root != null) {
                     if (!voiceScreen(root) && audioMode() != AudioManager.MODE_IN_COMMUNICATION) { DiagLog.add("ChatGPT", "1 Claude 的語音結束了（${now - from} 毫秒）"); then(); return }
                     if (voiceScreen(root) && now - pressedAt > 1_800L && hits < 3) {
-                        val k = knobs(root); val b = hangKnob(k)
+                        val k = knobs(root); val b = hangKnob(k, true)
                         if (b != null) { hits++; pressedAt = now; DiagLog.add("ChatGPT", "1 按 Claude 的「${b.name}」@${b.x},${b.y}：" + (if (clickUp(b.n)) "按下去了" else "按不下去")) }
                         else if (now - from > 4_000L) { DiagLog.add("ChatGPT", "停：找不到結束語音的鈕。畫面上的鈕：" + knobText(k)); chatNote("沒有打開 ChatGPT", "找不到掛掉這通的鈕", 8_000L); return }
                     }
