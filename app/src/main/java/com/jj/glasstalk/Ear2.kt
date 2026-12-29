@@ -252,6 +252,9 @@ object Ear2 {
         "msgr" to "^${PRE}(?:打开|开启|开|叫)${MSGR}(?:出来)?${END}$",
         "look" to "^(?:好|啊|嗯|那|请问|你看)*(?:我)?(?:现在)?看到的(?:这个|这|那个|是)?(?:东西)?(?:是)?(?:什么|甚么)(?:东西)?(?:啊|呢|呀|哦)?$",
         "pair" to "^${PRE}(?:重新|再)?配对(?:一下)?(?:我的)?眼镜${END}$|^${PRE}眼镜(?:重新)?配对${END}$",
+        // 0.99.65（JJ 12-29 20:02「我想把打開 Chat GPT 改成 Hey GPT」）：他自己念六次，這個模型寫成「嘿 ppt」「嘿 gt」；
+        // 十二個人的合成聲音寫成 黑鸡皮条、海gpt、黑即pta、配gp贴、嘿gp铁。前面是「嘿」這一類的，中間的 P 一定要有才算
+        "gpt" to "^${PRE}(?:嘿|黑|嗨|海|配|佩|hey|hei|hay|hi|pay)(?:chat|chaa?r?)?(?:g|j|p|鸡|机|即|局|橘|寄|记|急|吉|极|居)(?:p|b|皮|批|劈|屁|匹)(?:t|d|提|替|踢|题|体|条|贴|铁|挑|q)(?:a|i|音)?${END}$",
         // 電腦上用十個人的合成聲音念「打開 ChatGPT」：寫成 打开查gpt、大开叉gpt、打开炒鸡皮提、打开叉gt、打开chaagt。整句就是這樣才算
         "gpt" to "^${PRE}(?:打开|大开|开启|开|叫|嘿|嗨|黑|hey|hi)(?:一下)?(?:chat|chaa?r?|[叉查产差茶拆插岔恰切炒擦且])?(?:g|j|鸡|机|寄|记|及)(?:p|b|皮|批|劈|屁)?(?:t|d|提|替|踢|题|体)${END}$",
         "newchat" to "^${PRE}(?:开|开启|打开|开始|新增|建立|来)(?:一下|一?个)?(?:新|新的|心|心的)(?:对话|对画|队话|聊天|任务)${END}$|^${PRE}新增(?:对话|聊天)${END}$",
@@ -285,7 +288,7 @@ object Ear2 {
     /** 這幾句的代號。 */
     fun codeOf(name: String): String? = if (name == "Hey Claude") "hey" else (SAME + MORE)[name]
     /** 0.99.37：沒中的要記，每一句口令都要有。以前只記靜音、收音那幾句，傳訊息、打開 Messenger、去 Rokid 那邊都漏了。 */
-    private val MORE = mapOf("传讯息" to "msgq", "打开messenger" to "msgr", "去rokid那边" to "leave", "去洛基那边" to "leave", "不要" to "nosend", "我现在看到的这是什么" to "look", "打开chatgpt" to "gpt", "开新对话" to "newchat", "回上一个对话" to "backchat")
+    private val MORE = mapOf("传讯息" to "msgq", "打开messenger" to "msgr", "去rokid那边" to "leave", "去洛基那边" to "leave", "不要" to "nosend", "我现在看到的这是什么" to "look", "heygpt" to "gpt", "打开chatgpt" to "gpt", "开新对话" to "newchat", "回上一个对话" to "backchat")
 
     // 0.99.36：「Hey Claude」沒中的以前完全沒有記，查不到它聽成什麼。很像的就跟別的口令一樣，記下來問他
     private val HEYLIKE = listOf("heycloud", "hicloud", "heiclaude", "heikelaode", "heikelao")

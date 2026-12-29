@@ -20,7 +20,7 @@ object EarTeach {
     val ITEMS = linkedMapOf(
         "hey" to "Hey Claude", "mute" to "靜音", "rec" to "收音", "pocket" to "進口袋", "leave" to "去 Rokid 那邊",
         "show" to "顯示鏡片", "hide" to "關掉鏡片", "recon" to "錄鏡片", "recoff" to "停止錄鏡片", "msgq" to "傳訊息",
-        "send" to "送出", "nosend" to "不要", "msgr" to "打開 Messenger", "look" to "我現在看到的這是什麼", "pair" to "配對眼鏡", "newchat" to "開新對話", "backchat" to "回上一個對話", "gpt" to "打開 ChatGPT")
+        "send" to "送出", "nosend" to "不要", "msgr" to "打開 Messenger", "look" to "我現在看到的這是什麼", "pair" to "配對眼鏡", "newchat" to "開新對話", "backchat" to "回上一個對話", "gpt" to "Hey GPT")
     private const val EACH = 3
     private var word = "hey"
     /** 給人看的名字。前面有「2:」的是要教給第二個模型的。 */

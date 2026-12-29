@@ -27,7 +27,11 @@ object EarLearn {
         "nosend" to listOf("b u y ao"),
         "msgr" to listOf("d a k ai M EH S AH N JH ER", "d a k ai m ei s en zh e"),
         "look" to listOf("w o x ian z ai k an d ao d e zh e sh i sh en m e", "w o k an d ao d e zh e sh i sh en m e"),
-        "pair" to listOf("p ei d ui y an j ing"))
+        "pair" to listOf("p ei d ui y an j ing"),
+        // 0.99.65：以前這三句沒有範本，每次都說「聽起來不太像這一句」
+        "gpt" to listOf("HH EY JH P IY T IY", "HH EY JH IY P IY T IY", "h ei j i p i t i", "HH EY j u p i t i", "d a k ai CH AE T JH IY P IY T IY"),
+        "newchat" to listOf("k ai x in d ui h ua"),
+        "backchat" to listOf("h ui sh ang y i g e d ui h ua"))
 
     /** 拿掉聲調跟英文重音的數字。跟小幫手 EarWords.fold 要一樣。 */
     fun fold(t: String): String = t.trim().split(Regex("\\s+")).joinToString(" ") { x ->

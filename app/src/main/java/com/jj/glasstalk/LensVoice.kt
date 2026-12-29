@@ -85,7 +85,7 @@ object LensVoice {
     private val TRAIN_ONE = listOf(
         "recoff" to "(停止|結束)(錄|录)?" + WHAT, "recon" to "錄" + WHAT, "show" to "(顯示|打開)" + WHAT, "hide" to "(關掉|關閉|收掉)" + WHAT,
         "leave" to "(去|到)?" + ROKID + "(的)?(那邊|這邊)?", "hey" to "(hey|hi|嘿|嗨|黑|可以)?(claude|cloud|clout|克勞德)", "mute" to "(靜音|禁音|淨音)", "rec" to "(收音|搜音)",
-        "gpt" to "(打開|開)?(chat)?g[pb]t", "newchat" to "(開|新增)?(新|心)(的)?[對对][話话]", "backchat" to "回上一?個[對对][話话]",
+        "gpt" to "(打開|開|hey|hi|嘿|嗨|黑)?(chat)?[gj][pb]t", "newchat" to "(開|新增)?(新|心)(的)?[對对][話话]", "backchat" to "回上一?個[對对][話话]",
         "pocket" to "(進|進入)?" + KD + "(模式)?", "msgq" to "(傳|传)(訊息|讯息|信息)", "send" to "(送出|上圖|上图)", "nosend" to "不要", "msgr" to "(打開)?(messenger|messager)",
         "look" to "我?(現|现)在看到的?(這|这)?是什(麼|么)", "pair" to "配對眼(鏡|睛)").map { it.first to Regex(TPRE + "(現在|现在)?(開始|再)?練習(一下|一次)?" + it.second + END) }
 
@@ -96,7 +96,7 @@ object LensVoice {
     private val BACK_CHAT = Regex(PRE + "(回|回到|回去|切回|換回)(上一?個|剛剛的?|剛才的?|刚刚的?|刚才的?|前一個|原本的?|原來的?|原来的?)(那個|那一個)?(的)?" + TALK + END)
 
     // 0.99.55（JJ 12-29 09:13「我想要你去點開 Chat GPT，開一個新對話，然後點語音，跟他通話之後顯示字幕，就像我們這裡一樣」）
-    private val GPT = Regex(PRE + "(打開|開啟|開|叫|叫出來?|找|切到|換到|換成|去|hey|hi|嘿|嗨|黑|嗐)(一下)?(chat|cha|char)?g[pb]t" + "(那邊|出來|講話|說話|聊天|通話|語音)?" + END)
+    private val GPT = Regex(PRE + "(打開|開啟|開|叫|叫出來?|找|切到|換到|換成|去|hey|hi|嘿|嗨|黑|嗐)(一下)?(chat|cha|char)?[gj][pb]t" + "(那邊|出來|講話|說話|聊天|通話|語音)?" + END)
 
     /** 要練哪一句：「all」＝全部，null＝不是在說要練習。 */
     fun train(text: String): String? {
@@ -270,7 +270,7 @@ object LensVoice {
                 onTrain?.invoke(w)
             }
             Cmd.NEW_CHAT, Cmd.BACK_CHAT -> { DiagLog.add("新對話", "聽到「" + (if (c == Cmd.NEW_CHAT) "開新對話" else "回上一個對話") + "」（$how）"); onChat?.invoke(c == Cmd.BACK_CHAT) }
-            Cmd.GPT -> { DiagLog.add("ChatGPT", "聽到「打開 ChatGPT」（$how）"); onGpt?.invoke() }
+            Cmd.GPT -> { DiagLog.add("ChatGPT", "聽到「Hey GPT」（$how）"); onGpt?.invoke() }
             Cmd.MSG_ASK -> { DiagLog.add("訊息", "聽到「傳訊息」（$how）：問他用什麼、給誰、說什麼"); onAsk?.invoke() }
             Cmd.HEY -> {
                 onHey?.invoke()

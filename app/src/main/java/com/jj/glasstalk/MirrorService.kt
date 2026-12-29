@@ -3203,7 +3203,13 @@ class MirrorService : AccessibilityService() {
         val now = System.currentTimeMillis()
         val mode = audioMode()
         if (now - chatAt < 6_000L) return
-        if (gptOn) { gptOr("連點三下回來"); robotCall(); return }
+        // 0.99.65：跟「Hey Claude」一樣，喊了就回到 ChatGPT、麥克風打開、進口袋模式，不管人在 Rokid 那邊還是說過靜音
+        if (gptOn) {
+            chatAt = now
+            if (GlassesLink.parked) { lastToggleAt = now; tapTimes.clear(); doTripleToggle(false, now) }
+            else if (micHold || sysMuted || MicTruth.buttonOff) voiceUnmute("Hey GPT")
+            gptOr("連點三下回來"); robotCall(); return
+        }
         val no = when {
             TalkState.running || Prefs.glassesOff -> "GlassTalk 自己的對話開著，或鏡片關著"
             GlassCamera.on || PhotoAttach.running -> "正在拍照"
@@ -3215,10 +3221,9 @@ class MirrorService : AccessibilityService() {
         }
         if (no != null) { DiagLog.add("ChatGPT", "這次不做：$no"); chatNote("沒有打開 ChatGPT", no, 5_000L); return }
         chatAt = now
-        chatWait = true
-        val my = ++chatJob
-        chatNote("好，打開 ChatGPT", "不要就說「不要」", 4_000L)
-        main.postDelayed({ if (my == chatJob) { chatWait = false; gptGo() } }, 1_500L)
+        // 0.99.65：「Hey GPT」跟「Hey Claude」一樣，喊了就去，不再等「不要」。喊錯了說「Hey Claude」就回來
+        chatNote("好，叫 ChatGPT", "等小機器人出來就可以講", 5_000L)
+        main.postDelayed({ gptGo() }, 150L)
     }
 
     private fun gptGo() {
