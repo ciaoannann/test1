@@ -2777,6 +2777,19 @@ class MirrorService : AccessibilityService() {
     private var ghostAskAt = 0L
     private var ghostAt = 0L
     private var ghostSeen = 0
+    private var ghostBot = false         // 0.99.62：這次出來的是 ChatGPT 的小機器人（JJ 12-29 19:13 選的），不是小幽靈
+    private fun ghostLines() = if (ghostBot) transcript.entries.size else claudeLines()
+
+    /** ChatGPT 接好了：小機器人出來說「ChatGPT 在聽」。什麼時候走，跟小幽靈同一套。小幫手太舊就回 false。 */
+    private fun robotCall(): Boolean {
+        if (!HelperLink.canRobot() || !Prefs.mirrorTranscript) return false
+        if (ghostAt != 0L) ghostStop("換小機器人")
+        ghostBot = true
+        ghostAskAt = System.currentTimeMillis()
+        main.removeCallbacks(ghostTick)
+        main.postDelayed(ghostTick, 60L)
+        return true
+    }
     private fun claudeLines() = transcript.entries.count { !it.user }
     private fun claudeHears() = AwayEar.voice && (callActive() || someoneRecording()) && !sysMuted && !micHold && !MicTruth.buttonOff
 
@@ -2785,6 +2798,7 @@ class MirrorService : AccessibilityService() {
         if (!HelperLink.canGhost() || !Prefs.mirrorTranscript) return
         if (now - ghostAskAt < 8_000L || ghostAt != 0L) return        // 同一句，小幫手跟字幕都會看到
         ghostAskAt = now
+        ghostBot = false
         main.removeCallbacks(ghostTick)
         main.postDelayed(ghostTick, 60L)      // 等這一句該做的（從 Rokid 回來、開麥克風）先做
     }
@@ -2803,18 +2817,20 @@ class MirrorService : AccessibilityService() {
             if (ghostAt == 0L) {
                 if (no) { DiagLog.add("小幽靈", "這次不出來（鏡片現在給別的用）"); return }
                 if (now - ghostAskAt > 20_000L) { DiagLog.add("小幽靈", "等了 20 秒 Claude 還聽不到，不出來"); return }
-                if (claudeHears()) {
+                if (ghostBot && !gptOn) return
+                if (if (ghostBot) gptReady && gptTalking() && !sysMuted && !micHold else !gptOn && claudeHears()) {
                     ghostAt = now
-                    ghostSeen = claudeLines()
-                    HelperLink.ghost(true, 6_000L)
-                    DiagLog.add("小幽靈", "出來：我在聽（喊完 ${now - ghostAskAt} 毫秒）")
+                    ghostSeen = ghostLines()
+                    if (ghostBot) HelperLink.robot(6_000L) else HelperLink.ghost(true, 6_000L)
+                    DiagLog.add("小幽靈", "出來：" + (if (ghostBot) "小機器人，ChatGPT 在聽" else "我在聽") + "（喊完 ${now - ghostAskAt} 毫秒）")
                 }
             } else {
                 val age = now - ghostAt
                 val live = transcriptLive.trim()
                 if (no) { ghostStop("鏡片要給別的用"); return }
                 if (age > 5_000L) { ghostStop("時間到"); return }
-                if (age > 2_100L && claudeLines() > ghostSeen) { ghostStop("Claude 有新的字"); return }
+                if (ghostBot && !gptOn) { ghostStop("離開 ChatGPT"); return }
+                if (age > 2_100L && ghostLines() > ghostSeen) { ghostStop("有新的字"); return }
                 if (age > 2_100L && live.isNotEmpty() && LensVoice.parse(live) != LensVoice.Cmd.HEY) { ghostStop("你在講話"); return }
             }
             main.postDelayed(this, 150L)
@@ -3164,7 +3180,7 @@ class MirrorService : AccessibilityService() {
         val now = System.currentTimeMillis()
         val mode = audioMode()
         if (now - chatAt < 6_000L) return
-        if (gptOn) { gptOr("連點三下回來"); return }
+        if (gptOn) { gptOr("連點三下回來"); robotCall(); return }
         val no = when {
             TalkState.running || Prefs.glassesOff -> "GlassTalk 自己的對話開著，或鏡片關著"
             GlassCamera.on || PhotoAttach.running -> "正在拍照"
@@ -3349,7 +3365,7 @@ class MirrorService : AccessibilityService() {
                             val lens = GlassesLink.linkReady
                             if (pocketView == null && lens) enterPocket()
                             step(if (lens) "5 好了，進口袋模式" else "5 好了。眼鏡沒連著，不進口袋模式，看手機的畫面")
-                            chatNote("ChatGPT", "直接講就好", 5_000L)
+                            if (!(lens && robotCall())) chatNote("ChatGPT", "直接講就好", 5_000L)
                             return
                         }
                     }
