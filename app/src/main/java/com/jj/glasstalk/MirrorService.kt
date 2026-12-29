@@ -2163,7 +2163,7 @@ class MirrorService : AccessibilityService() {
 
     private val awayWatch = object : Runnable {
         override fun run() {
-            try { if (gptOn) gptTick() } catch (t: Throwable) { DiagLog.error("ChatGPT", "看它還在不在的時候出錯", t) }
+            try { if (gptOn) gptTick() else if (gptLinger > 0L) gptLingerTick() } catch (t: Throwable) { DiagLog.error("ChatGPT", "看它還在不在的時候出錯", t) }
             try { awayTick() } catch (t: Throwable) { DiagLog.error("麥克風", "看要不要小幫手聽的時候出錯", t) }
             // 0.80.0：右下角暗暗的眼鏡電量，不管手機停在哪裡都要是現在的。以前只有口袋模式會更新
             try {
@@ -3158,6 +3158,7 @@ class MirrorService : AccessibilityService() {
     private var gptReady = false
     private var gptShapes = 0
     private var gptShape = ""
+    private var gptMine = ""
 
     private fun openGpt() {
         val now = System.currentTimeMillis()
@@ -3231,7 +3232,7 @@ class MirrorService : AccessibilityService() {
             startActivity(it)
         } catch (t: Throwable) { DiagLog.error("ChatGPT", "叫不出來", t); return }
         exitPocket("打開 ChatGPT")          // 黑幕要先拿掉，不然等一下往下滑的那一下會滑在黑幕上
-        gptOn = true; gptReady = false; gptVoiceAt = 0L; gptGone = 0L; gptShapes = 0; gptShape = ""
+        gptOn = true; gptReady = false; gptVoiceAt = 0L; gptGone = 0L; gptShapes = 0; gptShape = ""; gptMine = ""; gptLinger = 0L; gptLeftAt = 0L
         gptWatch(true)
         transcript.entries.clear(); transcriptBack = 0; transcriptShown = ""; transcriptLive = ""; transcriptStep = ""
         val from = System.currentTimeMillis()
@@ -3258,7 +3259,7 @@ class MirrorService : AccessibilityService() {
                             else if (now - at > 3_500L || k.any { it.tap && ChatButton.gptVoice(it.name) }) { stage = 1; step("2 沒看到「新聊天」，當作已經是新的") }
                             else hits++
                         }
-                        1 -> if (comm) { stage = 2; step("3 它的語音開了") }
+                        1 -> if (comm || (hits > 0 && now - pressedAt > 1_500L && someoneRecording())) { stage = 2; step("3 它的語音開了") }
                         else if (now - at > 900L && can) {
                             val b = k.filter { it.tap && ChatButton.gptVoice(it.name) }.maxByOrNull { it.y }
                             if (b != null) { hits++; pressedAt = now; DiagLog.add("ChatGPT", "3 按「${b.name}」@${b.x},${b.y}：" + (if (clickUp(b.n)) "按下去了" else "按不下去")) }
@@ -3274,8 +3275,10 @@ class MirrorService : AccessibilityService() {
                         3 -> if (now - at > 1_600L) {
                             DiagLog.add("ChatGPT", "5 滑完以後的鈕：" + gptText(k))
                             stage = 4; gptReady = true; gptVoiceAt = now
-                            if (pocketView == null) enterPocket()
-                            step("5 好了，進口袋模式")
+                            // 0.99.58：眼鏡沒連著（JJ 12-29 10:28 眼鏡沒電，只用手機）就不進口袋模式，字直接看 ChatGPT 自己的畫面
+                            val lens = GlassesLink.linkReady
+                            if (pocketView == null && lens) enterPocket()
+                            step(if (lens) "5 好了，進口袋模式" else "5 好了。眼鏡沒連著，不進口袋模式，看手機的畫面")
                             chatNote("ChatGPT", "直接講就好", 5_000L)
                             return
                         }
@@ -3290,13 +3293,33 @@ class MirrorService : AccessibilityService() {
     /** 每秒看一次：它的語音停了六秒，就當作講完了，換回 Claude。 */
     private fun gptTick() {
         if (!gptReady) return
-        if (audioMode() == AudioManager.MODE_IN_COMMUNICATION) { gptGone = 0L; return }
+        // 0.99.58：他自己點回 Claude，就換回看 Claude。以前會一直等 ChatGPT，Claude 這邊的字幕跟口令都沒人看
+        if (lastForeground.startsWith(CLAUDE_PKG_PREFIX) && try { rootInActiveWindow?.packageName?.toString()?.startsWith(CLAUDE_PKG_PREFIX) == true } catch (_: Throwable) { false }) {
+            gptLinger = System.currentTimeMillis(); gptEnd("你自己回到 Claude"); return
+        }
+        if (gptTalking()) { gptGone = 0L; return }
         if (gptGone == 0L) gptGone = System.currentTimeMillis()
         else if (System.currentTimeMillis() - gptGone > 6_000L) gptEnd("它的語音停了")
     }
 
+    /** 它的語音開著沒。眼鏡沒連著的時候，聲音模式可能是「一般」，要再看有沒有人在收音（Claude 也是這樣）。 */
+    private fun gptTalking() = audioMode() == AudioManager.MODE_IN_COMMUNICATION || someoneRecording()
+
+    // 他自己回到 Claude 的時候，ChatGPT 的語音可能還開著。等 Claude 的語音一開，就把 ChatGPT 關掉，不讓兩個一起聽
+    private var gptLinger = 0L
+    private fun gptLingerTick() {
+        if (System.currentTimeMillis() - gptLinger > 600_000L) { gptLinger = 0L; return }
+        if (gptOn || !claudeOnScreen()) return
+        val root = findClaudeRoot() ?: return
+        if (!voiceScreen(root)) return
+        gptLinger = 0L
+        DiagLog.add("ChatGPT", "Claude 的語音開了，把 ChatGPT 關掉，免得兩個一起聽")
+        gptKill()
+    }
+    private fun gptKill() { Thread { try { ProcessBuilder("su", "-c", "am force-stop com.openai.chatgpt").start().waitFor() } catch (_: Throwable) {} }.start() }
+
     private fun gptMic() {
-        val comm = audioMode() == AudioManager.MODE_IN_COMMUNICATION
+        val comm = gptTalking()
         if (comm && gptReady) AwayEar.sawClaudeMic()        // 語音開著：靜音、收音、去 Rokid 那邊這些口令照樣有用
         showMic(if (!comm || !gptReady) MicTruth.Show.NONE else if (sysMuted || micHold) MicTruth.Show.OFF else MicTruth.Show.ON)
     }
@@ -3316,11 +3339,14 @@ class MirrorService : AccessibilityService() {
         if (how != "連點三下回來" && how != "進口袋" && how != "收音" && how != "顯示鏡片" && how != "錄鏡片") { gptLeave(how); return }
         DiagLog.add("ChatGPT", "「$how」：回到 ChatGPT 這邊")
         val my = ++voiceJob
-        wakeThen(how, my) { if (claudeOnScreen()) { if (pocketView == null) enterPocket() } else bringClaude(pocket = true) }
+        wakeThen(how, my) { val lens = GlassesLink.linkReady; if (claudeOnScreen()) { if (pocketView == null && lens) enterPocket() } else bringClaude(pocket = lens) }
     }
 
+    private var gptLeftAt = 0L
     /** 結束 ChatGPT 的語音，回 Claude 做他要的那件事。 */
     private fun gptLeave(how: String) {
+        if (System.currentTimeMillis() - gptLeftAt < 8_000L) return
+        gptLeftAt = System.currentTimeMillis()
         DiagLog.add("ChatGPT", "「$how」：結束 ChatGPT 的語音，回 Claude")
         val my = ++voiceJob
         val from = System.currentTimeMillis(); var hits = 0; var pressedAt = 0L; var shut = false
@@ -3334,7 +3360,7 @@ class MirrorService : AccessibilityService() {
             override fun run() {
                 if (my != voiceJob) return
                 val now = System.currentTimeMillis()
-                if (audioMode() != AudioManager.MODE_IN_COMMUNICATION) { DiagLog.add("ChatGPT", "它的語音結束了（${now - from} 毫秒）"); back(); return }
+                if (!gptTalking()) { DiagLog.add("ChatGPT", "它的語音結束了（${now - from} 毫秒）"); back(); return }
                 val root = findClaudeRoot()
                 if (root != null && now - pressedAt > 1_500L && hits < 2) {
                     val k = knobs(root)
@@ -3343,7 +3369,7 @@ class MirrorService : AccessibilityService() {
                     else if (hits == 0) { hits = 2; DiagLog.add("ChatGPT", "找不到它結束語音的鈕。畫面上的鈕：" + gptText(k)) }
                 }
                 // 按不到就把 ChatGPT 整個關掉（對話在它那邊有存），不可以讓兩個一起聽
-                if (!shut && now - from > 4_000L) { shut = true; DiagLog.add("ChatGPT", "按不掉，把 ChatGPT 關掉"); Thread { try { ProcessBuilder("su", "-c", "am force-stop com.openai.chatgpt").start().waitFor() } catch (_: Throwable) {} }.start() }
+                if (!shut && now - from > 4_000L) { shut = true; DiagLog.add("ChatGPT", "按不掉，把 ChatGPT 關掉"); gptKill() }
                 if (now - from > 9_000L) { DiagLog.add("ChatGPT", "九秒了，照樣回 Claude"); back(); return }
                 main.postDelayed(this, 350L)
             }
@@ -3383,6 +3409,12 @@ class MirrorService : AccessibilityService() {
             blocks.add(Transcript.Block(user, t, false))
         }
         if (blocks.isNotEmpty()) lastReadAt = System.currentTimeMillis()
+        // 0.99.58：眼鏡沒連著就沒有小幫手，從 ChatGPT 畫面上他自己講的那一句認「Hey Claude」。只認這一句，整句就是它才算
+        val mine = blocks.lastOrNull { it.user }?.text.orEmpty()
+        if (mine.isNotEmpty() && mine != gptMine) {
+            gptMine = mine
+            if (LensVoice.parse(mine) == LensVoice.Cmd.HEY) { gptLeave("Hey Claude"); return }
+        }
         ensureGlasses()
         transcriptLive = ""; transcriptStep = ""
         val changed = transcript.sync(blocks, captionsOn())
