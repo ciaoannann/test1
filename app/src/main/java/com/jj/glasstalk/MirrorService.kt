@@ -1902,6 +1902,7 @@ class MirrorService : AccessibilityService() {
         }
         micGoneAt = 0L
         AwayEar.sawClaudeMic()
+        try { noteVoice(root) } catch (_: Throwable) {}
         fresh(n)
         val nowSeen = System.currentTimeMillis()
         val awayFor = MicTruth.awayFor(nowSeen)
@@ -3198,6 +3199,15 @@ class MirrorService : AccessibilityService() {
                 else DiagLog.add("口袋", (if (pressed) "按了，可是 14 秒內語音沒開起來" else if (busy) "等了三分鐘，Claude 還在回答" else "找不到開語音的鈕") + "。最下面那排：" + names.joinToString("、").ifEmpty { "（沒有）" })
             }
         })
+    }
+
+    private var voiceNoted = false
+    /** 0.99.54：語音開著的畫面也記一次有哪些鈕（只寫鈕的名字）。「開新對話」要按結束語音那一顆，先知道它叫什麼。 */
+    private fun noteVoice(root: AccessibilityNodeInfo) {
+        if (voiceNoted || audioMode() != AudioManager.MODE_IN_COMMUNICATION) return
+        voiceNoted = true
+        val k = knobs(root).filter { it.tap }
+        DiagLog.add("新對話", "語音畫面上的鈕：" + knobText(k.filter { it.button && (it.y > 75 || it.y < 14) }) + "；當成結束語音的＝" + (k.firstOrNull { ChatButton.end(it.name) }?.name ?: "還認不出來"))
     }
 
     /** 只看不按：語音沒開的時候，Claude 最下面那排按鈕叫什麼名字，有新的才記一行。用來對「開語音」那顆的真名。 */
