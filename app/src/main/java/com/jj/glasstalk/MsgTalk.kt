@@ -113,7 +113,7 @@ object MsgTalk {
         if (last != null) {
             if (MsgDraft.answer(last) == false) { close("他說不要"); done = null; GlassesLink.showNotice(GlassesLink.Notice("", "好，不送", ""), 4_000L); return }
             val c = LensVoice.parse(last)
-            if (c == LensVoice.Cmd.MUTE || c == LensVoice.Cmd.LEAVE || c == LensVoice.Cmd.TRAIN) { close("他說了別的口令（$c）"); return }
+            if (c == LensVoice.Cmd.MUTE || c == LensVoice.Cmd.LEAVE || c == LensVoice.Cmd.TRAIN || c == LensVoice.Cmd.NEW_CHAT || c == LensVoice.Cmd.BACK_CHAT) { close("他說了別的口令（$c）"); return }
         }
         val items = all.filter { MsgDraft.answer(it) == null && (MsgSlots.isStart(it) || LensVoice.parse(it) == null) }
         val s = MsgSlots.read(items, old?.who, old?.text)

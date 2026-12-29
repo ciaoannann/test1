@@ -27,10 +27,12 @@ object LensVoice {
     /** 0.99.15：聽到「Hey Claude」，已經在口袋模式也會叫（鏡片跳小幽靈用）。 */
     var onHey: (() -> Unit)? = null
 
-    enum class Cmd { SHOW, HIDE, LEAVE, MUTE, POCKET, PAIR, MESSENGER, REC_ON, REC_OFF, HEY, MSG_ASK, TRAIN }
+    enum class Cmd { SHOW, HIDE, LEAVE, MUTE, POCKET, PAIR, MESSENGER, REC_ON, REC_OFF, HEY, MSG_ASK, TRAIN, NEW_CHAT, BACK_CHAT }
 
     /** 0.99.20：說「練習口令」「練習收音」，見 EarTeach.startVoice。null＝全部。 */
     var onTrain: ((String?) -> Unit)? = null
+    /** 0.99.53：true＝回上一個，false＝開新的 */
+    var onChat: ((Boolean) -> Unit)? = null
     private var cmdText = ""      // 剛認到的那一句原本的字，「練習…」要看後面是哪一句
 
     /** 0.99.0：只說「傳訊息」，見 MsgDraft.ask。 */
@@ -82,8 +84,15 @@ object LensVoice {
     private val TRAIN_ONE = listOf(
         "recoff" to "(停止|結束)(錄|录)?" + WHAT, "recon" to "錄" + WHAT, "show" to "(顯示|打開)" + WHAT, "hide" to "(關掉|關閉|收掉)" + WHAT,
         "leave" to "(去|到)?" + ROKID + "(的)?(那邊|這邊)?", "hey" to "(hey|hi|嘿|嗨|黑|可以)?(claude|cloud|clout|克勞德)", "mute" to "(靜音|禁音|淨音)", "rec" to "(收音|搜音)",
+        "newchat" to "(開|新增)?(新|心)(的)?(對話|对话)", "backchat" to "回上一?個(對話|对话)",
         "pocket" to "(進|進入)?" + KD + "(模式)?", "msgq" to "(傳|传)(訊息|讯息|信息)", "send" to "(送出|上圖|上图)", "nosend" to "不要", "msgr" to "(打開)?(messenger|messager)",
         "look" to "我?(現|现)在看到的?(這|这)?是什(麼|么)", "pair" to "配對眼(鏡|睛)").map { it.first to Regex(TPRE + "(現在|现在)?(開始|再)?練習(一下|一次)?" + it.second + END) }
+
+    // 0.99.53（JJ 12-29 07:56「還是可以在 GlassTalk 那邊訓練，講一個開新對話，然後你就整個開到新對話」）。
+    // 字幕把他講的「開新對話」寫成「開心對話」（12-29 08:10 兩次都是），整句就是這樣才算
+    private const val TALK = "(對話|对话|聊天|任務|任务)"
+    private val NEW_CHAT = Regex(PRE + "(開|開啟|打開|開始|新增|建立|來)(一下|一?個|個)?(新|新的|心|心的)" + TALK + END + "|" + PRE + "新增" + TALK + END)
+    private val BACK_CHAT = Regex(PRE + "(回|回到|回去|切回|換回)(上一?個|剛剛的?|剛才的?|刚刚的?|刚才的?|前一個|原本的?|原來的?|原来的?)(那個|那一個)?(的)?" + TALK + END)
 
     /** 要練哪一句：「all」＝全部，null＝不是在說要練習。 */
     fun train(text: String): String? {
@@ -92,7 +101,7 @@ object LensVoice {
         return if (TRAIN.matches(t)) "all" else TRAIN_ONE.firstOrNull { it.second.matches(t) }?.first
     }
 
-    private val HEAD = Regex(PRE + "(配|眼|重|再|口|扣|進|用|顯示|打開|開啟|關|收|隱藏|去|取|趣|到|回|切|退|換|先|靜|禁|淨|竟|敬|把|麥|不要|不用|停|別|暫).*$")
+    private val HEAD = Regex(PRE + "(配|眼|重|再|口|扣|進|用|開|新|顯示|打開|開啟|關|收|隱藏|去|取|趣|到|回|切|退|換|先|靜|禁|淨|竟|敬|把|麥|不要|不用|停|別|暫).*$")
 
     private fun plain(t: String) = buildString { for (c in t.lowercase()) if (c.isLetterOrDigit()) append(MAP[c] ?: c) }
 
@@ -105,7 +114,7 @@ object LensVoice {
         val t = plain(text)
         if (t.length in 3..10 && MUTE_FIRST.containsMatchIn(text) && !t.contains("收音")) return Cmd.MUTE
         if (t.length > 24) return null
-        return if (ON.matches(t)) Cmd.SHOW else if (OFF.matches(t)) Cmd.HIDE else if (LEAVE.matches(t)) Cmd.LEAVE else if (MUTE.matches(t)) Cmd.MUTE else if (POCKET.matches(t)) Cmd.POCKET else if (PAIR.matches(t)) Cmd.PAIR else if (MSGR.matches(t)) Cmd.MESSENGER else if (HEY.matches(t) || HEY2.matches(text)) Cmd.HEY else if (ASK.matches(t)) Cmd.MSG_ASK else if (REC_ON.matches(t)) Cmd.REC_ON else if (REC_OFF.matches(t)) Cmd.REC_OFF
+        return if (ON.matches(t)) Cmd.SHOW else if (OFF.matches(t)) Cmd.HIDE else if (LEAVE.matches(t)) Cmd.LEAVE else if (MUTE.matches(t)) Cmd.MUTE else if (POCKET.matches(t)) Cmd.POCKET else if (PAIR.matches(t)) Cmd.PAIR else if (MSGR.matches(t)) Cmd.MESSENGER else if (HEY.matches(t) || HEY2.matches(text)) Cmd.HEY else if (NEW_CHAT.matches(t)) Cmd.NEW_CHAT else if (BACK_CHAT.matches(t)) Cmd.BACK_CHAT else if (ASK.matches(t)) Cmd.MSG_ASK else if (REC_ON.matches(t)) Cmd.REC_ON else if (REC_OFF.matches(t)) Cmd.REC_OFF
             else if (cutOk() && LEAVE_CUT.matches(t)) Cmd.LEAVE else null
     }
 
@@ -256,6 +265,7 @@ object LensVoice {
                 DiagLog.add("練習", "聽到「練習口令」（$how），" + (w ?: "全部"))
                 onTrain?.invoke(w)
             }
+            Cmd.NEW_CHAT, Cmd.BACK_CHAT -> { DiagLog.add("新對話", "聽到「" + (if (c == Cmd.NEW_CHAT) "開新對話" else "回上一個對話") + "」（$how）"); onChat?.invoke(c == Cmd.BACK_CHAT) }
             Cmd.MSG_ASK -> { DiagLog.add("訊息", "聽到「傳訊息」（$how）：問他用什麼、給誰、說什麼"); onAsk?.invoke() }
             Cmd.HEY -> {
                 onHey?.invoke()

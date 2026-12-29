@@ -652,6 +652,7 @@ class MirrorService : AccessibilityService() {
         LensVoice.onMute = { main.post { voiceMute() } }
         LensVoice.onPocket = { main.post { voicePocket() } }
         LensVoice.onTrain = { w -> main.post { voiceTrain(w) } }
+        LensVoice.onChat = { back -> main.post { newChat(back) } }
         LensVoice.onHey = { main.post { ghostCall() } }
         RokidTurn.leave = { rokidLeave() }
         RokidTurn.back = { rokidBack() }
@@ -1511,6 +1512,7 @@ class MirrorService : AccessibilityService() {
         // 這裡只給旁聽跟捲動用，另外找一次；字幕用的 live 不動。
         val spoken = live.ifEmpty { spokenLine(texts, tops, lefts, listEnd, screen, width) }
         MsgDraft.spoke(spoken)
+        if (chatWait && MsgDraft.answer(spoken) == false) chatStop("字幕")
         MsgTalk.live(spoken)
         PhotoVoice.heard(spoken, blocks, transcript.lastSyncReset, talking(), wasAtEnd)
         // 0.76.0：「正在做事」那一排右半邊的字（跟左半邊同一個高度）不是對話，聽口令的時候拿掉。字幕照舊
@@ -2084,6 +2086,8 @@ class MirrorService : AccessibilityService() {
         }
         // 0.99.0：有草稿在等的時候才理這兩句
         if (c == "edit") { MsgTalk.edit(); return }
+        if (c == "nosend" && chatStop("小幫手聽到的")) return
+        if (c == "newchat" || c == "backchat") { LensVoice.fromHelper(if (c == "newchat") LensVoice.Cmd.NEW_CHAT else LensVoice.Cmd.BACK_CHAT, pocketView != null); return }
         if (c == "send" || c == "nosend") { MsgDraft.fromHelper(this, c == "send"); return }
         // 0.99.37（JJ 12-28 15:24「我在隨便的畫面講傳訊息，但是沒有反應呢，他也沒有回到你這裡，然後照用口袋模式」）：
         // 在哪裡講、有沒有靜音，都跟「Hey Claude」一樣做到底：Claude 在最前面、麥克風打開、口袋模式，再問傳給誰。以前靜音的時候聽到了也不動
@@ -2966,6 +2970,152 @@ class MirrorService : AccessibilityService() {
         val m = android.util.DisplayMetrics()
         @Suppress("DEPRECATION") (getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager).defaultDisplay.getRealMetrics(m)
         return intArrayOf(m.widthPixels, m.heightPixels)
+    }
+
+    // ── 0.99.53 說一句「開新對話」就整套做完（JJ 12-29 07:53「我新任務就可以直接開新對話，不用手動去調」）──
+    // 先等 2.5 秒讓他可以說「不要」（一開，現在這通就斷了）→ 手機亮、Claude 在最前面 → 結束語音 → 打開對話清單 → 新增對話（或點回上一個）→ 語音 → 口袋模式。
+    // 每一步都看到該看到的才往下走，認不到名字就停，不亂按；那一步畫面上有哪些鈕寫進紀錄（只寫鈕的名字，不寫對話標題）。
+    private var chatAt = 0L
+    private var chatJob = 0
+    @Volatile private var chatWait = false
+
+    private fun chatNote(big: String, small: String, ms: Long) {
+        GlassesLink.showNotice(GlassesLink.Notice("", big, small), ms)
+        try { android.widget.Toast.makeText(this, "$big。$small", android.widget.Toast.LENGTH_LONG).show() } catch (_: Throwable) {}
+    }
+
+    private fun newChat(back: Boolean) {
+        val now = System.currentTimeMillis()
+        val mode = audioMode()
+        val said = if (back) "回上一個對話" else "開新對話"
+        if (now - chatAt < 6_000L) return
+        val no = when {
+            TalkState.running || Prefs.glassesOff -> "GlassTalk 自己的對話開著，或鏡片關著"
+            GlassCamera.on || PhotoAttach.running -> "正在拍照"
+            MsgDraft.running -> "正在打 Messenger"
+            EarTeach.on -> "正在練習"
+            GlassesLink.callShowing() || mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_RINGTONE -> "正在講電話或響鈴"
+            else -> null
+        }
+        if (no != null) { DiagLog.add("新對話", "「$said」這次不做：$no"); return }
+        if (back && Prefs.chatWas.isEmpty()) { DiagLog.add("新對話", "沒有記到上一個對話"); chatNote("沒有上一個對話", "先說「開新對話」才有得回", 5_000L); return }
+        chatAt = now
+        chatWait = true
+        val my = ++chatJob
+        chatNote(said, "不要就說「不要」", 2_600L)
+        main.postDelayed({ if (my == chatJob) { chatWait = false; chatGo(said, back) } }, 2_500L)
+    }
+
+    private fun chatStop(how: String): Boolean {
+        if (!chatWait) return false
+        chatWait = false; chatJob++; chatAt = 0L
+        DiagLog.add("新對話", "他說不要（$how），不開")
+        chatNote("好，不動", "", 3_000L)
+        return true
+    }
+
+    private fun chatGo(said: String, back: Boolean) {
+        val now = System.currentTimeMillis()
+        if (GlassesLink.parked) { lastToggleAt = now; tapTimes.clear(); doTripleToggle(false, now) }
+        releaseHold(said, false)
+        if (sysMuted) sysMute(false, said)
+        mutedByUs = false            // 舊的那通馬上就結束，新的那通麥克風本來就是開的
+        val my = ++voiceJob
+        wakeThen(said, my) { if (claudeOnScreen()) chatWalk(my, said, back) else bringClaude(pocket = false) { chatWalk(my, said, back) } }
+    }
+
+    private class Knob(val name: String, val n: AccessibilityNodeInfo, val x: Int, val y: Int, val tap: Boolean, val button: Boolean)
+
+    /** 畫面上看得到、有名字的東西。x、y 是中心在畫面的百分之幾。 */
+    private fun knobs(root: AccessibilityNodeInfo): List<Knob> {
+        val sc = resources.displayMetrics
+        val w = screenSize().getOrElse(0) { sc.widthPixels }.coerceAtLeast(1); val h = screenSize().getOrElse(1) { sc.heightPixels }.coerceAtLeast(1)
+        val out = ArrayList<Knob>(); val r = android.graphics.Rect()
+        fun walk(n: AccessibilityNodeInfo?, depth: Int) {
+            if (n == null || depth > 45 || out.size > 400) return
+            val d = n.contentDescription?.toString()?.trim().orEmpty()
+            val name = d.ifEmpty { n.text?.toString()?.trim().orEmpty() }
+            if (n.isVisibleToUser && (name.isNotEmpty() || n.isClickable)) {
+                n.getBoundsInScreen(r)
+                val x = r.centerX() * 100 / w; val y = r.centerY() * 100 / h
+                if (x in 0..100 && y in 0..100 && !r.isEmpty) out.add(Knob(name, n, x, y, n.isClickable || n.parent?.isClickable == true, d.isNotEmpty()))
+            }
+            for (i in 0 until n.childCount) walk(try { n.getChild(i) } catch (_: Throwable) { null }, depth + 1)
+        }
+        walk(root, 0)
+        return out
+    }
+    /** 寫紀錄用：只寫按鈕自己的說明，標題、對話的字不寫。 */
+    private fun knobText(k: List<Knob>) = k.filter { it.tap && (it.button || it.name.isEmpty()) }.sortedBy { it.y }.take(26).joinToString("、") { (it.name.take(14).ifEmpty { "（沒名字）" }) + "@${it.x},${it.y}" }
+
+    private fun chatWalk(my: Int, said: String, back: Boolean) {
+        val from = System.currentTimeMillis()
+        var stage = 0            // 0 結束語音 1 打開清單 2 點新增對話（或上一個）3 等新的畫面好
+        var at = from
+        var hits = 0
+        var pressedAt = 0L
+        var title = ""
+        var last = emptyList<Knob>()
+        fun step(n: Int, s: String) { DiagLog.add("新對話", s + "（這步 ${System.currentTimeMillis() - at} 毫秒）"); stage = n; at = System.currentTimeMillis(); hits = 0; pressedAt = 0L }
+        fun fail(s: String) {
+            DiagLog.add("新對話", "停在第 ${stage + 1} 步：$s。畫面上的鈕：" + knobText(last))
+            chatNote("沒有換成", s, 8_000L)
+        }
+        main.post(object : Runnable {
+            override fun run() {
+                if (my != voiceJob) return
+                val now = System.currentTimeMillis()
+                val root = findClaudeRoot()
+                if (root != null) try {
+                    val k = knobs(root); last = k
+                    val can = now - pressedAt > 1_800L && hits < 3
+                    when (stage) {
+                        0 -> if (!voiceScreen(root) && audioMode() != AudioManager.MODE_IN_COMMUNICATION) {
+                            // 語音停了，畫面最上面那一行是這個對話的標題：記下來，「回上一個對話」要用
+                            step(1, "1 語音結束了")
+                        } else if (can) {
+                            val b = k.filter { it.tap && ChatButton.end(it.name) }.let { l -> l.firstOrNull { it.name.contains("語音") || it.name.contains("通話") } ?: l.firstOrNull() }
+                            if (b != null) { hits++; pressedAt = now; DiagLog.add("新對話", "1 按「${b.name}」@${b.x},${b.y}：" + (if (clickUp(b.n)) "按下去了" else "按不下去")) }
+                            else if (now - at > 3_000L) { fail("找不到結束通話的鈕"); return }
+                        }
+                        1 -> {
+                            val open = k.any { it.tap && ChatButton.fresh(it.name) && it.y > 70 }
+                            if (title.isEmpty()) title = k.filter { it.y < 13 && it.x in 15..85 && it.name.length in 2..60 && !ChatButton.menu(it.name) && !ChatButton.fresh(it.name) && !ChatButton.never(it.name) }.maxByOrNull { it.name.length }?.name.orEmpty()
+                            if (open) step(2, "2 清單打開了")
+                            else if (now - at > 500L && can) {
+                                val top = k.filter { it.tap && it.x < 20 && it.y < 14 && !ChatButton.never(it.name) && !ChatButton.fresh(it.name) }
+                                val b = top.firstOrNull { ChatButton.menu(it.name) } ?: top.minByOrNull { it.x + it.y }
+                                if (b != null) {
+                                    hits++; pressedAt = now
+                                    if (hits == 1) DiagLog.add("新對話", "2 標題" + (if (title.isEmpty()) "沒讀到" else "有讀到（${title.length} 字）") + "，畫面上的鈕：" + knobText(k))
+                                    DiagLog.add("新對話", "2 按左上角「${b.name}」@${b.x},${b.y}：" + (if (clickUp(b.n)) "按下去了" else "按不下去"))
+                                } else if (now - at > 4_000L) { fail("找不到左上角打開清單的鈕"); return }
+                            }
+                        }
+                        2 -> {
+                            val b = if (!back) k.filter { it.tap && ChatButton.fresh(it.name) }.maxByOrNull { it.y }
+                                else { val want = Prefs.chatWas; k.filter { it.tap && it.y > 8 && it.name.isNotEmpty() && (it.name == want || it.name.startsWith(want) || (it.name.length >= 8 && want.startsWith(it.name.trimEnd('…', '.')))) }.minByOrNull { it.y } }
+                            val gone = pressedAt != 0L && k.none { it.tap && ChatButton.fresh(it.name) && it.y > 70 }
+                            if (gone) {
+                                if (title.isNotEmpty() && title != Prefs.chatWas) Prefs.chatWas = title
+                                step(3, "3 換過去了")
+                            } else if (b != null && can) { hits++; pressedAt = now; DiagLog.add("新對話", "3 按" + (if (back) "上一個對話" else "「${b.name}」") + "@${b.x},${b.y}：" + (if (clickUp(b.n)) "按下去了" else "按不下去")) }
+                            else if (b == null && now - at > 4_000L) { fail(if (back) "清單上找不到上一個對話" else "找不到「新增對話」"); return }
+                        }
+                        3 -> if (now - at > 700L && bottomButtons(root).second != null) {
+                            step(4, "4 畫面好了，開語音")
+                            regionShift = 0; transcriptBack = 0; lastRegionBody = ""; transcriptShown = ""
+                            GlassesLink.setUserText(""); GlassesLink.setStatusAndBody("", "")
+                            main.postDelayed({ chatNote(if (back) "回到上一個對話" else "新對話", if (back) "接著講" else "直接講就好", 5_000L) }, 2_500L)
+                            pressVoice(my)
+                            return
+                        }
+                    }
+                } catch (t: Throwable) { DiagLog.error("新對話", "出錯", t); fail("出錯了"); return }
+                if (now - at > 12_000L) { fail(if (root == null) "看不到 Claude 的畫面" else "等太久沒有反應"); return }
+                main.postDelayed(this, 350L)
+            }
+        })
     }
 
     /** 語音畫面的麥克風鈕在不在（在＝語音開著）。 */

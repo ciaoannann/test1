@@ -359,6 +359,10 @@ object Prefs {
     var earCut: Int
         get() = sp.getInt("ear_cut", 0).coerceIn(0, 2)
         set(v) = sp.edit().putInt("ear_cut", v).apply()
+    /** 0.99.53：開新對話以前那一個對話的標題，「回上一個對話」用。只留在手機裡，不寫進紀錄。 */
+    var chatWas: String
+        get() = sp.getString("chat_was", "") ?: ""
+        set(v) = sp.edit().putString("chat_was", v).apply()
     /** 0.99.50：Claude 講話的聲音放大。0＝不加，1＝加一點，2＝加多一點。見 ClaudeLoud。 */
     var claudeLoud: Int
         get() = sp.getInt("claude_loud", 0).coerceIn(0, 2)

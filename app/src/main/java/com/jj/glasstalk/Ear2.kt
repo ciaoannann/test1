@@ -252,6 +252,8 @@ object Ear2 {
         "msgr" to "^${PRE}(?:打开|开启|开|叫)${MSGR}(?:出来)?${END}$",
         "look" to "^(?:好|啊|嗯|那|请问|你看)*(?:我)?(?:现在)?看到的(?:这个|这|那个|是)?(?:东西)?(?:是)?(?:什么|甚么)(?:东西)?(?:啊|呢|呀|哦)?$",
         "pair" to "^${PRE}(?:重新|再)?配对(?:一下)?(?:我的)?眼镜${END}$|^${PRE}眼镜(?:重新)?配对${END}$",
+        "newchat" to "^${PRE}(?:开|开启|打开|开始|新增|建立|来)(?:一下|一?个)?(?:新|新的|心|心的)(?:对话|对画|队话|聊天|任务)${END}$|^${PRE}新增(?:对话|聊天)${END}$",
+        "backchat" to "^${PRE}(?:回|回到|回去|切回|换回)(?:上一?个|刚刚的?|刚才的?|前一个|原本的?|原来的?)(?:那个|那一个)?(?:的)?(?:对话|对画|队话|聊天|任务)${END}$",
         "train" to "^(?:然后|接着|再来|我们|再|换|现在)*${PRE}练习(?:一下|一次)?口令${END}$").map { it.first to Regex(it.second) }
     // 字不一樣、可是音跟聲調都一樣的也算（靜因、敬音…）。經營、金銀的聲調不同，不會混到
     private val SAME = mapOf("静音" to "mute", "收音" to "rec", "进口袋" to "pocket", "口袋模式" to "pocket", "显示镜片" to "show", "关掉镜片" to "hide",
@@ -281,7 +283,7 @@ object Ear2 {
     /** 這幾句的代號。 */
     fun codeOf(name: String): String? = if (name == "Hey Claude") "hey" else (SAME + MORE)[name]
     /** 0.99.37：沒中的要記，每一句口令都要有。以前只記靜音、收音那幾句，傳訊息、打開 Messenger、去 Rokid 那邊都漏了。 */
-    private val MORE = mapOf("传讯息" to "msgq", "打开messenger" to "msgr", "去rokid那边" to "leave", "去洛基那边" to "leave", "不要" to "nosend", "我现在看到的这是什么" to "look")
+    private val MORE = mapOf("传讯息" to "msgq", "打开messenger" to "msgr", "去rokid那边" to "leave", "去洛基那边" to "leave", "不要" to "nosend", "我现在看到的这是什么" to "look", "开新对话" to "newchat", "回上一个对话" to "backchat")
 
     // 0.99.36：「Hey Claude」沒中的以前完全沒有記，查不到它聽成什麼。很像的就跟別的口令一樣，記下來問他
     private val HEYLIKE = listOf("heycloud", "hicloud", "heiclaude", "heikelaode", "heikelao")
