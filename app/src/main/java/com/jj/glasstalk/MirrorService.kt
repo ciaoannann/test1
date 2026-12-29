@@ -3222,7 +3222,7 @@ class MirrorService : AccessibilityService() {
     }
 
     /** 寫紀錄用：鈕的名字（說明，或六個字以內的字）跟位置。長的只寫幾個字。 */
-    private fun gptText(k: List<Knob>) = k.filter { it.tap }.sortedBy { it.y }.take(34).joinToString("、") {
+    private fun gptText(k: List<Knob>) = k.filter { it.tap || (it.button && it.name.length <= 14) }.sortedBy { it.y }.take(34).joinToString("、") {
         (if (it.name.isEmpty()) "（沒名字）" else if (it.button) it.name.take(18) else if (it.name.length <= 6) "字「${it.name}」" else "字${it.name.length}") + "@${it.x},${it.y}" }
 
     /** 只寫紀錄：這棵樹有多少東西、多深、最下面那一塊有什麼（看不見的也寫）。12-29 10:42 最下面整排都沒讀到，要知道是沒有還是被當成看不見。不寫聊天的字。 */
@@ -3243,6 +3243,14 @@ class MirrorService : AccessibilityService() {
         DiagLog.add("ChatGPT", "$what：這棵樹 $all 個，看不見的 $hid 個，最深 $deepest 層。最下面：" + low.joinToString("、").ifEmpty { "什麼都沒有" })
     }
 
+    /**
+     * 是不是 ChatGPT 的首頁（12-29 19:03 JJ 的截圖）：最下面有「探索」那排、打字框右邊只有聽寫、右上角一顆、沒有鉛筆。
+     * 語音開著的時候右上角會變成攝影機，所以語音開了以後不可以用這個去按。
+     */
+    private fun gptHome(k: List<Knob>): Boolean =
+        k.any { it.name == "探索" && it.y > 90 } && k.any { it.name == "聽寫" && it.y > 80 } &&
+        k.none { it.name.contains("專注模式") } && k.none { it.tap && it.y in 4..11 && it.x in 74..83 }
+
     private fun gptOpen(my: Int) {
         try {
             val it = packageManager.getLaunchIntentForPackage(GPT_PKG) ?: return
@@ -3255,7 +3263,7 @@ class MirrorService : AccessibilityService() {
         transcript.entries.clear(); transcriptBack = 0; transcriptShown = ""; transcriptLive = ""; transcriptStep = ""
         val from = System.currentTimeMillis()
         var stage = 0; var at = from; var hits = 0; var pressedAt = 0L; var last = emptyList<Knob>()
-        var looking = false; var missed = 0
+        var looking = false; var missed = 0; var readyAt = 0L
         fun step(s: String) { DiagLog.add("ChatGPT", s + "（這步 ${System.currentTimeMillis() - at} 毫秒）"); at = System.currentTimeMillis(); hits = 0; pressedAt = 0L }
         fun fail(s: String) {
             DiagLog.add("ChatGPT", "停在第 ${stage + 2} 步：$s。畫面上的鈕：" + gptText(last))
@@ -3273,23 +3281,32 @@ class MirrorService : AccessibilityService() {
                     val can = now - pressedAt > 4_000L && hits < 3
                     val comm = audioMode() == AudioManager.MODE_IN_COMMUNICATION
                     when (stage) {
-                        0 -> if (now - at > 900L) {      // 新聊天。沒有那顆，多半是已經在新的那一頁
-                            if (hits == 0) { DiagLog.add("ChatGPT", "2 開起來了，畫面上的鈕：" + gptText(k)); gptDump(root, "2") }
-                            // 0.99.59：右上角那支鉛筆就是新聊天，它沒有名字（10:42 量到在 79,7，右邊 91,7 是三個點；JJ 10:43 的截圖也是）。
-                            // 兩顆都在、而且畫面上有長的字（真的有一段聊天）才按。只有短的字，就是已經在新的那一頁
-                            val body = k.filter { !it.button && it.name.isNotEmpty() && it.y in 12..86 }
-                            val talk = body.isEmpty() || body.any { it.name.length >= 20 }
-                            val pen = k.firstOrNull { it.tap && it.name.isEmpty() && it.y in 4..11 && it.x in 74..85 }
-                            val dots = k.any { it.tap && it.y in 4..11 && it.x in 87..96 }
-                            val b = k.filter { it.tap && ChatButton.gptNew(it.name) }.minByOrNull { it.y } ?: if (pen != null && dots && talk) pen else null
-                            if (b != null) { DiagLog.add("ChatGPT", "2 按「${b.name.ifEmpty { "右上角的鉛筆" }}」@${b.x},${b.y}：" + (if (clickUp(b.n)) "按下去了" else "按不下去")); stage = 1; step("2 新聊天") }
-                            else if (now - at > 2_500L) { stage = 1; step("2 沒看到新聊天的鈕（鉛筆=${pen != null} 三個點=$dots 有長的字=$talk），當作已經是新的") }
-                            else hits++
+                        0 -> {
+                            // 0.99.61：冷的時候要四秒多才有畫面（12-29 19:01:08 樹裡只有 5 個東西），還沒開好就不要算時間、不要下判斷
+                            if (readyAt == 0L && k.any { it.button && it.y > 80 }) readyAt = now
+                            if (readyAt == 0L) { if (now - at > 12_000L) { fail("ChatGPT 一直沒有開好"); return } }
+                            else if (now - readyAt > 700L && now - pressedAt > 1_500L) {
+                                if (hits == 0) { DiagLog.add("ChatGPT", "2 開起來了，畫面上的鈕：" + gptText(k)); gptDump(root, "2") }
+                                // 右上角那支鉛筆就是新聊天，它沒有名字（10:42 量到在 79,7，右邊 91,7 是三個點；JJ 10:43 的截圖也是）。
+                                // 兩顆都在、而且畫面上有長的字（真的有一段聊天）才按
+                                val body = k.filter { !it.button && it.name.isNotEmpty() && it.y in 12..86 }
+                                val talk = body.isEmpty() || body.any { it.name.length >= 20 }
+                                val pen = k.firstOrNull { it.tap && it.name.isEmpty() && it.y in 4..11 && it.x in 74..85 }
+                                val dots = k.any { it.tap && it.y in 4..11 && it.x in 87..96 }
+                                val b = k.filter { ChatButton.gptNew(it.name) }.minByOrNull { it.y } ?: if (pen != null && dots && talk) pen else null
+                                val menu = if (hits == 0 && talk) k.firstOrNull { it.button && it.name.contains("導覽選單") && it.y < 15 } else null
+                                if (gptHome(k)) { stage = 1; step("2 在首頁，本來就是新的") }
+                                else if (b != null) { DiagLog.add("ChatGPT", "2 按「${b.name.ifEmpty { "右上角的鉛筆" }}」@${b.x},${b.y}：" + (if (clickUp(b.n)) "按下去了" else "按不下去")); stage = 1; step("2 新聊天") }
+                                else if (menu != null) { hits++; pressedAt = now; DiagLog.add("ChatGPT", "2 沒有鉛筆，打開左上角的選單找新聊天：" + (if (clickUp(menu.n)) "按下去了" else "按不下去")) }
+                                else if (now - readyAt > 3_500L || (hits == 0 && !talk)) { stage = 1; step("2 沒看到新聊天的鈕（鉛筆=${pen != null} 三個點=$dots 有長的字=$talk），當作已經是新的") }
+                            }
                         }
                         1 -> if (comm || (hits > 0 && now - pressedAt > 1_500L && someoneRecording())) { stage = 2; step("3 它的語音開了") }
                         else if (now - at > 1_300L && can && !looking) {
-                            val b = k.filter { it.tap && ChatButton.gptVoice(it.name) }.maxByOrNull { it.y }
-                            if (b != null) { hits++; pressedAt = now; DiagLog.add("ChatGPT", "3 按「${b.name}」@${b.x},${b.y}：" + (if (clickUp(b.n)) "按下去了" else "按不下去")) }
+                            // 0.99.61（JJ 12-29 19:03 的截圖「語音鍵變成在右上角」）：ChatGPT 換了首頁，語音跑到右上角、變成黑的。
+                            // 名字可能掛在裡面好幾層，所以先不管它自己能不能按，clickUp 會往外找；首頁那顆沒名字，就認「首頁、右上角只有一顆」
+                            val b = k.filter { ChatButton.gptVoice(it.name) }.maxByOrNull { it.y } ?: if (gptHome(k)) k.filter { it.tap && it.name.isEmpty() && it.y in 4..11 && it.x in 84..95 }.singleOrNull() else null
+                            if (b != null) { hits++; pressedAt = now; DiagLog.add("ChatGPT", "3 按「${b.name.ifEmpty { "首頁右上角那顆" }}」@${b.x},${b.y}：" + (if (clickUp(b.n)) "按下去了" else "按不下去")) }
                             else {
                                 if (missed == 0 && hits == 0) { DiagLog.add("ChatGPT", "3 新的那一頁，畫面上的鈕：" + gptText(k)); gptDump(root, "3") }
                                 // 清單裡沒有它，用看的：找右下角那顆藍色的圓（JJ 說那顆就是語音）。沒看到藍色的圓就不按
