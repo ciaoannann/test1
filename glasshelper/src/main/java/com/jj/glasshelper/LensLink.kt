@@ -192,6 +192,8 @@ class LensLink(private val svc: HelperService) {
                 "PING" -> send("PONG " + w.getOrElse(1) { "" })
                 "STAT" -> send("STAT " + stat())
                 "HIDE" -> ui.post { hide("asked") }
+                // 0.54.0：VOL <手機現在的通話音量> <手機的最大>：回報眼鏡自己的三條音量；手機已經在最大、眼鏡的通話音量卻比較小，就補到最大
+                "VOL" -> vol(w.getOrNull(1)?.toIntOrNull() ?: -1, w.getOrNull(2)?.toIntOrNull() ?: 0)
                 "PAIR" -> ui.post { svc.openPair() }
                 // 訊息框讓開：要 JJ 看過圖說好才打開，手機沒說 ON 就跟以前一樣
                 "BOX" -> { boxOn = w.getOrNull(1) == "ON"; w.getOrNull(2)?.toLongOrNull()?.let { msg.plainMs = it + 700L }; if (!boxOn) ui.post { msg.stop("switched off") } }
@@ -282,6 +284,25 @@ class LensLink(private val svc: HelperService) {
                 else -> send("ERR unknown " + w[0].take(12))
             }
         }
+    }
+
+    /**
+     * 0.54.0（JJ 12-29 07:46「為什麼還是這麼小聲呢」）：Hi Rokid 裡看到的「眼鏡音量」是媒體那一條。
+     * 講電話用的是另一條「通話」，那一條要靠手機用藍牙通知才會跟著變，通話斷掉、重開機的時候可能沒通知到，手機寫 15、眼鏡還停在很小。
+     * 只有手機自己已經在最大的時候才補；手機調小（點三下出去會壓到最小）的時候不動，照手機的。
+     */
+    private fun vol(cur: Int, max: Int) {
+        try {
+            val am = svc.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+            fun v(t: Int) = try { "${am.getStreamVolume(t)}/${am.getStreamMaxVolume(t)}" } catch (_: Throwable) { "?" }
+            val was = "mode=${am.mode} call=${v(0)} sco=${v(6)} media=${v(3)}"
+            var now = ""
+            if (max > 0 && cur >= max && am.getStreamVolume(0) < am.getStreamMaxVolume(0)) {
+                am.setStreamVolume(0, am.getStreamMaxVolume(0), 0)
+                now = " raised call=${v(0)} sco=${v(6)}"
+            }
+            send("NOTE vol $was$now")
+        } catch (e: Throwable) { send("NOTE vol error " + e.javaClass.simpleName) }
     }
 
     private fun stat(): String {
