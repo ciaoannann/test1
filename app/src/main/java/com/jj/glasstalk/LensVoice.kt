@@ -84,13 +84,13 @@ object LensVoice {
     private val TRAIN_ONE = listOf(
         "recoff" to "(停止|結束)(錄|录)?" + WHAT, "recon" to "錄" + WHAT, "show" to "(顯示|打開)" + WHAT, "hide" to "(關掉|關閉|收掉)" + WHAT,
         "leave" to "(去|到)?" + ROKID + "(的)?(那邊|這邊)?", "hey" to "(hey|hi|嘿|嗨|黑|可以)?(claude|cloud|clout|克勞德)", "mute" to "(靜音|禁音|淨音)", "rec" to "(收音|搜音)",
-        "newchat" to "(開|新增)?(新|心)(的)?(對話|对话)", "backchat" to "回上一?個(對話|对话)",
+        "newchat" to "(開|新增)?(新|心)(的)?[對对][話话]", "backchat" to "回上一?個[對对][話话]",
         "pocket" to "(進|進入)?" + KD + "(模式)?", "msgq" to "(傳|传)(訊息|讯息|信息)", "send" to "(送出|上圖|上图)", "nosend" to "不要", "msgr" to "(打開)?(messenger|messager)",
         "look" to "我?(現|现)在看到的?(這|这)?是什(麼|么)", "pair" to "配對眼(鏡|睛)").map { it.first to Regex(TPRE + "(現在|现在)?(開始|再)?練習(一下|一次)?" + it.second + END) }
 
     // 0.99.53（JJ 12-29 07:56「還是可以在 GlassTalk 那邊訓練，講一個開新對話，然後你就整個開到新對話」）。
     // 字幕把他講的「開新對話」寫成「開心對話」（12-29 08:10 兩次都是），整句就是這樣才算
-    private const val TALK = "(對話|对话|聊天|任務|任务)"
+    private const val TALK = "([對对][話话]|聊天|任[務务])"
     private val NEW_CHAT = Regex(PRE + "(開|開啟|打開|開始|新增|建立|來)(一下|一?個|個)?(新|新的|心|心的)" + TALK + END + "|" + PRE + "新增" + TALK + END)
     private val BACK_CHAT = Regex(PRE + "(回|回到|回去|切回|換回)(上一?個|剛剛的?|剛才的?|刚刚的?|刚才的?|前一個|原本的?|原來的?|原来的?)(那個|那一個)?(的)?" + TALK + END)
 
