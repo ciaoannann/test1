@@ -3080,7 +3080,9 @@ class MirrorService : AccessibilityService() {
                         }
                         1 -> {
                             val open = k.any { it.tap && ChatButton.fresh(it.name) && it.y > 70 }
-                            if (title.isEmpty()) title = k.filter { it.y < 13 && it.x in 15..85 && it.name.length in 2..60 && !ChatButton.menu(it.name) && !ChatButton.fresh(it.name) && !ChatButton.never(it.name) }.maxByOrNull { it.name.length }?.name.orEmpty()
+                            // 標題跟左上角那顆同一排、在它右邊。12-29 08:34 量到再下面一點就是對話的字，不能只看「上面」
+                            val row = k.firstOrNull { it.tap && ChatButton.menu(it.name) && it.x < 20 && it.y < 14 }?.y
+                            if (title.isEmpty() && row != null) title = k.filter { kotlin.math.abs(it.y - row) <= 1 && it.x in 12..75 && !it.button && it.name.length in 1..80 }.minByOrNull { it.x }?.name.orEmpty()
                             if (open) step(2, "2 清單打開了")
                             else if (now - at > 500L && can) {
                                 val top = k.filter { it.tap && it.x < 20 && it.y < 14 && !ChatButton.never(it.name) && !ChatButton.fresh(it.name) }
@@ -3100,7 +3102,7 @@ class MirrorService : AccessibilityService() {
                                 if (title.isNotEmpty() && title != Prefs.chatWas) Prefs.chatWas = title
                                 step(3, "3 換過去了")
                             } else if (b != null && can) { hits++; pressedAt = now; DiagLog.add("新對話", "3 按" + (if (back) "上一個對話" else "「${b.name}」") + "@${b.x},${b.y}：" + (if (clickUp(b.n)) "按下去了" else "按不下去")) }
-                            else if (b == null && now - at > 4_000L) { fail(if (back) "清單上找不到上一個對話" else "找不到「新增對話」"); return }
+                            else if (b == null && now - at > 4_000L) { if (back) DiagLog.add("新對話", "清單上看得到 ${k.count { it.tap && it.x < 80 && it.y in 10..90 }} 個，要找的標題 ${Prefs.chatWas.length} 字"); fail(if (back) "清單上找不到上一個對話" else "找不到「新增對話」"); return }
                         }
                         3 -> if (now - at > 700L && bottomButtons(root).second != null) {
                             step(4, "4 畫面好了，開語音")
@@ -3144,10 +3146,10 @@ class MirrorService : AccessibilityService() {
                 n.getBoundsInScreen(r)
                 val low = screen.height() > 0 && r.centerY() - screen.top > screen.height() * 7 / 10
                 val tap = n.isClickable || n.parent?.isClickable == true
-                if (low && tap) {
-                    if (names.size < 14) names.add(d.take(16) + (if (n.isEnabled) "" else "(灰)"))
-                    if (hit == null && n.isEnabled && VoiceButton.matches(d)) hit = n
-                }
+                if (low && tap && names.size < 14) names.add(d.take(16) + (if (n.isEnabled) "" else "(灰)"))
+                // 0.99.54：新對話那一頁，打字框在畫面中間（12-29 08:34 量到「語音模式」在 69%，鍵盤出來還會更高），只看最下面三成就找不到。
+                // 名字要整個一樣才算，位置放寬到下面三分之二
+                if (tap && hit == null && n.isEnabled && r.centerY() - screen.top > screen.height() * 3 / 10 && VoiceButton.matches(d)) hit = n
             }
             for (i in 0 until n.childCount) walk(try { n.getChild(i) } catch (_: Throwable) { null }, depth + 1)
         }
