@@ -29,7 +29,7 @@ object Ghost {
     private fun wave(t: Float, n: Float = 1f) = sin(2 * PI * t * n).toFloat()
 
     /** age＝出來幾毫秒，left＝還剩幾毫秒（用來淡入淡出）。 */
-    fun draw(cv: Canvas, w: Int, h: Int, text: String, age: Long, left: Long, dots: Int = 0, all: Int = 0) {
+    fun draw(cv: Canvas, w: Int, h: Int, text: String, age: Long, left: Long, dots: Int = 0, all: Int = 0, robot: Boolean = false) {
         val k = w / 480f
         val a = minOf(age / 180f, left / 180f, 1f).coerceIn(0f, 1f)
         val t = (age % LOOP) / LOOP.toFloat()
@@ -55,8 +55,43 @@ object Ghost {
         cv.save()
         cv.translate(w / 2f, h - 120f * k)
         cv.scale(k, k)
-        body(cv, t, a)
+        if (robot) robot(cv, t, a) else body(cv, t, a)
         cv.restore()
+    }
+
+    /**
+     * 0.55.0：ChatGPT 接好了，出來的是小機器人，寫「ChatGPT 在聽」。
+     * JJ 12-29 19:07「你有幫 ChatGPT 做動畫嗎」、19:13 看圖選「小機器人」。自己畫的：天線一閃一閃、嘴巴是跳動的聲波、偶爾眨眼。
+     * 尺寸一格一格照示意圖（gptanim/g.py 的 robot）。
+     */
+    private fun robot(cv: Canvas, t: Float, a: Float) {
+        cv.translate(0f, 2f + wave(t) * 1.2f)
+        box.set(-15f, -10f, 15f, 13f)
+        fill.color = col(0.16f * a); cv.drawRoundRect(box, 6f, 6f, fill)
+        stroke.color = col(a); stroke.strokeWidth = 1.8f; cv.drawRoundRect(box, 6f, 6f, stroke)
+        cv.drawLine(0f, -10f, 0f, -15f, stroke)
+        fill.color = col((0.35f + 0.65f * (0.5f + 0.5f * wave(t, 2f))) * a); cv.drawCircle(0f, -17.6f, 2.6f, fill)
+        stroke.strokeWidth = 2f
+        cv.drawLine(-18.5f, -2f, -18.5f, 4f, stroke); cv.drawLine(18.5f, -2f, 18.5f, 4f, stroke)
+        fill.color = col(a)
+        val ry = 2f * maxOf(0.12f, (1f - 0.9f * bump(t, 0.62f, 0.70f)) * 1.35f)
+        for (s in intArrayOf(-1, 1)) { box.set(s * 6f - 2f, -2.5f - ry, s * 6f + 2f, -2.5f + ry); cv.drawOval(box, fill) }
+        stroke.strokeWidth = 1.7f
+        for (i in 0 until 5) {
+            val m = 1f + 2.6f * kotlin.math.abs(wave(t * 2f + i * 0.17f)) * bump(t, -0.1f, 1.1f)
+            val x = (i - 2) * 3.4f
+            cv.drawLine(x, 6.5f - m, x, 6.5f + m, stroke)
+        }
+        for (s in intArrayOf(-1, 1)) for (i in 0 until 3) {
+            val p = t - 0.10f * i
+            val b = bump(p, 0.02f, 0.50f)
+            if (b <= 0f) continue
+            val e = (0.5 - 0.5 * cos(PI * ((p - 0.02f) / 0.48f).coerceIn(0f, 1f))).toFloat()
+            val r = 17f - 10f * e
+            stroke.color = col(0.9f * b * a)
+            box.set(s * 23f - r, 1f - r, s * 23f + r, 1f + r)
+            cv.drawArc(box, (if (s > 0) 0f else 180f) - 35.5f, 71f, false, stroke)
+        }
     }
 
     private fun body(cv: Canvas, t: Float, a: Float) {

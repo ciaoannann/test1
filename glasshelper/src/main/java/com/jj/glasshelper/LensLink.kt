@@ -210,7 +210,9 @@ class LensLink(private val svc: HelperService) {
                         val t = if (raw.contains('\n')) raw.take(40) else raw.take(12)
                         val d = w.getOrNull(4)?.split('/')
                         val all = (d?.getOrNull(1)?.toIntOrNull() ?: 0).coerceIn(0, 10)
-                        ui.post { ghostOn(ms, t, d?.getOrNull(0)?.toIntOrNull() ?: 0, all) }
+                        // 0.55.0：最後面多一個 ROBOT＝畫小機器人（ChatGPT 用的），沒寫就是小幽靈
+                        val robot = w.getOrNull(5) == "ROBOT"
+                        ui.post { ghostOn(ms, t, d?.getOrNull(0)?.toIntOrNull() ?: 0, all, robot) }
                     }
                     "OFF" -> ui.post { ghostOff() }
                 }
@@ -371,7 +373,7 @@ class LensLink(private val svc: HelperService) {
     /** 小幽靈出來的時候我們的畫面不在，臨時開了一塊空白的：小幽靈走了就收掉。 */
     private var ghostOwn = false
 
-    private fun ghostOn(ms: Long, text: String, dots: Int = 0, all: Int = 0) {
+    private fun ghostOn(ms: Long, text: String, dots: Int = 0, all: Int = 0, robot: Boolean = false) {
         val now = android.os.SystemClock.uptimeMillis()
         if (view == null) {
             show("", null, ms + 500L, true, org.json.JSONObject().put("idle", true).put("keepOn", true))
@@ -381,13 +383,13 @@ class LensLink(private val svc: HelperService) {
         if (v.cap == null) { send("GHOST busy"); return }      // 整張圖正在上面，不蓋它
         // 0.46.0：練習的時候一直換字，已經在了就不要重新淡入
         if (v.ghostUntil <= now) v.ghostFrom = now
-        v.ghostText = text; v.ghostUntil = now + ms; v.ghostDots = dots; v.ghostAll = all
+        v.ghostText = text; v.ghostUntil = now + ms; v.ghostDots = dots; v.ghostAll = all; v.ghostRobot = robot
         // 臨時開的那塊畫面是照第一次的時間收的，延長了就跟著延
         if (ghostOwn) { ui.removeCallbacks(hider); ui.postDelayed(hider, ms + 500L) }
         keepFlag(true)
         wakeLens()
         v.invalidate()
-        send("GHOST shown own=$ghostOwn held=$held")
+        send("GHOST shown own=$ghostOwn held=$held" + (if (robot) " robot" else ""))
     }
 
     private fun ghostOff() {
@@ -493,6 +495,7 @@ class LensLink(private val svc: HelperService) {
         var ghostUntil = 0L
         var ghostDots = 0
         var ghostAll = 0
+        var ghostRobot = false
 
         // ── 字幕畫面：照 GlassTalk 的 GlassesLink.buildLayoutJson（一問一答排法）一項一項對著畫 ──
         // 整塊貼著鏡片底。由上到下：右上使用者那句（暗、12sp）→ 回答（亮）→ 卡片名稱（暗、10sp）→ 正在做什麼（暗、12sp）
@@ -895,7 +898,7 @@ class LensLink(private val svc: HelperService) {
                 drawCap(cv, c)
                 val now = android.os.SystemClock.uptimeMillis()
                 if (ghostUntil != 0L) {
-                    if (now < ghostUntil) { Ghost.draw(cv, w, h, ghostText, now - ghostFrom, ghostUntil - now, ghostDots, ghostAll); postInvalidateDelayed(60L) }
+                    if (now < ghostUntil) { Ghost.draw(cv, w, h, ghostText, now - ghostFrom, ghostUntil - now, ghostDots, ghostAll, ghostRobot); postInvalidateDelayed(60L) }
                     else ghostUntil = 0L
                 }
             } else if (bm != null) {
