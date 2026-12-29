@@ -3343,7 +3343,7 @@ class MirrorService : AccessibilityService() {
         }
         if (gptTalking()) { gptGone = 0L; return }
         if (gptGone == 0L) gptGone = System.currentTimeMillis()
-        else if (System.currentTimeMillis() - gptGone > 6_000L) gptEnd("它的語音停了")
+        else if (System.currentTimeMillis() - gptGone > 6_000L) { gptEnd("它的語音停了"); chatNote("ChatGPT 掛斷了", "要找我，說「Hey Claude」", 6_000L) }
     }
 
     /** 它的語音開著沒。眼鏡沒連著的時候，聲音模式可能是「一般」，要再看有沒有人在收音（Claude 也是這樣）。 */
@@ -3407,8 +3407,10 @@ class MirrorService : AccessibilityService() {
                 if (!gptTalking()) { DiagLog.add("ChatGPT", "它的語音結束了（${now - from} 毫秒）"); back(); return }
                 val root = findClaudeRoot()
                 if (root != null && now - pressedAt > 1_500L && hits < 2) {
-                    val k = knobs(root)
-                    val b = k.filter { it.tap && ChatButton.hang(it.name) }.maxByOrNull { it.y }
+                    if (Build.VERSION.SDK_INT >= 33) try { clearCache() } catch (_: Throwable) {}
+                    val k = knobs(root, 110)
+                    // 11:28 量到：「結束」在橫 85、直 93，可以按的是它外面三層的那一格，所以這裡不看它自己能不能按，clickUp 會往外找
+                    val b = k.filter { ChatButton.hang(it.name) && it.y > 80 }.maxByOrNull { it.x }
                     if (b != null) { hits++; pressedAt = now; DiagLog.add("ChatGPT", "按它的「${b.name}」@${b.x},${b.y}：" + (if (clickUp(b.n)) "按下去了" else "按不下去")) }
                     else if (hits == 0) { hits = 2; DiagLog.add("ChatGPT", "找不到它結束語音的鈕。畫面上的鈕：" + gptText(k)) }
                 }
@@ -3424,7 +3426,7 @@ class MirrorService : AccessibilityService() {
     private fun gptScan() {
         val root = findClaudeRoot() ?: return
         val w = resources.displayMetrics.widthPixels.coerceAtLeast(1); val h = screenHeight().coerceAtLeast(1)
-        class T(val t: String, val top: Int, val l: Int, val r: Int)
+        class T(val t: String, val top: Int, val l: Int, val r: Int, val low: Int)
         val out = ArrayList<T>(); val shape = StringBuilder(); val b = android.graphics.Rect()
         fun walk(n: AccessibilityNodeInfo?, depth: Int) {
             if (n == null || depth > 110 || out.size > 200 || !n.isVisibleToUser) return
@@ -3432,7 +3434,7 @@ class MirrorService : AccessibilityService() {
             val t = n.text?.toString()?.trim().orEmpty()
             if (t.length >= 2 && !n.isEditable && !cls.endsWith("Button") && !cls.endsWith("EditText") && t.any { Character.isLetter(it) }) {
                 n.getBoundsInScreen(b)
-                out.add(T(t, b.top, b.left, b.right))
+                out.add(T(t, b.top, b.left, b.right, b.bottom))
                 if (shape.length < 1200) shape.append(' ').append(cls.substringAfterLast('.')).append('@').append(b.top * 100 / h).append(',').append(b.left * 100 / w).append('-').append(b.right * 100 / w).append(':').append(t.length)
                     .append(if (t.length <= 4) "「$t」" else "")
             }
@@ -3444,7 +3446,8 @@ class MirrorService : AccessibilityService() {
         if (!gptReady) return
         val blocks = ArrayList<Transcript.Block>()
         for (x in out) {
-            if (x.top < h * 11 / 100 || x.top > h * 86 / 100) continue             // 標題列跟最下面那排
+            // 0.99.60：整段都被標題列蓋住的才不看。以前看上緣，回答一長、上緣捲出畫面，整段就不見了（12-29 11:28 量到新的字是從最上面往下排）
+            if (x.low < h * 13 / 100 || x.top > h * 86 / 100) continue             // 標題列跟最下面那排
             val t = TextChunker.clean(x.t).trim()
             if (t.isEmpty() || GPT_SKIP.matches(t)) continue
             val user = x.l >= w * 17 / 100 && x.r >= w * 84 / 100
@@ -3465,6 +3468,7 @@ class MirrorService : AccessibilityService() {
         if (transcript.lastSyncNewUser) { transcript.revealAll(); transcriptBack = 0 }
         if (changed) { newSinceHeartbeat++; lastFreshAt = System.currentTimeMillis(); holdScreen() }
         if (transcript.pending() && !revealWaiting) revealStep() else showTranscript()
+        followBottom()          // 只有口袋模式才會動它的畫面，跟 Claude 一樣
     }
     private val GPT_SKIP = Regex("^(詢問任何問題|詢問 ChatGPT|傳訊息給 ChatGPT|ChatGPT.*(可能會|可能会)出錯.*|ChatGPT can make mistakes.*|Ask anything|Message ChatGPT|ChatGPT|正在聆聽.*|正在連線.*|開始說話.*|點一下.*|Listening.*|Connecting.*|Start (talking|speaking).*|Tap to.*)$", RegexOption.IGNORE_CASE)
 
@@ -4309,7 +4313,7 @@ class MirrorService : AccessibilityService() {
     }
 
     private fun findScroller(node: AccessibilityNodeInfo?, best: Array<AccessibilityNodeInfo?>, depth: Int) {
-        if (node == null || depth > 40) return
+        if (node == null || depth > (if (gptOn) 110 else 40)) return
         if (node.isScrollable && node.isVisibleToUser) {
             node.getBoundsInScreen(bounds)
             val height = bounds.height()
