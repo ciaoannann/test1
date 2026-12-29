@@ -2008,7 +2008,8 @@ class MirrorService : AccessibilityService() {
 
     private fun voiceUnmute(how: String) {
         if (GlassesLink.callShowing()) { DiagLog.add("麥克風", "聽到「$how」，不動：正在講電話或響鈴"); return }
-        if (gptOn && !GlassesLink.parked) {
+        if (gptOn && GlassesLink.parked) { DiagLog.add("麥克風", "聽到「$how」，不動：人在 Rokid 那邊，要回來點三下或說「Hey Claude」"); return }
+        if (gptOn) {
             val shut = micHold || sysMuted || MicTruth.buttonOff
             micHold = false
             main.removeCallbacks(muteWatch)
