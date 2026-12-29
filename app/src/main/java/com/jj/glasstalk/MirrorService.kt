@@ -3052,12 +3052,12 @@ class MirrorService : AccessibilityService() {
     private class Knob(val name: String, val n: AccessibilityNodeInfo, val x: Int, val y: Int, val tap: Boolean, val button: Boolean)
 
     /** 畫面上看得到、有名字的東西。x、y 是中心在畫面的百分之幾。 */
-    private fun knobs(root: AccessibilityNodeInfo): List<Knob> {
+    private fun knobs(root: AccessibilityNodeInfo, deep: Int = 45): List<Knob> {
         val sc = resources.displayMetrics
         val w = screenSize().getOrElse(0) { sc.widthPixels }.coerceAtLeast(1); val h = screenSize().getOrElse(1) { sc.heightPixels }.coerceAtLeast(1)
         val out = ArrayList<Knob>(); val r = android.graphics.Rect()
         fun walk(n: AccessibilityNodeInfo?, depth: Int) {
-            if (n == null || depth > 45 || out.size > 400) return
+            if (n == null || depth > deep || out.size > 400) return
             val d = n.contentDescription?.toString()?.trim().orEmpty()
             val name = d.ifEmpty { n.text?.toString()?.trim().orEmpty() }
             if (n.isVisibleToUser && (name.isNotEmpty() || n.isClickable)) {
@@ -3225,6 +3225,24 @@ class MirrorService : AccessibilityService() {
     private fun gptText(k: List<Knob>) = k.filter { it.tap }.sortedBy { it.y }.take(34).joinToString("、") {
         (if (it.name.isEmpty()) "（沒名字）" else if (it.button) it.name.take(18) else if (it.name.length <= 6) "字「${it.name}」" else "字${it.name.length}") + "@${it.x},${it.y}" }
 
+    /** 只寫紀錄：這棵樹有多少東西、多深、最下面那一塊有什麼（看不見的也寫）。12-29 10:42 最下面整排都沒讀到，要知道是沒有還是被當成看不見。不寫聊天的字。 */
+    private fun gptDump(root: AccessibilityNodeInfo, what: String) {
+        var all = 0; var hid = 0; var deepest = 0; val low = ArrayList<String>(); val r = android.graphics.Rect(); val z = screenSize()
+        fun walk(n: AccessibilityNodeInfo?, depth: Int) {
+            if (n == null || depth > 120 || all > 3000) return
+            all++; if (depth > deepest) deepest = depth
+            val vis = n.isVisibleToUser; if (!vis) hid++
+            n.getBoundsInScreen(r)
+            val x = r.centerX() * 100 / z[0].coerceAtLeast(1); val y = r.centerY() * 100 / z[1].coerceAtLeast(1)
+            val d = n.contentDescription?.toString()?.trim().orEmpty(); val t = n.text?.length ?: 0
+            if (y >= 82 && low.size < 24 && (n.isClickable || d.isNotEmpty() || t > 0 || n.isEditable))
+                low.add(n.className?.toString().orEmpty().substringAfterLast('.') + "@$x,$y" + (if (n.isClickable) "可按" else "") + (if (!vis) "看不見" else "") + (if (d.isEmpty()) "" else if (d.length <= 14) "「$d」" else "說明${d.length}字") + (if (t > 0) "字$t" else "") + "深$depth")
+            for (i in 0 until n.childCount) walk(try { n.getChild(i) } catch (_: Throwable) { null }, depth + 1)
+        }
+        walk(root, 0)
+        DiagLog.add("ChatGPT", "$what：這棵樹 $all 個，看不見的 $hid 個，最深 $deepest 層。最下面：" + low.joinToString("、").ifEmpty { "什麼都沒有" })
+    }
+
     private fun gptOpen(my: Int) {
         try {
             val it = packageManager.getLaunchIntentForPackage(GPT_PKG) ?: return
@@ -3237,6 +3255,7 @@ class MirrorService : AccessibilityService() {
         transcript.entries.clear(); transcriptBack = 0; transcriptShown = ""; transcriptLive = ""; transcriptStep = ""
         val from = System.currentTimeMillis()
         var stage = 0; var at = from; var hits = 0; var pressedAt = 0L; var last = emptyList<Knob>()
+        var looking = false; var missed = 0
         fun step(s: String) { DiagLog.add("ChatGPT", s + "（這步 ${System.currentTimeMillis() - at} 毫秒）"); at = System.currentTimeMillis(); hits = 0; pressedAt = 0L }
         fun fail(s: String) {
             DiagLog.add("ChatGPT", "停在第 ${stage + 2} 步：$s。畫面上的鈕：" + gptText(last))
@@ -3246,34 +3265,59 @@ class MirrorService : AccessibilityService() {
             override fun run() {
                 if (my != voiceJob || !gptOn) return
                 val now = System.currentTimeMillis()
+                // 系統存著的畫面可能是舊的，先丟掉再讀
+                if (Build.VERSION.SDK_INT >= 33) try { clearCache() } catch (_: Throwable) {}
                 val root = findClaudeRoot()
                 if (root != null) try {
-                    val k = knobs(root); last = k
-                    val can = now - pressedAt > 2_000L && hits < 3
+                    val k = knobs(root, 110); last = k
+                    val can = now - pressedAt > 4_000L && hits < 3
                     val comm = audioMode() == AudioManager.MODE_IN_COMMUNICATION
                     when (stage) {
                         0 -> if (now - at > 900L) {      // 新聊天。沒有那顆，多半是已經在新的那一頁
-                            val b = k.filter { it.tap && ChatButton.gptNew(it.name) }.minByOrNull { it.y }
-                            if (hits == 0) DiagLog.add("ChatGPT", "2 開起來了，畫面上的鈕：" + gptText(k))
-                            if (b != null) { hits++; pressedAt = now; DiagLog.add("ChatGPT", "2 按「${b.name}」@${b.x},${b.y}：" + (if (clickUp(b.n)) "按下去了" else "按不下去")); stage = 1; step("2 新聊天") }
-                            else if (now - at > 3_500L || k.any { it.tap && ChatButton.gptVoice(it.name) }) { stage = 1; step("2 沒看到「新聊天」，當作已經是新的") }
+                            if (hits == 0) { DiagLog.add("ChatGPT", "2 開起來了，畫面上的鈕：" + gptText(k)); gptDump(root, "2") }
+                            // 0.99.59：右上角那支鉛筆就是新聊天，它沒有名字（10:42 量到在 79,7，右邊 91,7 是三個點；JJ 10:43 的截圖也是）。
+                            // 兩顆都在、而且畫面上有長的字（真的有一段聊天）才按。只有短的字，就是已經在新的那一頁
+                            val body = k.filter { !it.button && it.name.isNotEmpty() && it.y in 12..86 }
+                            val talk = body.isEmpty() || body.any { it.name.length >= 20 }
+                            val pen = k.firstOrNull { it.tap && it.name.isEmpty() && it.y in 4..11 && it.x in 74..85 }
+                            val dots = k.any { it.tap && it.y in 4..11 && it.x in 87..96 }
+                            val b = k.filter { it.tap && ChatButton.gptNew(it.name) }.minByOrNull { it.y } ?: if (pen != null && dots && talk) pen else null
+                            if (b != null) { DiagLog.add("ChatGPT", "2 按「${b.name.ifEmpty { "右上角的鉛筆" }}」@${b.x},${b.y}：" + (if (clickUp(b.n)) "按下去了" else "按不下去")); stage = 1; step("2 新聊天") }
+                            else if (now - at > 2_500L) { stage = 1; step("2 沒看到新聊天的鈕（鉛筆=${pen != null} 三個點=$dots 有長的字=$talk），當作已經是新的") }
                             else hits++
                         }
                         1 -> if (comm || (hits > 0 && now - pressedAt > 1_500L && someoneRecording())) { stage = 2; step("3 它的語音開了") }
-                        else if (now - at > 900L && can) {
+                        else if (now - at > 1_300L && can && !looking) {
                             val b = k.filter { it.tap && ChatButton.gptVoice(it.name) }.maxByOrNull { it.y }
                             if (b != null) { hits++; pressedAt = now; DiagLog.add("ChatGPT", "3 按「${b.name}」@${b.x},${b.y}：" + (if (clickUp(b.n)) "按下去了" else "按不下去")) }
-                            else if (now - at > 6_000L) { fail("找不到開語音的鈕"); return }
+                            else {
+                                if (missed == 0 && hits == 0) { DiagLog.add("ChatGPT", "3 新的那一頁，畫面上的鈕：" + gptText(k)); gptDump(root, "3") }
+                                // 清單裡沒有它，用看的：找右下角那顆藍色的圓（JJ 說那顆就是語音）。沒看到藍色的圓就不按
+                                looking = true
+                                Thread {
+                                    val hit = try { BlueKey.look() } catch (t: Throwable) { DiagLog.error("ChatGPT", "看畫面的時候出錯", t); null }
+                                    main.post {
+                                        looking = false
+                                        if (my != voiceJob || !gptOn || stage != 1 || !claudeOnScreen()) return@post
+                                        if (hit == null) { missed++; DiagLog.add("ChatGPT", "3 沒看到藍色的圓（第 $missed 次）"); return@post }
+                                        hits++; pressedAt = System.currentTimeMillis()
+                                        val z = screenSize()
+                                        DiagLog.add("ChatGPT", "3 看到藍色的圓 @${hit.x * 100 / z[0].coerceAtLeast(1)},${hit.y * 100 / z[1].coerceAtLeast(1)}（寬 ${hit.wide}%），按下去")
+                                        Thread { try { ProcessBuilder("su", "-c", "input tap ${hit.x} ${hit.y}").start().waitFor() } catch (_: Throwable) {} }.start()
+                                    }
+                                }.start()
+                            }
+                            if (missed >= 5) { fail("找不到開語音的鈕"); return }
                         }
                         2 -> if (now - at > 1_800L) {     // 球球往下滑，字幕才出來
-                            DiagLog.add("ChatGPT", "4 語音畫面上的鈕：" + gptText(k))
+                            DiagLog.add("ChatGPT", "4 語音畫面上的鈕：" + gptText(k)); gptDump(root, "4")
                             exitPocket("要滑 ChatGPT 的球球")
                             val z = screenSize()
                             Thread { try { ProcessBuilder("su", "-c", "input swipe ${z[0] / 2} ${z[1] * 30 / 100} ${z[0] / 2} ${z[1] * 78 / 100} 260").start().waitFor() } catch (_: Throwable) {} }.start()
                             stage = 3; step("4 把球球往下滑")
                         }
                         3 -> if (now - at > 1_600L) {
-                            DiagLog.add("ChatGPT", "5 滑完以後的鈕：" + gptText(k))
+                            DiagLog.add("ChatGPT", "5 滑完以後的鈕：" + gptText(k)); gptDump(root, "5")
                             stage = 4; gptReady = true; gptVoiceAt = now
                             // 0.99.58：眼鏡沒連著（JJ 12-29 10:28 眼鏡沒電，只用手機）就不進口袋模式，字直接看 ChatGPT 自己的畫面
                             val lens = GlassesLink.linkReady
@@ -3284,7 +3328,7 @@ class MirrorService : AccessibilityService() {
                         }
                     }
                 } catch (t: Throwable) { DiagLog.error("ChatGPT", "出錯", t); fail("出錯了"); return }
-                if (now - at > 14_000L) { fail(if (root == null) "看不到它的畫面" else "等太久沒有反應"); return }
+                if (now - at > 16_000L) { fail(if (root == null) "看不到它的畫面" else "等太久沒有反應"); return }
                 main.postDelayed(this, 350L)
             }
         }, 600L)
@@ -3383,7 +3427,7 @@ class MirrorService : AccessibilityService() {
         class T(val t: String, val top: Int, val l: Int, val r: Int)
         val out = ArrayList<T>(); val shape = StringBuilder(); val b = android.graphics.Rect()
         fun walk(n: AccessibilityNodeInfo?, depth: Int) {
-            if (n == null || depth > 60 || out.size > 200 || !n.isVisibleToUser) return
+            if (n == null || depth > 110 || out.size > 200 || !n.isVisibleToUser) return
             val cls = n.className?.toString().orEmpty()
             val t = n.text?.toString()?.trim().orEmpty()
             if (t.length >= 2 && !n.isEditable && !cls.endsWith("Button") && !cls.endsWith("EditText") && t.any { Character.isLetter(it) }) {
