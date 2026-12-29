@@ -268,6 +268,8 @@ object HelperLink {
     fun earTeach(keep: Boolean) { earOn = true; send((if (keep) "EAR TEACH KEEP" else "EAR TEACH ONLY") + (if (canCut()) " PAIR" else "")) }
     /** 0.99.26：小模型優先、小幫手優先可以選，練習的時候兩種同時切來比（小幫手 0.53.0 起）。 */
     fun canCut() = out != null && helperAtLeast(0, 53)
+    /** 0.99.52：問眼鏡自己的音量；手機已經最大、眼鏡的通話音量沒跟上，小幫手就補到最大。 */
+    fun vol(cur: Int, max: Int) { if (out != null && helperAtLeast(0, 54)) send("VOL $cur $max") }
     fun cut() { if (canCut()) send("EAR CUT ${Prefs.earCut}") }
     /** 0.99.24：即時看收音（小幫手 0.51.0 起）。 */
     fun canLive() = out != null && helperAtLeast(0, 51)

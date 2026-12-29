@@ -46,8 +46,26 @@ object ClaudeLoud {
         main.postDelayed({ if (my == job) look(c) }, wait)
     }
 
+    private var volAt = 0L
+    /** 通話剛接到眼鏡：看眼鏡自己的通話音量有沒有跟上手機的。 */
+    private fun glasses(ctx: Context) {
+        val t = System.currentTimeMillis()
+        if (t - volAt < 4_000L) return
+        volAt = t
+        try {
+            val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val st = if (am.isBluetoothScoOn) 6 else AudioManager.STREAM_VOICE_CALL
+            val cur = am.getStreamVolume(st); val max = am.getStreamMaxVolume(st)
+            log("手機的通話音量 $cur/$max，問眼鏡的")
+            HelperLink.vol(cur, max)
+        } catch (_: Throwable) {}
+    }
+
     private fun look(ctx: Context) {
+        if (toGlasses(ctx)) glasses(ctx)
         val gain = GAIN.getOrElse(Prefs.claudeLoud) { 0 }
+        // 0.99.52：12-29 07:58 量到 Claude 那一條走的是手機的「快車道」（紀錄裡開頭是 F），系統不讓外面的效果掛上去，所以先收起來，設定預設不加。
+        // 量到的大小：最大 -9 分貝，還有空間可以放大，只是這條路進不去。
         if (gain == 0 || !toGlasses(ctx)) { drop(if (gain == 0) "設定是不加" else "通話停了，或聲音不是走眼鏡"); return }
         if (busy) { changed(ctx, 3_000L); return }
         busy = true

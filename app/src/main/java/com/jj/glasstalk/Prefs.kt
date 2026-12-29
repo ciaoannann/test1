@@ -361,7 +361,7 @@ object Prefs {
         set(v) = sp.edit().putInt("ear_cut", v).apply()
     /** 0.99.50：Claude 講話的聲音放大。0＝不加，1＝加一點，2＝加多一點。見 ClaudeLoud。 */
     var claudeLoud: Int
-        get() = sp.getInt("claude_loud", 1).coerceIn(0, 2)
+        get() = sp.getInt("claude_loud", 0).coerceIn(0, 2)
         set(v) = sp.edit().putInt("claude_loud", v).apply()
     var earCutLog: String
         get() = sp.getString("ear_cut_log", "") ?: ""
