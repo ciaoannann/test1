@@ -1829,6 +1829,7 @@ class MirrorService : AccessibilityService() {
             noteMicState()
             return
         }
+        if (gptOn) { if (micHold || sysMuted || MicTruth.buttonOff) voiceUnmute("收音（按的）") else voiceMute(); return }
         if (sysMuted || MicTruth.buttonOff) {
             DiagLog.add("麥克風", "按了「收音」")
             micHold = false
@@ -2007,6 +2008,15 @@ class MirrorService : AccessibilityService() {
 
     private fun voiceUnmute(how: String) {
         if (GlassesLink.callShowing()) { DiagLog.add("麥克風", "聽到「$how」，不動：正在講電話或響鈴"); return }
+        if (gptOn && !GlassesLink.parked) {
+            val shut = micHold || sysMuted || MicTruth.buttonOff
+            micHold = false
+            main.removeCallbacks(muteWatch)
+            DiagLog.add("麥克風", "聽到「$how」：" + (if (shut) setCallMute(false) else "ChatGPT 的麥克風本來就開著"))
+            if (MicTruth.buttonOff) { gptWantOn = true; gptBtnAt = 0L; if (asleep()) gptOr("收音") }
+            if (!AwayEar.on) HelperLink.ear(false)
+            return
+        }
         if (!micHold) {
             // 0.99.37：不是用說的關、可是真的關著，一樣要開。以前這裡什麼都不做，也沒有記
             val no = if (GlassesLink.parked) "人在 Rokid 那邊，要回來說「Hey Claude」" else if (!AwayEar.voice) "語音沒開" else if (!(MicTruth.buttonOff || sysMuted || mutedByUs)) "麥克風本來就開著" else null
@@ -2465,8 +2475,19 @@ class MirrorService : AccessibilityService() {
     }
 
     private fun setCallMute(mute: Boolean): String {
-        // ChatGPT 的麥克風鈕還沒對過名字，不去按；靜音走手機系統那一邊
-        if (gptOn) { mutedByUs = false; return "現在是 ChatGPT，不按它的鈕" }
+        // 0.99.64（JJ 12-29 19:39「ChatGPT 也有靜音鍵，該怎麼處理呢？也可以說靜音嗎？」）：以前這裡只回一句話、什麼都沒關，鏡片卻畫成靜音。
+        // ChatGPT 這邊「關」一律關手機系統的麥克風：關了讀得回來，手機暗著、停在別的 App 都有效。它自己那顆鈕只有他用手按（見 gptLook）
+        if (gptOn) {
+            mutedByUs = false
+            if (mute) {
+                gptWantOn = false
+                if (!gptTalking()) return "ChatGPT 沒有在通話"
+                if (sysMuted) return "ChatGPT：本來就關著"
+                sysMute(true, "ChatGPT"); return "ChatGPT：從手機系統關掉了"
+            }
+            if (!sysMuted) return "ChatGPT：系統的本來就開著"
+            sysMute(false, "ChatGPT"); return "ChatGPT：打開了"
+        }
         if (!mute && !mutedByUs) return "不是我們關的，不動"
         MicTruth.touched(System.currentTimeMillis())
         val root = findClaudeRoot() ?: return "讀不到 Claude 畫面（要停在通話畫面、螢幕亮著），沒按到"
@@ -2662,6 +2683,7 @@ class MirrorService : AccessibilityService() {
     /** 他叫 Claude 回來了：不管是誰關的，都算我們的，看得到那顆鈕就按開（fixMuteIfCrossed）。 */
     private fun ownMic(how: String) {
         if (!AwayEar.voice || !MicTruth.buttonOff) return
+        if (gptOn) { gptWantOn = true; gptBtnAt = 0L; return }        // ChatGPT 自己那顆被按掉了：gptLook 看得到就按開
         if (!mutedByUs) DiagLog.add("麥克風", "「$how」：麥克風關著，不管是誰關的都打開")
         mutedByUs = true
     }
@@ -2679,7 +2701,7 @@ class MirrorService : AccessibilityService() {
         } else {
             HelperLink.ear(park)
             val held = micHold
-            if (held) { micHold = false; mutedByUs = MicTruth.buttonOff }      // 那次關的是系統的麥克風，就不是按 Claude 那顆
+            if (held) { micHold = false; mutedByUs = !gptOn && MicTruth.buttonOff }      // 那次關的是系統的麥克風，就不是按 Claude 那顆
             val r = if (held && park) "本來就關著（你說的靜音）" else setCallMute(park)
             DiagLog.add("鏡腿", "Claude 通話麥克風：$r")
             // 0.88.6：12-27 14:20:34 JJ 點三下的時候手機停在 Messenger，按不到 Claude 那顆鈕，麥克風就一直開著，
@@ -2731,7 +2753,7 @@ class MirrorService : AccessibilityService() {
 
     /** 人在 Rokid 那邊，麥克風卻開著：關掉。 */
     private fun shutHere(how: String) {
-        if (!AwayEar.voice || sysMuted || MicTruth.buttonOff) return
+        if (!AwayEar.voice || sysMuted || !gptOn && MicTruth.buttonOff) return
         handOpen = false; mutedByUs = false
         val r = setCallMute(true)
         DiagLog.add("麥克風", "聽到「$how」，人已經在 Rokid 那邊，麥克風還開著：$r")
@@ -3194,8 +3216,8 @@ class MirrorService : AccessibilityService() {
         chatAt = now
         chatWait = true
         val my = ++chatJob
-        chatNote("打開 ChatGPT", "不要就說「不要」", 2_600L)
-        main.postDelayed({ if (my == chatJob) { chatWait = false; gptGo() } }, 2_500L)
+        chatNote("好，打開 ChatGPT", "不要就說「不要」", 4_000L)
+        main.postDelayed({ if (my == chatJob) { chatWait = false; gptGo() } }, 1_500L)
     }
 
     private fun gptGo() {
@@ -3281,6 +3303,9 @@ class MirrorService : AccessibilityService() {
         k.any { it.name == "探索" && it.y > 90 } && k.any { it.name == "聽寫" && it.y > 80 } &&
         k.none { it.name.contains("專注模式") } && k.none { it.tap && it.y in 4..11 && it.x in 74..83 }
 
+    /** 這一頁還是上一段聊天：每一句回答下面都有這幾顆。 */
+    private fun gptOldPage(k: List<Knob>) = k.any { it.name == "朗讀" || it.name == "更多動作" }
+
     private fun gptOpen(my: Int) {
         try {
             val it = packageManager.getLaunchIntentForPackage(GPT_PKG) ?: return
@@ -3289,6 +3314,7 @@ class MirrorService : AccessibilityService() {
         } catch (t: Throwable) { DiagLog.error("ChatGPT", "叫不出來", t); return }
         exitPocket("打開 ChatGPT")          // 黑幕要先拿掉，不然等一下往下滑的那一下會滑在黑幕上
         gptOn = true; gptReady = false; gptVoiceAt = 0L; gptGone = 0L; gptShapes = 0; gptShape = ""; gptMine = ""; gptLinger = 0L; gptLeftAt = 0L
+        gptWantOn = false; gptMicName = ""; MicTruth.noVoice()      // 上一次記得的是 Claude 那顆鈕，不能拿來算 ChatGPT 的
         gptWatch(true)
         transcript.entries.clear(); transcriptBack = 0; transcriptShown = ""; transcriptLive = ""; transcriptStep = ""
         val from = System.currentTimeMillis()
@@ -3315,7 +3341,7 @@ class MirrorService : AccessibilityService() {
                             // 0.99.61：冷的時候要四秒多才有畫面（12-29 19:01:08 樹裡只有 5 個東西），還沒開好就不要算時間、不要下判斷
                             if (readyAt == 0L && k.any { it.button && it.y > 80 }) readyAt = now
                             if (readyAt == 0L) { if (now - at > 12_000L) { fail("ChatGPT 一直沒有開好"); return } }
-                            else if (now - readyAt > 700L && now - pressedAt > 1_500L) {
+                            else if (now - readyAt > 300L && (now - pressedAt > 1_500L || now - pressedAt > 250L && gptHome(k))) {
                                 if (hits == 0) { DiagLog.add("ChatGPT", "2 開起來了，畫面上的鈕：" + gptText(k)); gptDump(root, "2") }
                                 // ChatGPT 的樣子一天換了三種（12-29）：
                                 //  早上：一段聊天裡，右上角是沒名字的鉛筆（79,7）跟三個點，語音在右下角藍色
@@ -3342,7 +3368,7 @@ class MirrorService : AccessibilityService() {
                             }
                         }
                         1 -> if (comm || (hits > 0 && now - pressedAt > 1_500L && someoneRecording())) { stage = 2; step("3 它的語音開了") }
-                        else if (now - at > 1_300L && can && !looking) {
+                        else if ((now - at > 350L && !gptOldPage(k) && k.any { ChatButton.gptVoice(it.name) } || now - at > 1_800L) && can && !looking) {
                             // 0.99.61（JJ 12-29 19:03 的截圖「語音鍵變成在右上角」）：ChatGPT 換了首頁，語音跑到右上角、變成黑的。
                             // 名字可能掛在裡面好幾層，所以先不管它自己能不能按，clickUp 會往外找；首頁那顆沒名字，就認「首頁、右上角只有一顆」
                             val b = k.filter { ChatButton.gptVoice(it.name) }.maxByOrNull { it.y } ?: if (gptHome(k)) k.filter { it.tap && it.name.isEmpty() && it.y in 4..11 && it.x in 84..95 }.singleOrNull() else null
@@ -3366,14 +3392,14 @@ class MirrorService : AccessibilityService() {
                             }
                             if (missed >= 5) { fail("找不到開語音的鈕"); return }
                         }
-                        2 -> if (now - at > 1_800L) {     // 球球往下滑，字幕才出來
+                        2 -> if (now - at > 1_800L || now - at > 500L && ballKnob(k)?.let { it.y in 35..60 } == true) {     // 球球往下滑，字幕才出來
                             DiagLog.add("ChatGPT", "4 語音畫面上的鈕：" + gptText(k)); gptDump(root, "4")
                             ballTry = 0; ballAt = now
                             ballSwipe()
                             stage = 3; step("4 把球球往下滑")
                         }
                         // 0.99.60（JJ 12-29 11:30「你要確認 ChatGPT 那個球球有被往下滑，字幕才會出現」）：看到球球真的下去了才算好，還在中間就再滑
-                        3 -> if (now - at > 1_600L) {
+                        3 -> if (now - at > 1_600L || now - at > 350L && ballKnob(k)?.let { it.y >= 65 } == true) {
                             val ball = ballKnob(k)
                             if (ball != null && ball.y < 65 && ballTry < 3) {
                                 ballTry++
@@ -3395,9 +3421,9 @@ class MirrorService : AccessibilityService() {
                     }
                 } catch (t: Throwable) { DiagLog.error("ChatGPT", "出錯", t); fail("出錯了"); return }
                 if (now - at > 16_000L) { fail(if (root == null) "看不到它的畫面" else "等太久沒有反應"); return }
-                main.postDelayed(this, 350L)
+                main.postDelayed(this, 220L)
             }
-        }, 600L)
+        }, 300L)
     }
 
     // ChatGPT 的球球叫「切換專注模式」。12-29 11:28 量到：剛開語音在畫面正中間（直 50），往下滑以後在直 81，字才出來
@@ -3410,14 +3436,26 @@ class MirrorService : AccessibilityService() {
         Thread { try { ProcessBuilder("su", "-c", "input swipe ${z[0] / 2} ${z[1] * 30 / 100} ${z[0] / 2} ${z[1] * 78 / 100} 260").start().waitFor() } catch (_: Throwable) {} }.start()
     }
     /** 通話中一直看著：球球又跑回中間（像他自己重開了語音），就再把它弄下去。口袋模式的黑幕會擋住滑的那一下，所以先用按的，不行才拿掉黑幕滑，滑完放回去。 */
-    private fun ballWatch() {
+    private fun gptLook() {
         val now = System.currentTimeMillis()
-        if (now - ballAt < (if (ballTry == 0) 1_500L else 3_500L)) return
+        if (now - gptLookAt < 1_100L) return
+        gptLookAt = now
         val root = findClaudeRoot() ?: return
-        val ball = ballKnob(knobs(root, 110)) ?: return
-        ballAt = now
+        val k = knobs(root, 110)
+        // ChatGPT 自己那顆麥克風鈕。開著的時候叫「關閉麥克風」（12-29 量到），關著的時候叫什麼還沒看過，所以「有麥克風、不是關閉開頭」就當作關著
+        k.firstOrNull { it.button && it.y > 85 && it.x in 55..86 && (it.name.contains("麥克風") || it.name.contains("靜音") || it.name.contains("microphone", true) || it.name.contains("mute", true)) }?.let { m ->
+            val n = m.name.lowercase()
+            val on = n.startsWith("關閉") || n == "靜音" || n.startsWith("mute") || n.startsWith("turn off")
+            if (m.name != gptMicName) { gptMicName = m.name; DiagLog.add("ChatGPT", "它的麥克風鈕現在叫「${m.name.take(14)}」，當作" + (if (on) "開著" else "關著")) }
+            MicTruth.seen(now, on, sysMuted)
+            if (on) gptWantOn = false
+            else if (gptWantOn && !sysMuted && !micHold && !GlassesLink.parked && now - gptBtnAt > 1_800L) { gptBtnAt = now; DiagLog.add("麥克風", "ChatGPT 自己那顆關著，按開：" + press(k, m)) }
+            gptMic()
+        }
+        val ball = ballKnob(k) ?: return
         if (ball.y >= 65) { if (ballTry > 0) DiagLog.add("ChatGPT", "球球下去了（直 ${ball.y}）"); ballTry = 0; return }
-        if (ballTry >= 4) return
+        if (ballTry >= 4 || now - ballAt < 2_500L) return
+        ballAt = now
         ballTry++
         val pocket = pocketView != null
         val press = pocket == (ballTry % 2 == 1)
@@ -3425,6 +3463,10 @@ class MirrorService : AccessibilityService() {
         if (press) clickUp(ball.n)
         else { ballSwipe(); if (pocket) main.postDelayed({ if (gptOn && pocketView == null && GlassesLink.linkReady) enterPocket() }, 1_000L) }
     }
+    private var gptLookAt = 0L
+    private var gptMicName = ""
+    private var gptWantOn = false       // 他要 ChatGPT 聽，可是它自己那顆鈕關著：看得到就按開
+    private var gptBtnAt = 0L
 
     /** 每秒看一次：它的語音停了六秒，就當作講完了，換回 Claude。 */
     private fun gptTick() {
@@ -3433,7 +3475,7 @@ class MirrorService : AccessibilityService() {
         if (lastForeground.startsWith(CLAUDE_PKG_PREFIX) && try { rootInActiveWindow?.packageName?.toString()?.startsWith(CLAUDE_PKG_PREFIX) == true } catch (_: Throwable) { false }) {
             gptLinger = System.currentTimeMillis(); gptEnd("你自己回到 Claude"); return
         }
-        if (gptTalking()) { gptGone = 0L; if (claudeOnScreen()) ballWatch(); return }
+        if (gptTalking()) { gptGone = 0L; if (claudeOnScreen()) gptLook(); return }
         if (gptGone == 0L) gptGone = System.currentTimeMillis()
         else if (System.currentTimeMillis() - gptGone > 6_000L) { gptEnd("它的語音停了"); chatNote("ChatGPT 掛斷了", "要找我，說「Hey Claude」", 6_000L) }
     }
@@ -3457,13 +3499,18 @@ class MirrorService : AccessibilityService() {
     private fun gptMic() {
         val comm = gptTalking()
         if (comm && gptReady) AwayEar.sawClaudeMic()        // 語音開著：靜音、收音、去 Rokid 那邊這些口令照樣有用
-        showMic(if (!comm || !gptReady) MicTruth.Show.NONE else if (sysMuted || micHold) MicTruth.Show.OFF else MicTruth.Show.ON)
+        // 只照真的畫：系統的關著，或 ChatGPT 那顆關著，才畫靜音
+        showMic(if (!comm || !gptReady) MicTruth.Show.NONE else if (sysMuted || MicTruth.buttonOff) MicTruth.Show.OFF else MicTruth.Show.ON)
     }
 
     private fun gptEnd(why: String) {
         if (!gptOn) return
         gptOn = false; gptReady = false; gptGone = 0L
         gptWatch(false)
+        // 0.99.64：離開了就把我們關的還回去，不可以把整支手機的麥克風留在關著
+        gptWantOn = false; gptMicName = ""
+        if (!GlassesLink.parked) { releaseHold("離開 ChatGPT", false); if (sysMuted) sysMute(false, "離開 ChatGPT") }
+        MicTruth.noVoice()
         transcript.entries.clear(); transcriptBack = 0; transcriptShown = ""; transcriptLive = ""; transcriptStep = ""
         GlassesLink.setUserText(""); GlassesLink.setStatusAndBody("", "")
         exitPocket("ChatGPT：$why")
@@ -3524,7 +3571,7 @@ class MirrorService : AccessibilityService() {
             if (n == null || depth > 110 || out.size > 200 || !n.isVisibleToUser) return
             val cls = n.className?.toString().orEmpty()
             val t = n.text?.toString()?.trim().orEmpty()
-            if (t.length >= 2 && !n.isEditable && !cls.endsWith("Button") && !cls.endsWith("EditText") && t.any { Character.isLetter(it) }) {
+            if (t.isNotEmpty() && !n.isEditable && !cls.endsWith("Button") && !cls.endsWith("EditText") && t.any { Character.isLetter(it) }) {
                 n.getBoundsInScreen(b)
                 out.add(T(t, b.top, b.left, b.right, b.bottom))
                 if (shape.length < 1200) shape.append(' ').append(cls.substringAfterLast('.')).append('@').append(b.top * 100 / h).append(',').append(b.left * 100 / w).append('-').append(b.right * 100 / w).append(':').append(t.length)
@@ -3542,7 +3589,9 @@ class MirrorService : AccessibilityService() {
             if (x.low < h * 13 / 100 || x.top > h * 86 / 100) continue             // 標題列跟最下面那排
             val t = TextChunker.clean(x.t).trim()
             if (t.isEmpty() || GPT_SKIP.matches(t)) continue
+            if (x.l <= w * 2 / 100 && x.r >= w * 98 / 100) continue             // 整排寬的是它系統的一行字（12-29 19:28 量到 0-100），真的回答左邊從 3、4 開始
             val user = x.l >= w * 17 / 100 && x.r >= w * 84 / 100
+            if (t.length < 2 && !user) continue
             if (!user && x.l > w * 45 / 100) continue
             if (blocks.lastOrNull()?.text == t) continue
             blocks.add(Transcript.Block(user, t, false))
@@ -3562,7 +3611,7 @@ class MirrorService : AccessibilityService() {
         if (transcript.pending() && !revealWaiting) revealStep() else showTranscript()
         followBottom()          // 只有口袋模式才會動它的畫面，跟 Claude 一樣
     }
-    private val GPT_SKIP = Regex("^(詢問任何問題|詢問 ChatGPT|傳訊息給 ChatGPT|ChatGPT.*(可能會|可能会)出錯.*|ChatGPT can make mistakes.*|Ask anything|Message ChatGPT|ChatGPT|正在聆聽.*|正在連線.*|開始說話.*|點一下.*|Listening.*|Connecting.*|Start (talking|speaking).*|Tap to.*)$", RegexOption.IGNORE_CASE)
+    private val GPT_SKIP = Regex("^(詢問任何問題|詢問 ChatGPT|傳訊息給 ChatGPT|ChatGPT.*(可能會|可能会)出錯.*|ChatGPT can make mistakes.*|Ask anything|Message ChatGPT|ChatGPT|處理中.{0,3}|思考中.{0,3}|搜尋中.{0,3}|正在(搜尋|思考|處理).{0,6}|正在聆聽.*|正在連線.*|開始說話.*|點一下.*|Listening.*|Connecting.*|Start (talking|speaking).*|Tap to.*)$", RegexOption.IGNORE_CASE)
 
     /** 語音畫面的麥克風鈕在不在（在＝語音開著）。 */
     private fun voiceScreen(root: AccessibilityNodeInfo): Boolean {
