@@ -3311,12 +3311,21 @@ class MirrorService : AccessibilityService() {
                         }
                         2 -> if (now - at > 1_800L) {     // 球球往下滑，字幕才出來
                             DiagLog.add("ChatGPT", "4 語音畫面上的鈕：" + gptText(k)); gptDump(root, "4")
-                            exitPocket("要滑 ChatGPT 的球球")
-                            val z = screenSize()
-                            Thread { try { ProcessBuilder("su", "-c", "input swipe ${z[0] / 2} ${z[1] * 30 / 100} ${z[0] / 2} ${z[1] * 78 / 100} 260").start().waitFor() } catch (_: Throwable) {} }.start()
+                            ballTry = 0; ballAt = now
+                            ballSwipe()
                             stage = 3; step("4 把球球往下滑")
                         }
+                        // 0.99.60（JJ 12-29 11:30「你要確認 ChatGPT 那個球球有被往下滑，字幕才會出現」）：看到球球真的下去了才算好，還在中間就再滑
                         3 -> if (now - at > 1_600L) {
+                            val ball = ballKnob(k)
+                            if (ball != null && ball.y < 65 && ballTry < 3) {
+                                ballTry++
+                                DiagLog.add("ChatGPT", "5 球球還在中間（直 ${ball.y}），再來一次（第 $ballTry 次，" + (if (ballTry == 2) "用按的" else "用滑的") + "）")
+                                if (ballTry == 2) clickUp(ball.n) else ballSwipe()
+                                at = now
+                                main.postDelayed(this, 350L); return
+                            }
+                            DiagLog.add("ChatGPT", "5 " + (if (ball == null) "沒看到球球" else if (ball.y >= 65) "球球下去了（直 ${ball.y}）" else "球球滑了三次還在中間（直 ${ball.y}）"))
                             DiagLog.add("ChatGPT", "5 滑完以後的鈕：" + gptText(k)); gptDump(root, "5")
                             stage = 4; gptReady = true; gptVoiceAt = now
                             // 0.99.58：眼鏡沒連著（JJ 12-29 10:28 眼鏡沒電，只用手機）就不進口袋模式，字直接看 ChatGPT 自己的畫面
@@ -3334,6 +3343,32 @@ class MirrorService : AccessibilityService() {
         }, 600L)
     }
 
+    // ChatGPT 的球球叫「切換專注模式」。12-29 11:28 量到：剛開語音在畫面正中間（直 50），往下滑以後在直 81，字才出來
+    private var ballTry = 0
+    private var ballAt = 0L
+    private fun ballKnob(k: List<Knob>) = k.firstOrNull { it.name.contains("專注模式") || it.name.contains("focus mode", true) }
+    private fun ballSwipe() {
+        exitPocket("要滑 ChatGPT 的球球")
+        val z = screenSize()
+        Thread { try { ProcessBuilder("su", "-c", "input swipe ${z[0] / 2} ${z[1] * 30 / 100} ${z[0] / 2} ${z[1] * 78 / 100} 260").start().waitFor() } catch (_: Throwable) {} }.start()
+    }
+    /** 通話中一直看著：球球又跑回中間（像他自己重開了語音），就再把它弄下去。口袋模式的黑幕會擋住滑的那一下，所以先用按的，不行才拿掉黑幕滑，滑完放回去。 */
+    private fun ballWatch() {
+        val now = System.currentTimeMillis()
+        if (now - ballAt < (if (ballTry == 0) 1_500L else 3_500L)) return
+        val root = findClaudeRoot() ?: return
+        val ball = ballKnob(knobs(root, 110)) ?: return
+        ballAt = now
+        if (ball.y >= 65) { if (ballTry > 0) DiagLog.add("ChatGPT", "球球下去了（直 ${ball.y}）"); ballTry = 0; return }
+        if (ballTry >= 4) return
+        ballTry++
+        val pocket = pocketView != null
+        val press = pocket == (ballTry % 2 == 1)
+        DiagLog.add("ChatGPT", "球球在中間（直 ${ball.y}），字幕出不來，" + (if (press) "用按的" else "用滑的") + "弄下去（第 $ballTry 次）")
+        if (press) clickUp(ball.n)
+        else { ballSwipe(); if (pocket) main.postDelayed({ if (gptOn && pocketView == null && GlassesLink.linkReady) enterPocket() }, 1_000L) }
+    }
+
     /** 每秒看一次：它的語音停了六秒，就當作講完了，換回 Claude。 */
     private fun gptTick() {
         if (!gptReady) return
@@ -3341,7 +3376,7 @@ class MirrorService : AccessibilityService() {
         if (lastForeground.startsWith(CLAUDE_PKG_PREFIX) && try { rootInActiveWindow?.packageName?.toString()?.startsWith(CLAUDE_PKG_PREFIX) == true } catch (_: Throwable) { false }) {
             gptLinger = System.currentTimeMillis(); gptEnd("你自己回到 Claude"); return
         }
-        if (gptTalking()) { gptGone = 0L; return }
+        if (gptTalking()) { gptGone = 0L; if (claudeOnScreen()) ballWatch(); return }
         if (gptGone == 0L) gptGone = System.currentTimeMillis()
         else if (System.currentTimeMillis() - gptGone > 6_000L) { gptEnd("它的語音停了"); chatNote("ChatGPT 掛斷了", "要找我，說「Hey Claude」", 6_000L) }
     }
