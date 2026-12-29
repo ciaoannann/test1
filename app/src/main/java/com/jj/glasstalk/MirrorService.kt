@@ -381,6 +381,7 @@ class MirrorService : AccessibilityService() {
                             for (d in longArrayOf(1_500L, 6_000L, 14_000L)) main.postDelayed({ val t = settingsLabels(); if (t != lastLabels) { lastLabels = t; DiagLog.add("解鎖", "這一頁上的字：$t") } }, d)
                         if (PhoneLook.watching() && pkg.startsWith(CLAUDE_PKG_PREFIX)) PhoneLook.stateLater("回到 Claude")
                     }
+                    if (pkg == GPT_PKG && !gptOn) gptAdopt()
                 }
             } catch (_: Throwable) {
             }
@@ -3416,7 +3417,7 @@ class MirrorService : AccessibilityService() {
                             }
                             DiagLog.add("ChatGPT", "5 " + (if (ball == null) "沒看到球球" else if (ball.y >= 65) "球球下去了（直 ${ball.y}）" else "球球滑了三次還在中間（直 ${ball.y}）"))
                             DiagLog.add("ChatGPT", "5 滑完以後的鈕：" + gptText(k)); gptDump(root, "5")
-                            stage = 4; gptReady = true; gptVoiceAt = now
+                            stage = 4; gptReady = true; gptVoiceAt = now; ballTry = 0; ballFree = true
                             // 0.99.58：眼鏡沒連著（JJ 12-29 10:28 眼鏡沒電，只用手機）就不進口袋模式，字直接看 ChatGPT 自己的畫面
                             val lens = GlassesLink.linkReady
                             if (pocketView == null && lens) enterPocket()
@@ -3434,6 +3435,7 @@ class MirrorService : AccessibilityService() {
 
     // ChatGPT 的球球叫「切換專注模式」。12-29 11:28 量到：剛開語音在畫面正中間（直 50），往下滑以後在直 81，字才出來
     private var ballTry = 0
+    private var ballFree = false
     private var ballAt = 0L
     private fun ballKnob(k: List<Knob>) = k.firstOrNull { it.name.contains("專注模式") || it.name.contains("focus mode", true) }
     private fun ballSwipe() {
@@ -3459,7 +3461,8 @@ class MirrorService : AccessibilityService() {
             gptMic()
         }
         val ball = ballKnob(k) ?: return
-        if (ball.y >= 65) { if (ballTry > 0) DiagLog.add("ChatGPT", "球球下去了（直 ${ball.y}）"); ballTry = 0; return }
+        if (ball.y >= 65) { if (ballTry > 0) DiagLog.add("ChatGPT", "球球下去了（直 ${ball.y}）"); ballTry = 0; ballFree = true; return }
+        if (pocketView == null && (ballFree || ballTry >= 2)) return          // 手機在他手上：弄好一次就不跟他搶
         if (ballTry >= 4 || now - ballAt < 2_500L) return
         ballAt = now
         ballTry++
@@ -3469,10 +3472,33 @@ class MirrorService : AccessibilityService() {
         if (press) clickUp(ball.n)
         else { ballSwipe(); if (pocket) main.postDelayed({ if (gptOn && pocketView == null && GlassesLink.linkReady) enterPocket() }, 1_000L) }
     }
+    private var gptLowAt = 0L
     private var gptLookAt = 0L
     private var gptMicName = ""
     private var gptWantOn = false       // 他要 ChatGPT 聽，可是它自己那顆鈕關著：看得到就按開
     private var gptBtnAt = 0L
+
+    /**
+     * 0.99.66：他自己用手打開 ChatGPT 的語音（或 GlassTalk 中途重開過、或從 Claude 再切回去），一樣接著看：
+     * 口袋按鈕、字幕、靜音、收音、點三下、「Hey Claude」都跟用喊的打開一樣。以前只有喊「Hey GPT」才有。
+     * 手機在通話的聲音模式、畫面上真的有它的麥克風鈕或球球，才算。
+     */
+    private fun gptAdopt() {
+        if (TalkState.running || Prefs.glassesOff || !Prefs.mirrorTranscript || GlassesLink.parked || GlassesLink.callShowing()) return
+        if (audioMode() != AudioManager.MODE_IN_COMMUNICATION || System.currentTimeMillis() - gptLeftAt < 8_000L) return
+        val root = try { rootInActiveWindow } catch (_: Throwable) { null } ?: return
+        if (root.packageName?.toString() != GPT_PKG) return
+        val k = knobs(root, 110)
+        if (ballKnob(k) == null && k.none { it.button && it.y > 85 && it.name.contains("麥克風") }) return
+        gptOn = true; gptReady = true; gptVoiceAt = System.currentTimeMillis(); gptGone = 0L; gptShapes = 0; gptShape = ""; gptMine = ""; gptLinger = 0L
+        gptWantOn = false; gptMicName = ""; MicTruth.noVoice()
+        ballTry = 0; ballAt = 0L; ballFree = true        // 他自己在看畫面，球球先不動；進口袋模式才弄下去
+        gptWatch(true)
+        transcript.entries.clear(); transcriptBack = 0; transcriptShown = ""; transcriptLive = ""; transcriptStep = ""
+        hideBubble()
+        DiagLog.add("ChatGPT", "你自己開的 ChatGPT 語音，接著看：口袋按鈕、字幕、口令都有了")
+        gptMic(); gptScan()
+    }
 
     /** 每秒看一次：它的語音停了六秒，就當作講完了，換回 Claude。 */
     private fun gptTick() {
@@ -3481,7 +3507,12 @@ class MirrorService : AccessibilityService() {
         if (lastForeground.startsWith(CLAUDE_PKG_PREFIX) && try { rootInActiveWindow?.packageName?.toString()?.startsWith(CLAUDE_PKG_PREFIX) == true } catch (_: Throwable) { false }) {
             gptLinger = System.currentTimeMillis(); gptEnd("你自己回到 Claude"); return
         }
-        if (gptTalking()) { gptGone = 0L; if (claudeOnScreen()) gptLook(); return }
+        if (gptTalking()) {
+            if (gptGone != 0L) ballFree = false         // 語音停了又開：球球又在中間，弄下去一次
+            gptGone = 0L
+            if (claudeOnScreen()) { if (bubble == null && pocketView == null) showBubble(); gptLook() }
+            return
+        }
         if (gptGone == 0L) gptGone = System.currentTimeMillis()
         else if (System.currentTimeMillis() - gptGone > 6_000L) { gptEnd("它的語音停了"); chatNote("ChatGPT 掛斷了", "要找我，說「Hey Claude」", 6_000L) }
     }
@@ -3515,6 +3546,7 @@ class MirrorService : AccessibilityService() {
         gptWatch(false)
         // 0.99.64：離開了就把我們關的還回去，不可以把整支手機的麥克風留在關著
         gptWantOn = false; gptMicName = ""
+        hideBubble()
         if (!GlassesLink.parked) { releaseHold("離開 ChatGPT", false); if (sysMuted) sysMute(false, "離開 ChatGPT") }
         MicTruth.noVoice()
         transcript.entries.clear(); transcriptBack = 0; transcriptShown = ""; transcriptLive = ""; transcriptStep = ""
@@ -3615,7 +3647,11 @@ class MirrorService : AccessibilityService() {
         if (transcript.lastSyncNewUser) { transcript.revealAll(); transcriptBack = 0 }
         if (changed) { newSinceHeartbeat++; lastFreshAt = System.currentTimeMillis(); holdScreen() }
         if (transcript.pending() && !revealWaiting) revealStep() else showTranscript()
-        followBottom()          // 只有口袋模式才會動它的畫面，跟 Claude 一樣
+        // 0.99.66：不幫 ChatGPT 往下捲了。12-29 對過紀錄：每捲一次，一兩秒後球球就跑回中間、字幕不見（20:21、20:23、20:59 每次都是），
+        // 因為往上推就是它「回到球球」的手勢。它自己會跟著新的字捲。這裡只記最後一段有沒有超出畫面
+        val end = out.lastOrNull { it.top <= h * 86 / 100 }?.low ?: 0
+        if (end > h * 78 / 100 && System.currentTimeMillis() - gptLowAt > 20_000L) { gptLowAt = System.currentTimeMillis(); DiagLog.add("ChatGPT", "最後一段的下緣在直 ${end * 100 / h}，可能有字在畫面外面") }
+        showBubble()            // JJ 12-29 21:02「在 ChatGPT 畫面沒有口袋的按鈕可以按」
     }
     private val GPT_SKIP = Regex("^(詢問任何問題|詢問 ChatGPT|傳訊息給 ChatGPT|ChatGPT.*(可能會|可能会)出錯.*|ChatGPT can make mistakes.*|Ask anything|Message ChatGPT|ChatGPT|處理中.{0,3}|思考中.{0,3}|搜尋中.{0,3}|正在(搜尋|思考|處理).{0,6}|正在聆聽.*|正在連線.*|開始說話.*|點一下.*|Listening.*|Connecting.*|Start (talking|speaking).*|Tap to.*)$", RegexOption.IGNORE_CASE)
 
