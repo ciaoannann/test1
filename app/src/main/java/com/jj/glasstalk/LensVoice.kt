@@ -96,7 +96,7 @@ object LensVoice {
     private val BACK_CHAT = Regex(PRE + "(回|回到|回去|切回|換回)(上一?個|剛剛的?|剛才的?|刚刚的?|刚才的?|前一個|原本的?|原來的?|原来的?)(那個|那一個)?(的)?" + TALK + END)
 
     // 0.99.55（JJ 12-29 09:13「我想要你去點開 Chat GPT，開一個新對話，然後點語音，跟他通話之後顯示字幕，就像我們這裡一樣」）
-    private val GPT = Regex(PRE + "(打開|開啟|開|叫|叫出來?|找|切到|換到|換成|去)(一下)?(chat|cha|char)?g[pb]t" + "(那邊|出來|講話|說話|聊天|通話|語音)?" + END)
+    private val GPT = Regex(PRE + "(打開|開啟|開|叫|叫出來?|找|切到|換到|換成|去|hey|hi|嘿|嗨|黑|嗐)(一下)?(chat|cha|char)?g[pb]t" + "(那邊|出來|講話|說話|聊天|通話|語音)?" + END)
 
     /** 要練哪一句：「all」＝全部，null＝不是在說要練習。 */
     fun train(text: String): String? {

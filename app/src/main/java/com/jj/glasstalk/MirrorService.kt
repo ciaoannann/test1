@@ -3237,6 +3237,20 @@ class MirrorService : AccessibilityService() {
         try { serviceInfo?.let { it.packageNames = if (on) arrayOf("com.anthropic.claude", GPT_PKG) else arrayOf("com.anthropic.claude"); serviceInfo = it } } catch (_: Throwable) {}
     }
 
+    /**
+     * 按一顆已經認出名字的鈕。12-29 19:17 「開始語音對話」認到了，按三次都按不下去（能按的那一格不在它外面五層之內）。
+     * 所以：往外找 → 找同一個位置上能按的那一格 → 都不行就直接點它的正中間（口袋模式的黑幕在上面的時候不點）。
+     */
+    private fun press(k: List<Knob>, b: Knob): String {
+        if (clickUp(b.n)) return "按下去了"
+        for (o in k) if (o.n.isClickable && kotlin.math.abs(o.x - b.x) <= 2 && kotlin.math.abs(o.y - b.y) <= 2 && try { o.n.performAction(AccessibilityNodeInfo.ACTION_CLICK) } catch (_: Throwable) { false }) return "按下去了（同一個位置的那一格）"
+        if (pocketView != null) return "按不下去"
+        val r = android.graphics.Rect(); b.n.getBoundsInScreen(r)
+        if (r.isEmpty) return "按不下去"
+        Thread { try { ProcessBuilder("su", "-c", "input tap ${r.centerX()} ${r.centerY()}").start().waitFor() } catch (_: Throwable) {} }.start()
+        return "直接點它的位置"
+    }
+
     /** 寫紀錄用：鈕的名字（說明，或六個字以內的字）跟位置。長的只寫幾個字。 */
     private fun gptText(k: List<Knob>) = k.filter { it.tap || (it.button && it.name.length <= 14) }.sortedBy { it.y }.take(34).joinToString("、") {
         (if (it.name.isEmpty()) "（沒名字）" else if (it.button) it.name.take(18) else if (it.name.length <= 6) "字「${it.name}」" else "字${it.name.length}") + "@${it.x},${it.y}" }
@@ -3279,7 +3293,7 @@ class MirrorService : AccessibilityService() {
         transcript.entries.clear(); transcriptBack = 0; transcriptShown = ""; transcriptLive = ""; transcriptStep = ""
         val from = System.currentTimeMillis()
         var stage = 0; var at = from; var hits = 0; var pressedAt = 0L; var last = emptyList<Knob>()
-        var looking = false; var missed = 0; var readyAt = 0L
+        var looking = false; var missed = 0; var readyAt = 0L; var seek = 0
         fun step(s: String) { DiagLog.add("ChatGPT", s + "（這步 ${System.currentTimeMillis() - at} 毫秒）"); at = System.currentTimeMillis(); hits = 0; pressedAt = 0L }
         fun fail(s: String) {
             DiagLog.add("ChatGPT", "停在第 ${stage + 2} 步：$s。畫面上的鈕：" + gptText(last))
@@ -3303,18 +3317,28 @@ class MirrorService : AccessibilityService() {
                             if (readyAt == 0L) { if (now - at > 12_000L) { fail("ChatGPT 一直沒有開好"); return } }
                             else if (now - readyAt > 700L && now - pressedAt > 1_500L) {
                                 if (hits == 0) { DiagLog.add("ChatGPT", "2 開起來了，畫面上的鈕：" + gptText(k)); gptDump(root, "2") }
-                                // 右上角那支鉛筆就是新聊天，它沒有名字（10:42 量到在 79,7，右邊 91,7 是三個點；JJ 10:43 的截圖也是）。
-                                // 兩顆都在、而且畫面上有長的字（真的有一段聊天）才按
+                                // ChatGPT 的樣子一天換了三種（12-29）：
+                                //  早上：一段聊天裡，右上角是沒名字的鉛筆（79,7）跟三個點，語音在右下角藍色
+                                //  19:01：首頁，右上角只有語音一顆
+                                //  19:17：一段聊天裡，右上角是「開始語音對話」（76,7）跟「編輯功能表」，沒有鉛筆
+                                // 所以先看是不是首頁；不是就找新聊天：有名字的 → 鉛筆 → 最下面那排的「對話」→ 左上角的選單 → 都不行就用原來那一段
                                 val body = k.filter { !it.button && it.name.isNotEmpty() && it.y in 12..86 }
-                                val talk = body.isEmpty() || body.any { it.name.length >= 20 }
-                                val pen = k.firstOrNull { it.tap && it.name.isEmpty() && it.y in 4..11 && it.x in 74..85 }
+                                val talk = body.any { it.name.length >= 20 } || k.any { it.name == "編輯功能表" || it.name == "更多動作" || it.name == "朗讀" }
+                                val pen = k.firstOrNull { p -> p.tap && p.name.isEmpty() && p.y in 4..11 && p.x in 74..85 &&
+                                    k.none { it.name.isNotEmpty() && kotlin.math.abs(it.x - p.x) <= 3 && kotlin.math.abs(it.y - p.y) <= 3 } }
                                 val dots = k.any { it.tap && it.y in 4..11 && it.x in 87..96 }
                                 val b = k.filter { ChatButton.gptNew(it.name) }.minByOrNull { it.y } ?: if (pen != null && dots && talk) pen else null
-                                val menu = if (hits == 0 && talk) k.firstOrNull { it.button && it.name.contains("導覽選單") && it.y < 15 } else null
+                                val tab = k.firstOrNull { it.y > 92 && it.name in setOf("對話", "首頁", "聊天", "Home", "Chats") }
+                                val menu = k.firstOrNull { it.button && it.name.contains("導覽選單") && it.y < 15 }
                                 if (gptHome(k)) { stage = 1; step("2 在首頁，本來就是新的") }
-                                else if (b != null) { DiagLog.add("ChatGPT", "2 按「${b.name.ifEmpty { "右上角的鉛筆" }}」@${b.x},${b.y}：" + (if (clickUp(b.n)) "按下去了" else "按不下去")); stage = 1; step("2 新聊天") }
-                                else if (menu != null) { hits++; pressedAt = now; DiagLog.add("ChatGPT", "2 沒有鉛筆，打開左上角的選單找新聊天：" + (if (clickUp(menu.n)) "按下去了" else "按不下去")) }
-                                else if (now - readyAt > 3_500L || (hits == 0 && !talk)) { stage = 1; step("2 沒看到新聊天的鈕（鉛筆=${pen != null} 三個點=$dots 有長的字=$talk），當作已經是新的") }
+                                else if (b != null) { DiagLog.add("ChatGPT", "2 按「${b.name.ifEmpty { "右上角的鉛筆" }}」@${b.x},${b.y}：" + press(k, b)); stage = 1; step("2 新聊天") }
+                                else if (!talk) { if (now - readyAt > 1_800L) { stage = 1; step("2 沒看到聊天的內容，當作已經是新的") } else hits++ }
+                                else if (seek == 0 && tab != null) { seek = 1; hits++; pressedAt = now; DiagLog.add("ChatGPT", "2 在上一段聊天裡，按最下面的「${tab.name}」回首頁：" + press(k, tab)) }
+                                else if (seek <= 1 && menu != null) { seek = 2; hits++; pressedAt = now; DiagLog.add("ChatGPT", "2 打開左上角的選單找新聊天：" + press(k, menu)) }
+                                else {
+                                    if (seek == 2) { DiagLog.add("ChatGPT", "2 選單裡的鈕：" + gptText(k)); performGlobalAction(GLOBAL_ACTION_BACK) }
+                                    stage = 1; step("2 找不到新聊天，就用原來那一段")
+                                }
                             }
                         }
                         1 -> if (comm || (hits > 0 && now - pressedAt > 1_500L && someoneRecording())) { stage = 2; step("3 它的語音開了") }
@@ -3322,7 +3346,7 @@ class MirrorService : AccessibilityService() {
                             // 0.99.61（JJ 12-29 19:03 的截圖「語音鍵變成在右上角」）：ChatGPT 換了首頁，語音跑到右上角、變成黑的。
                             // 名字可能掛在裡面好幾層，所以先不管它自己能不能按，clickUp 會往外找；首頁那顆沒名字，就認「首頁、右上角只有一顆」
                             val b = k.filter { ChatButton.gptVoice(it.name) }.maxByOrNull { it.y } ?: if (gptHome(k)) k.filter { it.tap && it.name.isEmpty() && it.y in 4..11 && it.x in 84..95 }.singleOrNull() else null
-                            if (b != null) { hits++; pressedAt = now; DiagLog.add("ChatGPT", "3 按「${b.name.ifEmpty { "首頁右上角那顆" }}」@${b.x},${b.y}：" + (if (clickUp(b.n)) "按下去了" else "按不下去")) }
+                            if (b != null) { hits++; pressedAt = now; DiagLog.add("ChatGPT", "3 按「${b.name.ifEmpty { "首頁右上角那顆" }}」@${b.x},${b.y}：" + press(k, b)) }
                             else {
                                 if (missed == 0 && hits == 0) { DiagLog.add("ChatGPT", "3 新的那一頁，畫面上的鈕：" + gptText(k)); gptDump(root, "3") }
                                 // 清單裡沒有它，用看的：找右下角那顆藍色的圓（JJ 說那顆就是語音）。沒看到藍色的圓就不按
@@ -3479,7 +3503,7 @@ class MirrorService : AccessibilityService() {
                     val k = knobs(root, 110)
                     // 11:28 量到：「結束」在橫 85、直 93，可以按的是它外面三層的那一格，所以這裡不看它自己能不能按，clickUp 會往外找
                     val b = k.filter { ChatButton.hang(it.name) && it.y > 80 }.maxByOrNull { it.x }
-                    if (b != null) { hits++; pressedAt = now; DiagLog.add("ChatGPT", "按它的「${b.name}」@${b.x},${b.y}：" + (if (clickUp(b.n)) "按下去了" else "按不下去")) }
+                    if (b != null) { hits++; pressedAt = now; DiagLog.add("ChatGPT", "按它的「${b.name}」@${b.x},${b.y}：" + press(k, b)) }
                     else if (hits == 0) { hits = 2; DiagLog.add("ChatGPT", "找不到它結束語音的鈕。畫面上的鈕：" + gptText(k)) }
                 }
                 // 按不到就把 ChatGPT 整個關掉（對話在它那邊有存），不可以讓兩個一起聽
@@ -3604,6 +3628,8 @@ class MirrorService : AccessibilityService() {
                             busy = true
                             until = from + 180_000L
                             DiagLog.add("口袋", "Claude 正在回答，還沒有「語音模式」那顆鈕：等它做完再按（最多三分鐘）")
+                            // 0.99.63：JJ 12-29 19:18「剛剛都沒反應呢？」：19:14 喊了四次都有聽到，都在等，卻沒有告訴他
+                            chatNote("聽到了，Claude 還在忙", "等它做完，語音就會開", 6_000L)
                         }
                         if (b != null) {
                             until = System.currentTimeMillis() + 14_000L
