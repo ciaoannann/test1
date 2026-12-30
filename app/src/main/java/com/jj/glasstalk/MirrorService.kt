@@ -4525,6 +4525,10 @@ class MirrorService : AccessibilityService() {
     }
 
     private val pocketExitRunnable = Runnable { exitPocket("長按解除") }
+    private var pocketHold = false       // 這一下算不算長按解除（按著不動、前一秒沒被碰過）
+    private var pocketUpAt = 0L
+    private var pocketDownX = 0f
+    private var pocketDownY = 0f
     private var pocketTouchAt = 0L
     private fun touchInfo(e: MotionEvent, v: View): String = try {
         val w = v.width.coerceAtLeast(1); val h = v.height.coerceAtLeast(1)
@@ -4598,15 +4602,33 @@ class MirrorService : AccessibilityService() {
             view.setOnTouchListener { _, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
-                        view.text = "繼續按住…"
+                        // 0.99.73（JJ 12-30 16:56「那你剛才幹嘛又跳回那個非口袋模式」）：16:55:34 起不到兩秒被碰了四下，位置一直換，
+                        // 第四下剛好滿兩秒，就被當成長按解除。真的要解除是一根手指按著不動，所以：
+                        // 剛剛才被碰過（一秒內）、按著卻滑動、兩個地方同時碰到，都不算
+                        val gap = System.currentTimeMillis() - pocketUpAt
+                        pocketDownX = event.rawX; pocketDownY = event.rawY
+                        pocketHold = gap > 1_000L
+                        view.text = if (pocketHold) "繼續按住，不要動…" else "先放開一秒，再按住不動"
                         view.setTextColor(POCKET_LIT)
-                        main.postDelayed(pocketExitRunnable, POCKET_EXIT_HOLD_MS)
+                        main.removeCallbacks(pocketExitRunnable)
+                        if (pocketHold) main.postDelayed(pocketExitRunnable, POCKET_EXIT_HOLD_MS)
                         // 0.66.2（只多記）：JJ 沒碰手機，口袋模式卻被「長按解除」（12-25 已經第四次）。
                         // 記下每次碰到螢幕的位置、面積、力道、是手指還是別的，才分得出是腿隔著布、充電亂感應，還是真的手指。
                         pocketTouchAt = System.currentTimeMillis()
-                        DiagLog.add("口袋", "螢幕被碰到：" + touchInfo(event, view))
+                        DiagLog.add("口袋", "螢幕被碰到" + (if (pocketHold) "" else "（離上一下 $gap 毫秒，不算長按）") + "：" + touchInfo(event, view))
+                    }
+                    MotionEvent.ACTION_MOVE, MotionEvent.ACTION_POINTER_DOWN -> if (pocketHold) {
+                        val far = Math.hypot((event.rawX - pocketDownX).toDouble(), (event.rawY - pocketDownY).toDouble()) > 40 * resources.displayMetrics.density
+                        if (far || event.pointerCount > 1) {
+                            pocketHold = false
+                            main.removeCallbacks(pocketExitRunnable)
+                            view.text = "手指動了，先放開一秒，再按住不動"
+                            DiagLog.add("口袋", "按著的時候" + (if (event.pointerCount > 1) "有兩個地方碰到" else "滑動了") + "，不算長按（按了 ${System.currentTimeMillis() - pocketTouchAt} 毫秒）")
+                        }
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        pocketUpAt = System.currentTimeMillis()
+                        pocketHold = false
                         DiagLog.add("口袋", "螢幕放開（" + (if (event.actionMasked == MotionEvent.ACTION_UP) "放開" else "被系統取消") +
                             "），按了 ${System.currentTimeMillis() - pocketTouchAt} 毫秒：" + touchInfo(event, view))
                         main.removeCallbacks(pocketExitRunnable)
