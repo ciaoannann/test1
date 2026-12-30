@@ -260,9 +260,9 @@ object HelperLink {
     fun robot(ms: Long) = send("GHOST ON $ms " + android.util.Base64.encodeToString("ChatGPT 在聽".toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP) + " 0/0 ROBOT")
     /** 0.99.17：練習、測試的那一頁：上面小字、下面大字、一排點（0.46.0 起）。 */
     fun canTeach() = out != null && helperAtLeast(0, 46)
-    fun ghostPage(top: String, big: String, done: Int, all: Int, ms: Long) {
+    fun ghostPage(top: String, big: String, done: Int, all: Int, ms: Long, robot: Boolean = false) {
         if (!canTeach() || imageLive()) return
-        send("GHOST ON $ms " + android.util.Base64.encodeToString((top + "\n" + big).toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP) + " $done/$all")
+        send("GHOST ON $ms " + android.util.Base64.encodeToString((top + "\n" + big).toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP) + " $done/$all" + (if (robot) " ROBOT" else ""))
     }
     /** 0.99.18：把 JJ 同意加的唸法整份送過去（0.47.0 起）。剛連上、或有變的時候送。 */
     fun learn() {

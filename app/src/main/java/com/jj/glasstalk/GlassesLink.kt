@@ -1003,6 +1003,7 @@ object GlassesLink {
     class Notice(val head: String, val body: String, val step: String)
     @Volatile private var notice: Notice? = null
     private val noticeEnd = Runnable { showNotice(null) }
+    fun noticeLive() = notice != null
     fun showNotice(n: Notice?, ms: Long = 0L) {
         main.post {
             main.removeCallbacks(noticeEnd)

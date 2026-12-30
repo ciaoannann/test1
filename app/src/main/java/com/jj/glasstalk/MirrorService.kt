@@ -2129,6 +2129,7 @@ class MirrorService : AccessibilityService() {
             askWhenBack = System.currentTimeMillis()
             askQuiet = c == "msg" && !deaf
             DiagLog.add("訊息", "聽到「傳訊息」（小幫手聽到的）：把 Claude 叫到最前面、進口袋模式" + (if (deaf) "，Claude 那時候沒在聽，回來再問一次" else ""))
+            if (GlassesLink.parked || RestEar.on || gptOn || !(screenOn && claudeOnScreen())) callStart("聽到「傳訊息」", "Claude", plain = true)
             if (!GlassesLink.parked) ownMic("傳訊息")
             if (GlassesLink.parked || RestEar.on) { allIn("傳訊息"); return }
             if (micHold) {
@@ -2142,6 +2143,7 @@ class MirrorService : AccessibilityService() {
         if (!AwayEar.on && !micHold) return
         if (GlassesLink.parked || GlassesLink.callShowing() || TalkState.running || Prefs.glassesOff) return
         val front = screenOn && claudeOnScreen()
+        if (c == "pocket" && !front) callStart("聽到「進口袋」", if (gptOn) "ChatGPT" else "Claude", plain = true)
         when (c) {
             "mute" -> LensVoice.fromHelper(LensVoice.Cmd.MUTE, pocketView != null)
             "hide" -> LensVoice.fromHelper(LensVoice.Cmd.HIDE, pocketView != null)
@@ -2335,7 +2337,7 @@ class MirrorService : AccessibilityService() {
             it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
             DiagLog.add("口袋", (if (gptOn) "叫 ChatGPT 出來" else "叫 Claude 出來") + "（小米的「背景彈出介面」權限：" + popAllowed() + "）")
             startActivity(it)
-        } catch (t: Throwable) { DiagLog.error("口袋", "叫不回 Claude", t); return }
+        } catch (t: Throwable) { DiagLog.error("口袋", "叫不回 Claude", t); callFail("叫不出來"); return }
         if (!pocket && then == null) return
         // 0.99.41（JJ 12-28 15:44、16:03 點三下回來，沒有進口袋模式）：手機暗著叫亮的時候，有時候被一個系統的畫面（android）蓋住十幾秒，
         // Claude 其實已經叫出來了，只是在它下面。以前 8 秒就放棄，現在等到 25 秒，它一讓開就接著做
@@ -2348,7 +2350,7 @@ class MirrorService : AccessibilityService() {
                 if (!told && System.currentTimeMillis() - from > 8_000L) { told = true; DiagLog.add("口袋", "叫了 Claude，8 秒還沒看到，繼續等。擋在前面的：" + coverText()) }
                 if (claudeOnScreen()) { main.postDelayed({ if (claudeOnScreen()) { if (then != null) then() else enterPocket() } }, 700L); return }
                 if (System.currentTimeMillis() < until) main.postDelayed(this, 400L)
-                else DiagLog.add("口袋", "叫了 Claude，25 秒內沒出現。鎖著=" + (getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked + "，小米的「背景彈出介面」權限：" + popAllowed())
+                else { DiagLog.add("口袋", "叫了 Claude，25 秒內沒出現。鎖著=" + (getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked + "，小米的「背景彈出介面」權限：" + popAllowed()); callFail("手機畫面叫不出來") }
             }
         }, 600L)
     }
@@ -2848,6 +2850,79 @@ class MirrorService : AccessibilityService() {
         main.postDelayed(ghostTick, 60L)      // 等這一句該做的（從 Rokid 回來、開麥克風）先做
     }
 
+    // ── 0.99.68：小幫手一聽到，鏡片馬上說「聽到了，正在呼叫 Claude」，接上了才換成「我在聽」──
+    // JJ 12-30 08:53「能不能在我講 Hey Claude 之後，顯示一下提示正在呼叫 Claude 啊？因為我並不知道小幫手已經聽到，在幫我做事了」。
+    // 那天 08:52:47 聽到、08:52:55 才出來「我在聽」，中間 8 秒鏡片什麼都沒有。版面用練習口令那一頁（上面小字、中間大字、一排點）。
+    // 沒叫成就說沒叫成跟為什麼，不可以默默不見。別的提示（手機鎖了、Claude 還在忙）在的時候先讓它。
+    private var callAt = 0L
+    private var callWho = ""
+    private var callTop = ""
+    private var callPlain = false        // 不是要叫誰來聽（傳訊息、進口袋）：進了口袋模式就算好
+    private var callJob = -1
+    private var callWas = 0
+    private var callShown = 0L
+    private var callHid = false
+    private var callBusy = false
+    private var callVoiceAt = 0L
+    private var callN = 0
+
+    private fun callStart(top: String, who: String, plain: Boolean = false) {
+        if (!HelperLink.canTeach() || !Prefs.mirrorTranscript) return
+        val now = System.currentTimeMillis()
+        if (callAt != 0L && callWho == who && now - callAt < 8_000L) { callJob = -1; return }      // 又喊了一次：接著等
+        main.removeCallbacks(callTick)
+        if (callShown == 0L) callN = 0
+        callAt = now; callTop = top; callWho = who; callPlain = plain
+        callJob = -1; callWas = voiceJob; callHid = false; callBusy = false; callVoiceAt = 0L
+        main.postDelayed(callTick, 250L)      // 本來就接著的，馬上就是「我在聽」，不用閃一下這一頁
+    }
+
+    private fun callStop(why: String, off: Boolean = true) {
+        if (callAt == 0L) return
+        if (callShown != 0L) {
+            if (off) HelperLink.ghost(false)
+            DiagLog.add("小幽靈", "「正在呼叫 $callWho」收掉：$why（從聽到算 ${System.currentTimeMillis() - callAt} 毫秒）")
+        }
+        callAt = 0L; callShown = 0L
+        main.removeCallbacks(callTick)
+    }
+
+    /** 沒叫成：鏡片說為什麼。沒有在叫的時候什麼都不做。 */
+    private fun callFail(why: String) {
+        if (callAt == 0L) return
+        val who = callWho
+        callStop("沒叫成，$why")
+        chatNote("沒有叫到 $who", why, 6_000L)
+    }
+
+    private fun callHears() = if (callWho == "ChatGPT") gptOn && gptReady && gptTalking() && !sysMuted && !micHold else !gptOn && claudeHears()
+
+    private val callTick = object : Runnable {
+        override fun run() {
+            if (callAt == 0L) return
+            val now = System.currentTimeMillis()
+            val age = now - callAt
+            if (callJob < 0) callJob = voiceJob else if (voiceJob != callJob) { callStop("換做別的事"); return }
+            if (GlassesLink.parked || GlassesLink.callShowing() || TalkState.running || Prefs.glassesOff || GlassCamera.on ||
+                PhotoAttach.holding() || MsgDraft.holding() || HelperLink.imageLive()) { callStop("鏡片給別的用"); return }
+            if (callPlain) { if (pocketView != null && claudeOnScreen() && age > 1_200L) { callStop("進口袋模式了"); return } }
+            else if (callHears() && age > 2_500L) { callStop("接上了"); return }      // 平常是 ghostTick 先換成「我在聽」，這裡是保險
+            if (callVoiceAt != 0L && now - callVoiceAt > 12_000L) { if (callPlain) callStop("語音開了") else callFail("語音開了，麥克風沒開"); return }
+            val most = if (callBusy) 185_000L else if (callWho == "ChatGPT") 90_000L else if (callJob == callWas) 27_000L else 70_000L
+            if (age > most) { callFail("等太久了，再喊一次"); return }
+            if (GlassesLink.noticeLive()) {
+                if (callShown != 0L && !callHid) HelperLink.ghost(false)
+                callHid = true
+            } else {
+                callHid = false
+                HelperLink.ghostPage(callTop, "正在呼叫 $callWho", callN % 3 + 1, 3, 3_000L, callWho == "ChatGPT" && HelperLink.canRobot())
+                callN++
+                if (callShown == 0L) { callShown = now; DiagLog.add("小幽靈", "出來：正在呼叫 $callWho（聽到以後 $age 毫秒）") }
+            }
+            main.postDelayed(this, 450L)
+        }
+    }
+
     private fun ghostStop(why: String) {
         if (ghostAt != 0L) { HelperLink.ghost(false); DiagLog.add("小幽靈", "走了：$why（${System.currentTimeMillis() - ghostAt} 毫秒）") }
         ghostAt = 0L
@@ -2861,9 +2936,11 @@ class MirrorService : AccessibilityService() {
                 PhotoAttach.holding() || MsgDraft.holding() || HelperLink.imageLive()
             if (ghostAt == 0L) {
                 if (no) { DiagLog.add("小幽靈", "這次不出來（鏡片現在給別的用）"); return }
-                if (now - ghostAskAt > 20_000L) { DiagLog.add("小幽靈", "等了 20 秒 Claude 還聽不到，不出來"); return }
+                if (now - ghostAskAt > (if (callAt != 0L) 190_000L else 20_000L)) { DiagLog.add("小幽靈", "等了 20 秒 Claude 還聽不到，不出來"); return }
                 if (ghostBot && !gptOn) return
                 if (if (ghostBot) gptReady && gptTalking() && !sysMuted && !micHold else !gptOn && claudeHears()) {
+                    if (callShown != 0L && now - callShown < 900L) { main.postDelayed(this, 150L); return }      // 剛出來的「正在呼叫」至少看得到
+                    callStop("接上了", off = false)
                     ghostAt = now
                     ghostSeen = ghostLines()
                     if (ghostBot) HelperLink.robot(6_000L) else HelperLink.ghost(true, 6_000L)
@@ -2885,6 +2962,7 @@ class MirrorService : AccessibilityService() {
     /** 0.73.0：人在 Rokid 那邊，小幫手聽到「回 Claude」。跟連點三下回來走同一段。 */
     private fun voiceBack() {
         val now = System.currentTimeMillis()
+        callStart("聽到了", "Claude")
         if (gptOn) { ghostCall(); gptLeave("Hey Claude"); return }
         // 0.99.30：12-28 13:22 喊了兩次都叫回來了，麥克風卻還關著（他自己用手關的）
         if (!GlassesLink.parked) ownMic("Hey Claude")
@@ -3007,6 +3085,7 @@ class MirrorService : AccessibilityService() {
     private fun openVoice(how: String) {
         if (gptOn) { gptOr(how); return }
         val my = ++voiceJob
+        if (callWho == "Claude") callJob = -1      // 還是在叫 Claude（例如先掛掉 ChatGPT 才走到這裡），「正在呼叫」不要當成換了別的事
         wakeThen(how, my) { if (claudeOnScreen()) pressVoice(my) else bringClaude(pocket = false) { pressVoice(my) } }
     }
 
@@ -3042,7 +3121,7 @@ class MirrorService : AccessibilityService() {
                         DiagLog.add("口袋", "手機鎖著：等你按指紋，30 秒內解鎖就接著做（鏡片有提示）")
                         GlassesLink.showNotice(GlassesLink.Notice("", "手機鎖了，按一下指紋", "按完就接著做"), 30_000L)
                     }
-                    if (now < until) main.postDelayed(this, 300L) else DiagLog.add("口袋", "30 秒內沒有解鎖，這次不做了")
+                    if (now < until) main.postDelayed(this, 300L) else { DiagLog.add("口袋", "30 秒內沒有解鎖，這次不做了"); callFail("手機沒有解鎖") }
                     return
                 }
                 if (told) GlassesLink.showNotice(null)
@@ -3230,6 +3309,7 @@ class MirrorService : AccessibilityService() {
             chatAt = now
             if (GlassesLink.parked) { lastToggleAt = now; tapTimes.clear(); doTripleToggle(false, now) }
             else if (micHold || sysMuted || MicTruth.buttonOff) voiceUnmute("Hey GPT")
+            callStart("聽到了", "ChatGPT")
             gptOr("連點三下回來"); robotCall(); return
         }
         val no = when {
@@ -3244,7 +3324,9 @@ class MirrorService : AccessibilityService() {
         if (no != null) { DiagLog.add("ChatGPT", "這次不做：$no"); chatNote("沒有打開 ChatGPT", no, 5_000L); return }
         chatAt = now
         // 0.99.65：「Hey GPT」跟「Hey Claude」一樣，喊了就去，不再等「不要」。喊錯了說「Hey Claude」就回來
-        chatNote("好，叫 ChatGPT", "等小機器人出來就可以講", 5_000L)
+        // 0.99.68：跟 Claude 一樣，鏡片一直掛著「正在呼叫 ChatGPT」到接好為止；眼鏡沒連著才用手機上的那一句
+        callStart("聽到了", "ChatGPT")
+        if (callAt == 0L) chatNote("好，叫 ChatGPT", "等小機器人出來就可以講", 5_000L)
         main.postDelayed({ gptGo() }, 150L)
     }
 
@@ -3274,10 +3356,10 @@ class MirrorService : AccessibilityService() {
                     if (voiceScreen(root) && now - pressedAt > 1_800L && hits < 3) {
                         val k = knobs(root); val b = hangKnob(k, true)
                         if (b != null) { hits++; pressedAt = now; DiagLog.add("ChatGPT", "1 按 Claude 的「${b.name}」@${b.x},${b.y}：" + (if (clickUp(b.n)) "按下去了" else "按不下去")) }
-                        else if (now - from > 4_000L) { DiagLog.add("ChatGPT", "停：找不到結束語音的鈕。畫面上的鈕：" + knobText(k)); chatNote("沒有打開 ChatGPT", "找不到掛掉這通的鈕", 8_000L); return }
+                        else if (now - from > 4_000L) { DiagLog.add("ChatGPT", "停：找不到結束語音的鈕。畫面上的鈕：" + knobText(k)); callStop("掛不掉 Claude 這通"); chatNote("沒有打開 ChatGPT", "找不到掛掉這通的鈕", 8_000L); return }
                     }
                 }
-                if (now - from > 10_000L) { DiagLog.add("ChatGPT", "停：Claude 的語音 10 秒沒有結束"); chatNote("沒有打開 ChatGPT", "這通掛不掉", 8_000L); return }
+                if (now - from > 10_000L) { DiagLog.add("ChatGPT", "停：Claude 的語音 10 秒沒有結束"); callStop("掛不掉 Claude 這通"); chatNote("沒有打開 ChatGPT", "這通掛不掉", 8_000L); return }
                 main.postDelayed(this, 350L)
             }
         })
@@ -3351,7 +3433,7 @@ class MirrorService : AccessibilityService() {
         fun step(s: String) { DiagLog.add("ChatGPT", s + "（這步 ${System.currentTimeMillis() - at} 毫秒）"); at = System.currentTimeMillis(); hits = 0; pressedAt = 0L }
         fun fail(s: String) {
             DiagLog.add("ChatGPT", "停在第 ${stage + 2} 步：$s。畫面上的鈕：" + gptText(last))
-            gptEnd("沒做完"); chatNote("ChatGPT 沒有接好", s, 8_000L)
+            callStop("ChatGPT 沒接好"); gptEnd("沒做完"); chatNote("ChatGPT 沒有接好", s, 8_000L)
         }
         main.postDelayed(object : Runnable {
             override fun run() {
@@ -3726,13 +3808,14 @@ class MirrorService : AccessibilityService() {
                 if (root != null) {
                     if (voiceScreen(root)) {
                         DiagLog.add("口袋", if (pressed) "語音開好了，進口袋模式" else "語音本來就開著，進口袋模式")
+                        if (callAt != 0L) callVoiceAt = System.currentTimeMillis()
                         // 本來就在口袋模式（從 Rokid 那邊說「傳訊息」回來）：不會再進一次，要問的話在這裡問
                         if (pocketView == null) main.postDelayed({ if (claudeOnScreen()) enterPocket() }, 500L) else askNow()
                         return
                     }
                     if (!pressed) {
                         // 別的 App 正在用通話的聲音（例如 LINE 電話）：不要去搶
-                        if (audioMode() == AudioManager.MODE_IN_COMMUNICATION && !AwayEar.voice) { DiagLog.add("口袋", "別的 App 正在通話，不開 Claude 的語音"); return }
+                        if (audioMode() == AudioManager.MODE_IN_COMMUNICATION && !AwayEar.voice) { DiagLog.add("口袋", "別的 App 正在通話，不開 Claude 的語音"); callFail("別的 App 正在通話"); return }
                         val (n, b) = bottomButtons(root)
                         names = n
                         // 12-26 20:04 量到：Claude 正在回答的時候，「語音模式」那顆會換成「停止回應」，按不了。等它做完，最多等三分鐘
@@ -3741,6 +3824,7 @@ class MirrorService : AccessibilityService() {
                             until = from + 180_000L
                             DiagLog.add("口袋", "Claude 正在回答，還沒有「語音模式」那顆鈕：等它做完再按（最多三分鐘）")
                             // 0.99.63：JJ 12-29 19:18「剛剛都沒反應呢？」：19:14 喊了四次都有聽到，都在等，卻沒有告訴他
+                            if (callAt != 0L) { callBusy = true; callTop = "Claude 還在忙，等它做完" }
                             chatNote("聽到了，Claude 還在忙", "等它做完，語音就會開", 6_000L)
                         }
                         if (b != null) {
@@ -3751,9 +3835,12 @@ class MirrorService : AccessibilityService() {
                     }
                 }
                 // 等的時候他自己離開 Claude 去用別的，就不要再等，免得等一下忽然跳出來
-                if (busy && !pressed && root == null) { DiagLog.add("口袋", "等的時候離開 Claude 了，這次不做"); return }
+                if (busy && !pressed && root == null) { DiagLog.add("口袋", "等的時候離開 Claude 了，這次不做"); callStop("離開 Claude 了"); return }
                 if (System.currentTimeMillis() < until) main.postDelayed(this, 500L)
-                else DiagLog.add("口袋", (if (pressed) "按了，可是 14 秒內語音沒開起來" else if (busy) "等了三分鐘，Claude 還在回答" else "找不到開語音的鈕") + "。最下面那排：" + names.joinToString("、").ifEmpty { "（沒有）" })
+                else {
+                    DiagLog.add("口袋", (if (pressed) "按了，可是 14 秒內語音沒開起來" else if (busy) "等了三分鐘，Claude 還在回答" else "找不到開語音的鈕") + "。最下面那排：" + names.joinToString("、").ifEmpty { "（沒有）" })
+                    callFail(if (pressed) "語音沒有開起來" else if (busy) "它還在忙" else "找不到語音的鈕")
+                }
             }
         })
     }
