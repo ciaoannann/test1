@@ -938,6 +938,7 @@ class MirrorService : AccessibilityService() {
         scanPage = null
         draftTop = null
         collect(root, texts, tops, lefts, bottoms, shape, intArrayOf(0))
+        noteCut(texts)
         handleLensCard()
         handleLensImage()
         handleDraft()
@@ -2169,11 +2170,25 @@ class MirrorService : AccessibilityService() {
     private var lastReadAt = 0L
 
     /** 為什麼讀不到字幕；讀得到就是 null。 */
+    // 0.99.74（JJ 12-30 17:06 附圖「剛剛在這個畫面的時候無法通話了」）：Claude 的語音斷線，上面跳一條「連線錯誤／無法連接 Claude／重試」，
+    // 麥克風鈕跟叉叉都還在，所以以前當成語音還開著。17:04:38 喊「Hey Claude」只把麥克風按開就停了，接不回去。
+    // 現在看到那一條就當成斷線：小幫手開始聽口令；喊「Hey Claude」或點三下回來，先結束這通再開新的（他自己 17:06:24 就是這樣接回來的）。
+    private var cutAt = 0L
+    private var cutSaid = false
+    private fun noteCut(texts: List<String>) {
+        val cut = texts.any { it == "連線錯誤" } && texts.any { it == "重試" }
+        if (cut) { if (cutAt == 0L) { cutAt = System.currentTimeMillis(); cutSaid = false; DiagLog.add("斷線", "Claude 畫面上寫「連線錯誤」：這通語音斷了") } }
+        else if (cutAt != 0L) { DiagLog.add("斷線", "「連線錯誤」不在畫面上了（${System.currentTimeMillis() - cutAt} 毫秒）"); cutAt = 0L }
+    }
+    private fun lineCut(k: List<Knob>) = k.any { it.name == "連線錯誤" } && k.any { it.name == "重試" }
+    private fun cutNow() = cutAt != 0L && !gptOn && screenOn && claudeOnScreen()
+
     private fun blindWhy(now: Long): String? {
         if (!screenOn) return "手機螢幕關著"
         if (gptOn) return "手機上是 ChatGPT，口令都給小幫手聽"
         if (!claudeOnScreen()) return "手機停在別的 App"
         if (now - lastReadAt > 6_000L) return "Claude 畫面 6 秒讀不到字"
+        if (cutAt != 0L) return "Claude 斷線了"
         // 0.99.28：拿掉「對話沒停在最底」那一種（0.79.0 加的）。0.99.27 起不在口袋模式不往下拉，他往上看的時候這裡就會一直成立，
         // 小幫手一直開著眼鏡的麥克風。12-28 12:53 到 12:59 JJ 說 Claude 講話的時候「啵啵啵」，兩段都是它開著的時候；關著就沒有。
         // Claude 就在畫面上，他正在講的那一行浮在麥克風上面，往上捲也看得到（spokenLine），口令從那裡認。
@@ -2209,6 +2224,10 @@ class MirrorService : AccessibilityService() {
         // 0.99.17：小幫手聽力的練習、測試在做：電話來了或去 Rokid 那邊就停，不然這裡全部先不動
         if (EarTeach.on) {
             if (phone) EarTeach.stop("電話來了") else if (GlassesLink.parked) EarTeach.stop("Rokid 被叫醒了") else return
+        }
+        if (cutNow() && !cutSaid && now - cutAt > 3_000L && !phone && !GlassesLink.parked && pocketView != null && callAt == 0L) {
+            cutSaid = true
+            chatNote("Claude 斷線了", "喊 Hey Claude 接回來", 8_000L)
         }
         val was = AwayEar.on
         var why = ""
@@ -2979,7 +2998,7 @@ class MirrorService : AccessibilityService() {
                 PhotoAttach.holding() || MsgDraft.holding() || HelperLink.imageLive()) { callStop("鏡片給別的用"); return }
             if (callPlain) { if (pocketView != null && claudeOnScreen() && age > 1_200L) { callStop("進口袋模式了"); return } }
             else if (callHears() && age > 2_500L) { callStop("接上了"); return }      // 平常是 ghostTick 先換成「我在聽」，這裡是保險
-            if (callVoiceAt != 0L && now - callVoiceAt > 12_000L) { if (callPlain) callStop("語音開了") else callFail("語音開了，麥克風沒開"); return }
+            if (callVoiceAt != 0L && now - callVoiceAt > 12_000L) { if (callPlain) callStop("語音開了") else callFail(if (cutNow()) "連不上，可能是網路" else "語音開了，麥克風沒開"); return }
             val most = if (callBusy) 185_000L else if (callLong) 140_000L else if (callWho == "ChatGPT") 90_000L else if (callJob == callWas) 27_000L else 70_000L
             // 語音開著就能講話，提醒 15 秒就好，不要一直佔著鏡片；bringClaude 自己會繼續等，一讓開就進口袋模式
             if (callCover != 0L && now - callCover > 15_000L && claudeHears()) { callStop("提醒過了，還蓋著"); return }
@@ -3046,6 +3065,7 @@ class MirrorService : AccessibilityService() {
         ghostCall()
         // 0.82.0：語音沒開、小幫手在等這一句：一路做到底
         if (RestEar.on && !GlassesLink.parked) { allIn("Hey Claude"); return }
+        if (cutNow() && !GlassesLink.parked) { allIn("Hey Claude"); return }
         // 0.99.11：手機螢幕關著、或停在鎖定畫面。12-27 19:45 JJ 關著螢幕喊了兩次，小幫手都聽到了，這裡卻沒有這一條，什麼都沒做
         if (!GlassesLink.parked && (AwayEar.on || micHold) && asleep()) { allIn("Hey Claude"); return }
         // 0.79.0：手機停在別的 App 的時候說「回 Claude」：把 Claude 叫回最前面，順便進口袋模式
@@ -3878,11 +3898,27 @@ class MirrorService : AccessibilityService() {
         var busy = false
         var pressed = false
         var names = emptyList<String>()
+        var hungAt = 0L
+        var hung = 0
         main.post(object : Runnable {
             override fun run() {
                 if (my != voiceJob) return
                 val root = findClaudeRoot()
                 if (root != null) {
+                    // 0.99.74：斷線的那一通先結束掉，下面才會按「語音模式」開新的
+                    val now = System.currentTimeMillis()
+                    val k = if (!pressed && hung < 3) knobs(root) else emptyList()
+                    if (lineCut(k) && bottomButtons(root).second == null) {
+                        val b = hangKnob(k, true)
+                        if (b != null && now - hungAt > 1_800L) {
+                            hung++; hungAt = now
+                            until = now + 14_000L
+                            if (callAt != 0L) callTop = "剛剛斷線了"
+                            DiagLog.add("斷線", "先結束斷掉的那一通，按「${b.name}」@${b.x},${b.y}：" + (if (clickUp(b.n)) "按下去了" else "按不下去"))
+                        } else if (b == null && hung == 0) { hung = 3; DiagLog.add("斷線", "找不到結束語音的鈕。畫面上的鈕：" + knobText(k)) }
+                        main.postDelayed(this, 400L)
+                        return
+                    }
                     if (voiceScreen(root)) {
                         DiagLog.add("口袋", if (pressed) "語音開好了，進口袋模式" else "語音本來就開著，進口袋模式")
                         if (callAt != 0L) callVoiceAt = System.currentTimeMillis()
