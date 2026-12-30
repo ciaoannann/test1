@@ -58,7 +58,7 @@ class LensLink(private val svc: HelperService) {
     fun start() {
         if (running) return
         running = true
-        try { svc.registerReceiver(screenRx, android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF)); rxOn = true } catch (_: Throwable) {}
+        try { svc.registerReceiver(screenRx, android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF).apply { addAction(android.content.Intent.ACTION_SCREEN_ON) }); rxOn = true } catch (_: Throwable) {}
         worn = try { Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, "vendor.rkd.glasses.is_take_on") as? String != "0" } catch (_: Throwable) { true }
         try { svc.registerReceiver(wearRx, android.content.IntentFilter("com.rokid.sprite.ACTION_TAKE_STATUS_CHANGED")); wearOn = true } catch (_: Throwable) {}
         Thread { loop() }.apply { isDaemon = true; name = "lens-link" }.start()
@@ -119,6 +119,39 @@ class LensLink(private val svc: HelperService) {
             eatUntil = at + 700L
             hide("triple-tap gaps=$gaps")
         }
+    }
+
+    /**
+     * 0.56.0：人在 Rokid 那邊的時候，也由小幫手自己數連點三下（以前只有手機在數）。
+     * JJ 12-30 08:08「剛剛我點了好幾次，點三下都沒有回到這邊來」。08:07:23 量到：鏡片暗著，08:07:23.250 亮起來，之後只來兩下。
+     * 鏡片暗著的時候，第一下被系統拿去把鏡片點亮，不會送給任何 App，所以只剩兩下。這裡把「剛剛亮起來」算成第一下。
+     * 另外手機是照收到的時間數，無線會讓兩下擠在一起、少算一下；這裡用眼鏡自己的時間，不會。主執行緒叫。
+     */
+    private val back = ArrayList<Long>()
+    private var wakeAt = 0L
+    private var lostAt = 0L
+    fun backKey(name: String, at: Long) {
+        if (name == "KEY_LEFT" || name == "KEY_UP" || name == "KEY_RIGHT" || name == "KEY_DOWN") { back.clear(); wakeAt = 0L; return }
+        if (name != "KEY_DASHBOARD" || view != null) return
+        if (back.isNotEmpty() && at - back.last() > 600L) back.clear()
+        if (back.isEmpty() && wakeAt != 0L && at - wakeAt in 0L..700L) back.add(wakeAt)
+        wakeAt = 0L
+        back.add(at)
+        backDone(at)
+    }
+    private fun backWake() {
+        if (view != null) return
+        val now = android.os.SystemClock.uptimeMillis()
+        // 「亮了」的通知有時候比第二下還晚到：已經有剛剛的幾下，就補在它們前面
+        if (back.isNotEmpty() && now - back.last() < 700L) { back.add(0, back[0] - 200L); wakeAt = 0L; backDone(now) } else wakeAt = now
+    }
+    private fun backDone(at: Long) {
+        if (back.size < 3) return
+        val gaps = "${back[1] - back[0]},${back[2] - back[1]}"
+        back.clear()
+        eatUntil = at + 700L
+        if (out == null) lostAt = at          // 手機那邊剛好在重開：記著，連上再補送
+        send("TRIPLE gaps=$gaps")
     }
 
     private fun gateways(): List<String> {
@@ -184,6 +217,9 @@ class LensLink(private val svc: HelperService) {
         out = s.getOutputStream()
         HelperService.note(svc, "鏡片連線：連上手機 $host")
         send("HELLO helper $VERSION ${stat()}")
+        val late = android.os.SystemClock.uptimeMillis() - lostAt
+        if (lostAt != 0L && late < 20_000L) send("TRIPLE late=$late")
+        lostAt = 0L
         send("WEAR ${if (worn) 1 else 0}")
         while (running) {
             val line = readLine(ins) ?: break
@@ -450,6 +486,7 @@ class LensLink(private val svc: HelperService) {
     private val wakes = ArrayList<Long>()
     private val screenRx = object : android.content.BroadcastReceiver() {
         override fun onReceive(c: Context?, i: android.content.Intent?) {
+            if (i?.action == android.content.Intent.ACTION_SCREEN_ON) { backWake(); return }
             if (i?.action != android.content.Intent.ACTION_SCREEN_OFF) return
             if (view == null) return
             if (!keepOn) { send("NOTE lens went off while our blank screen was up (left alone)"); return }

@@ -180,6 +180,7 @@ class HelperService : AccessibilityService() {
                     if (sendQ.size < 50) sendQ.offer(name)
                     // 鏡片連線連著的時候，同一個鍵也走那條線送一份（原本那條廣播照舊，不受影響）
                     l?.send("KEY $name ${event.eventTime} pass")
+                    l?.backKey(name, event.eventTime)
                     l?.cam?.key(name)
                 }
             }
