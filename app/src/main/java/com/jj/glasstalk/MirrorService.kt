@@ -708,6 +708,7 @@ class MirrorService : AccessibilityService() {
         HelperLink.onCam = { GlassCamera.fromHelper(it) }
         HelperLink.onBox = { boxHold(it); if (it) MsgLook.time(applicationContext) }
         HelperLink.onTriple = { main.postDelayed({ onHelperTriple() }, 250L) }
+        HelperLink.onBack = { g -> main.post { onHelperBack(g) } }
         HelperLink.filesDir = filesDir
         HelperLink.appCtx = applicationContext
         HelperLink.start()
@@ -827,6 +828,7 @@ class MirrorService : AccessibilityService() {
         HelperLink.onCam = null
         HelperLink.onBox = null
         HelperLink.onTriple = null
+        HelperLink.onBack = null
         main.removeCallbacks(awayWatch)
         // 系統麥克風是我們關的話，GlassTalk 停掉之前一定要開回來，不能留著
         EarTeach.stop("鏡像關掉了"); EarTeach.begin = null; EarTeach.end = null
@@ -2741,6 +2743,25 @@ class MirrorService : AccessibilityService() {
         doTripleToggle(true, now)
     }
 
+    /**
+     * 0.99.67（JJ 12-30 08:08「剛剛我點了好幾次，點三下都沒有回到這邊來」）：人在 Rokid 那邊，小幫手數到三下，就照它的回來。
+     * 它用眼鏡自己的時間算，把「點亮鏡片」的那一下也算進去；手機自己數的照舊留著，哪一邊先數到都行。
+     */
+    private fun onHelperBack(gaps: String) {
+        val now = System.currentTimeMillis()
+        if (TalkState.running || Prefs.glassesOff || !GlassesLink.parked) return
+        if (now - lastToggleAt < 1500L) return
+        if (GlassesLink.callShowing() || GlassCamera.on) return
+        lastToggleAt = now
+        tapTimes.clear()
+        DiagLog.add("鏡腿", "連點三下（小幫手數的，$gaps）：回到鏡片")
+        doTripleToggle(false, now)
+        if (Prefs.mirrorTranscript) {
+            val mode = audioMode()
+            if (mode != AudioManager.MODE_IN_CALL && mode != AudioManager.MODE_RINGTONE) openVoice("連點三下回來")
+        }
+    }
+
     /** 0.71.0：說「去 Rokid 那邊」。跟連點三下退出走同一段，差別只在是用講的。 */
     private fun voiceLeave() {
         val now = System.currentTimeMillis()
@@ -3766,6 +3787,7 @@ class MirrorService : AccessibilityService() {
             DiagLog.add("鏡腿", if (lastTouchAt == 0L || gap > 5000L) "碰一下" else "碰一下（距上一下 $gap 毫秒）")
             lastTouchAt = now
         }
+        else if (GlassesLink.parked && lastTouchAt != 0L && now - lastTouchAt < 1_500L) DiagLog.add("鏡腿", "（Rokid 那邊）收到 $key")
         // 0.66.0：一般電話響著／講著的時候，鏡腿是給電話用的（跟 Rokid 來電畫面寫的一樣：單擊接聽、連擊拒絕）。
         // 12-25 實測：鍵有放給 Rokid，Rokid 的畫面也出來了，可是它接不起來（原因沒查到）。所以由手機這邊自己接：
         // 用 root 送「接聽鍵／掛斷鍵」給手機，等於按了藍牙耳機上的接聽鈕。這段時間不叫字幕、不算連點三下。

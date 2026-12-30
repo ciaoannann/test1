@@ -21,6 +21,8 @@ object HelperLink {
         private set
     @Volatile var onKey: ((String) -> Unit)? = null
     @Volatile var onTriple: (() -> Unit)? = null
+    /** 0.99.67：人在 Rokid 那邊，小幫手數到連點三下（小幫手 0.56.0 起）。 */
+    @Volatile var onBack: ((String) -> Unit)? = null
     @Volatile var onState: (() -> Unit)? = null
     @Volatile var onCam: ((String) -> Unit)? = null
     /** 0.85.0：眼鏡上的小幫手說 Rokid 的訊息框跳出來了（true）、收掉了（false）。只有「有沒有跳」，沒有訊息內容。 */
@@ -509,6 +511,7 @@ object HelperLink {
                     l.startsWith("GOTIMG ") -> DiagLog.add("小幫手畫面", "小幫手收到圖了：${l.substring(7).take(80)}")
                     l.startsWith("SHOWN image") -> DiagLog.add("小幫手畫面", "小幫手把圖畫上鏡片了：${l.substring(6).take(110)}")
                     l.startsWith("HIDDEN triple-tap") -> { imgUntil = 0L; shown = false; DiagLog.add("小幫手畫面", "小幫手那邊也認到連點三下，自己把畫面收了（${l.substring(7).take(40)}）"); try { onTriple?.invoke() } catch (_: Throwable) {} }
+                    l.startsWith("TRIPLE ") -> try { onBack?.invoke(l.substring(7).take(40)) } catch (_: Throwable) {}
                     l.startsWith("HIDDEN timeout") -> shown = false
                     l.startsWith("ERR") -> DiagLog.add("小幫手畫面", "小幫手回報：${l.take(120)}")
                 }
