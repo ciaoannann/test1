@@ -448,7 +448,9 @@ object HelperLink {
                     val s = ss.accept()
                     if (!isLocal(s.inetAddress)) { try { s.close() } catch (_: Throwable) {}; continue }
                     // 一次只跟一個小幫手講話：新的連進來就換成新的（舊的那條多半是已經斷了還沒發現）
-                    try { sock?.close() } catch (_: Throwable) {}
+                    // 0.99.70：先換成新的、再關舊的。以前先關舊的，舊的那條收尾的時候會把剛連上的新的一起當成斷線
+                    //（12-30 13:49:09.067 同一毫秒「連上了」跟「斷線了」），之後鏡片一直是官方那個舊樣子，點三下回來要三秒多才有畫面
+                    synchronized(swap) { val old = sock; sock = s; out = null; try { old?.close() } catch (_: Throwable) {} }
                     Thread { session(s, my) }.apply { isDaemon = true; name = "helper-session" }.start()
                 }
             } catch (t: Throwable) {
@@ -460,16 +462,17 @@ object HelperLink {
         }
     }
 
+    private val swap = Any()
+
     private fun session(s: Socket, my: Int) {
         try {
             s.tcpNoDelay = true
             s.keepAlive = true
             s.soTimeout = 40_000
-            sock = s
-            out = s.getOutputStream()
+            synchronized(swap) { if (sock !== s) return; out = s.getOutputStream() }
             val br = s.getInputStream().bufferedReader(Charsets.UTF_8)
             note("小幫手連上了（${s.inetAddress.hostAddress}）")
-            setConnected(true)
+            if (connected) { try { onState?.invoke() } catch (_: Throwable) {} } else setConnected(true)      // 舊的還沒斷就換成新的：把現在的畫面再送一次
             // 剛連上：把現在該顯示的再送一次
             val cap = lastCap
             if (shown && cap != null) send("CAP 60000 1 $cap")
@@ -518,12 +521,14 @@ object HelperLink {
             }
         } catch (_: Throwable) {
         } finally {
-            if (sock === s) {
-                out = null
-                sock = null
-                shown = false
-                note("小幫手斷線了")
-                setConnected(false)
+            synchronized(swap) {
+                if (sock === s) {
+                    out = null
+                    sock = null
+                    shown = false
+                    note("小幫手斷線了")
+                    setConnected(false)
+                }
             }
             try { s.close() } catch (_: Throwable) {}
         }
@@ -535,6 +540,7 @@ object HelperLink {
         while (alive(my)) {
             try { Thread.sleep(12_000) } catch (_: Throwable) { return }
             if (!alive(my) || out == null) continue
+            if (!connected) { DiagLog.add("小幫手畫面", "明明連著卻記成斷線，改回來"); setConnected(true) }
             val cap = lastCap
             if (shown && cap != null) { send("CAP 60000 0 $cap"); send("STAT") } else send("PING ${n++}")
         }

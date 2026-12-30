@@ -190,6 +190,10 @@ object Prefs {
     var hushSaved: Int
         get() = sp.getInt("hush_saved", -1)
         set(v) = sp.edit().putInt("hush_saved", v).apply()
+    /** 0.99.70：上一次好好的通話音量（沒被點三下壓低的時候）；0＝還沒記過，就用最大。 */
+    var callGood: Int
+        get() = sp.getInt("call_good", 0)
+        set(v) = sp.edit().putInt("call_good", v).apply()
     var hushMuted: Boolean
         get() = sp.getBoolean("hush_muted", false)
         set(v) = sp.edit().putBoolean("hush_muted", v).apply()

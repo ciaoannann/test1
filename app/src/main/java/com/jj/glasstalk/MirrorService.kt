@@ -439,6 +439,7 @@ class MirrorService : AccessibilityService() {
         onModeForPhoneCall(mode)
         ClaudeLoud.changed(this, if (mode == AudioManager.MODE_IN_COMMUNICATION) 2_500L else 200L)
         if (hushRedoStream >= 0) main.postDelayed({ redoHushRestore() }, 2500L)
+        if (mode == AudioManager.MODE_IN_COMMUNICATION) main.postDelayed({ fixLowCall() }, 3_000L)
     }
 
     // 0.65.0 來電時讓開鏡片，改成也看「聲音模式」。
@@ -709,6 +710,7 @@ class MirrorService : AccessibilityService() {
         HelperLink.onBox = { boxHold(it); if (it) MsgLook.time(applicationContext) }
         HelperLink.onTriple = { main.postDelayed({ onHelperTriple() }, 250L) }
         HelperLink.onBack = { g -> main.post { onHelperBack(g) } }
+        main.postDelayed({ fixLowCall() }, 6_000L)
         HelperLink.filesDir = filesDir
         HelperLink.appCtx = applicationContext
         HelperLink.start()
@@ -2593,7 +2595,8 @@ class MirrorService : AccessibilityService() {
             return false
         }
         // 剛切換完的兩秒內不再算，免得一直點就來回切
-        if (now - lastToggleAt < 2000L) {
+        // 0.99.70：在 Rokid 那邊只等 1.2 秒。12-30 13:55:22 剛出去 1.8 秒就要回來，三下都沒算
+        if (now - lastToggleAt < (if (GlassesLink.parked) 1200L else 2000L)) {
             tapTimes.clear()
             return false
         }
@@ -2644,7 +2647,10 @@ class MirrorService : AccessibilityService() {
             val stream = if (!inCall) AudioManager.STREAM_MUSIC else if (am.isBluetoothScoOn) 6 else AudioManager.STREAM_VOICE_CALL
             val name = when (stream) { AudioManager.STREAM_MUSIC -> "媒體"; 6 -> "藍牙通話"; else -> "通話" }
             val before = am.getStreamVolume(stream)
-            hushStream = stream; hushSaved = before
+            // 0.99.70：12-30 13:30:40 通話剛開，上一次壓低的還沒補回來就又點三下，把「1」當成原本的音量，之後 Claude 一直很小聲
+            val real = stream != AudioManager.STREAM_MUSIC && before <= 1
+            if (stream != AudioManager.STREAM_MUSIC && before > 1) Prefs.callGood = before
+            hushStream = stream; hushSaved = if (real) goodCall(am, stream) else before
             // 先試「靜音」；系統不給就試設成 0；再不行就壓到最小的 1（通話那條很多手機不准到 0）
             try { am.adjustStreamVolume(stream, AudioManager.ADJUST_MUTE, 0) } catch (_: Throwable) {}
             val muted = try { am.isStreamMute(stream) } catch (_: Throwable) { false }
@@ -2658,6 +2664,23 @@ class MirrorService : AccessibilityService() {
             "$name：$how，$before → ${am.getStreamVolume(stream)}（最小能到 ${try { if (android.os.Build.VERSION.SDK_INT >= 28) am.getStreamMinVolume(stream) else 0 } catch (_: Throwable) { -1 }}）靜音=$muted"
         } catch (t: Throwable) {
             "關聲音失敗：" + t.javaClass.simpleName
+        }
+    }
+
+    private fun goodCall(am: AudioManager, stream: Int): Int { val max = am.getStreamMaxVolume(stream); return if (Prefs.callGood > 1) Prefs.callGood.coerceAtMost(max) else max }
+
+    /** 0.99.70：在通話、鏡片在我們這邊、沒有壓低音量，通話音量卻停在我們壓的 1：補回來。 */
+    private fun fixLowCall() {
+        if (hushStream >= 0 || GlassesLink.parked || (!AwayEar.voice && !gptOn)) return
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            if (am.mode != AudioManager.MODE_IN_COMMUNICATION) return
+            val st = if (am.isBluetoothScoOn) 6 else AudioManager.STREAM_VOICE_CALL
+            val cur = am.getStreamVolume(st)
+            if (cur > 1) return
+            am.setStreamVolume(st, goodCall(am, st), 0)
+            DiagLog.add("鏡腿", "Claude 的聲音：通話音量停在 $cur，沒有人要壓低它，補回 ${am.getStreamVolume(st)}")
+        } catch (_: Throwable) {
         }
     }
 
@@ -2719,6 +2742,9 @@ class MirrorService : AccessibilityService() {
             else if (sysMuted) sysMute(false, "回到 Claude 這邊")
         }
         DiagLog.add("鏡腿", "Claude 的聲音：" + hushClaude(park))
+        if (!park) { main.postDelayed({ fixLowCall() }, 400L); main.postDelayed({ fixLowCall() }, 3_500L) }
+        // 0.99.70：還在叫 Claude 就點三下出去：後面開語音、進口袋模式那幾步不要再做（12-30 13:55:20 人已經出去了，語音還是在後面被打開）
+        else if (!auto && callAt != 0L && callWho == "Claude") { callStop("你點三下出去了"); voiceJob++ }
         main.removeCallbacks(muteWatch)
         if (park && !mutedByUs && !sysMuted) {
             muteWatchUntil = now + 40_000L
@@ -2754,17 +2780,29 @@ class MirrorService : AccessibilityService() {
      */
     private fun onHelperBack(gaps: String) {
         val now = System.currentTimeMillis()
+        val wait = now - lastToggleAt
+        DiagLog.add("鏡腿", "小幫手也數到三下（$gaps）" + (if (!GlassesLink.parked) "，已經在鏡片這邊，不用動" else if (wait < 1000L) "，剛切過 $wait 毫秒，不算" else ""))
         if (TalkState.running || Prefs.glassesOff || !GlassesLink.parked) return
-        if (now - lastToggleAt < 1500L) return
+        if (wait < 1000L) return
         if (GlassesLink.callShowing() || GlassCamera.on) return
         lastToggleAt = now
         tapTimes.clear()
         DiagLog.add("鏡腿", "連點三下（小幫手數的，$gaps）：回到鏡片")
         doTripleToggle(false, now)
-        if (Prefs.mirrorTranscript) {
-            val mode = audioMode()
-            if (mode != AudioManager.MODE_IN_CALL && mode != AudioManager.MODE_RINGTONE) openVoice("連點三下回來")
-        }
+        tripleBack()
+    }
+
+    /**
+     * 點三下回來以後：Claude 不在眼前、或語音沒開，要等三四秒，鏡片先說「回來了，正在呼叫 Claude」（0.99.70）。
+     * 12-30 13:55 JJ「你能幫我看一下剛剛點三下畫面是怎樣」：13:55:16 點三下回來，鏡片三秒多沒東西，他以為沒成又點三下，就又跑出去了。13:30 也一樣。
+     */
+    private fun tripleBack() {
+        if (!Prefs.mirrorTranscript) return
+        val mode = audioMode()
+        if (mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_RINGTONE) return
+        if (gptOn) { if (!screenOn || !claudeOnScreen()) callStart("回來了", "ChatGPT", plain = true) }
+        else if (!AwayEar.voice || !screenOn || !claudeOnScreen()) { callStart("回來了", "Claude"); callFront = true; ghostCall() }
+        openVoice("連點三下回來")
     }
 
     /** 0.71.0：說「去 Rokid 那邊」。跟連點三下退出走同一段，差別只在是用講的。 */
@@ -2868,6 +2906,7 @@ class MirrorService : AccessibilityService() {
     private var callBusy = false
     private var callVoiceAt = 0L
     private var callN = 0
+    private var callFront = false        // 點三下回來：要等 Claude 真的在最前面才算接上（語音本來就開著、手機停在別的 App 的時候）
 
     private fun callStart(top: String, who: String, plain: Boolean = false) {
         if (!HelperLink.canTeach() || !Prefs.mirrorTranscript) return
@@ -2876,7 +2915,7 @@ class MirrorService : AccessibilityService() {
         main.removeCallbacks(callTick)
         if (callShown == 0L) callN = 0
         callAt = now; callTop = top; callWho = who; callPlain = plain
-        callJob = -1; callWas = voiceJob; callHid = false; callBusy = false; callVoiceAt = 0L
+        callJob = -1; callWas = voiceJob; callHid = false; callBusy = false; callVoiceAt = 0L; callFront = false
         main.postDelayed(callTick, 250L)      // 本來就接著的，馬上就是「我在聽」，不用閃一下這一頁
     }
 
@@ -2898,7 +2937,7 @@ class MirrorService : AccessibilityService() {
         chatNote("沒有叫到 $who", why, 6_000L)
     }
 
-    private fun callHears() = if (callWho == "ChatGPT") gptOn && gptReady && gptTalking() && !sysMuted && !micHold else !gptOn && claudeHears()
+    private fun callHears() = if (callWho == "ChatGPT") gptOn && gptReady && gptTalking() && !sysMuted && !micHold else !gptOn && claudeHears() && (!callFront || claudeOnScreen())
 
     private val callTick = object : Runnable {
         override fun run() {
@@ -2941,7 +2980,7 @@ class MirrorService : AccessibilityService() {
                 if (no) { DiagLog.add("小幽靈", "這次不出來（鏡片現在給別的用）"); return }
                 if (now - ghostAskAt > (if (callAt != 0L) 190_000L else 20_000L)) { DiagLog.add("小幽靈", "等了 20 秒 Claude 還聽不到，不出來"); return }
                 if (ghostBot && !gptOn) return
-                if (if (ghostBot) gptReady && gptTalking() && !sysMuted && !micHold else !gptOn && claudeHears()) {
+                if (if (ghostBot) gptReady && gptTalking() && !sysMuted && !micHold else !gptOn && claudeHears() && (callAt == 0L || !callFront || claudeOnScreen())) {
                     if (callShown != 0L && now - callShown < 900L) { main.postDelayed(this, 150L); return }      // 剛出來的「正在呼叫」至少看得到
                     callStop("接上了", off = false)
                     ghostAt = now
@@ -3813,7 +3852,7 @@ class MirrorService : AccessibilityService() {
                         DiagLog.add("口袋", if (pressed) "語音開好了，進口袋模式" else "語音本來就開著，進口袋模式")
                         if (callAt != 0L) callVoiceAt = System.currentTimeMillis()
                         // 本來就在口袋模式（從 Rokid 那邊說「傳訊息」回來）：不會再進一次，要問的話在這裡問
-                        if (pocketView == null) main.postDelayed({ if (claudeOnScreen()) enterPocket() }, 500L) else askNow()
+                        if (pocketView == null) main.postDelayed({ if (my == voiceJob && claudeOnScreen()) enterPocket() }, 500L) else askNow()
                         return
                     }
                     if (!pressed) {
@@ -3898,10 +3937,7 @@ class MirrorService : AccessibilityService() {
             doTripleToggle(park, now)
             // 0.99.13（JJ 12-27 20:42「回來點三下是不是就是需要像 Hey Claude 的那種效果？」）：
             // 以前點三下回來只把鏡片跟麥克風叫回來，手機停在哪就是哪，字幕沒得放、口袋模式也沒有。改成跟說「Hey Claude」走同一段。
-            if (!park && Prefs.mirrorTranscript) {
-                val mode = audioMode()
-                if (mode != AudioManager.MODE_IN_CALL && mode != AudioManager.MODE_RINGTONE) openVoice("連點三下回來")
-            }
+            if (!park) tripleBack()
             return
         }
         // 退下的時候，鏡腿的其他動作是給 Rokid 用的，不要跟著翻頁
