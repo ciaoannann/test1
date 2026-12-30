@@ -1993,7 +1993,9 @@ class MirrorService : AccessibilityService() {
     private var micGoneAt = 0L
 
     private fun voiceMute() {
-        if (TalkState.running || GlassesLink.parked || GlassesLink.callShowing()) return
+        if (TalkState.running || GlassesLink.callShowing()) return
+        // 0.99.77：12-30 17:29:03 人在 Rokid 那邊、自己開著麥克風跟 Claude 講話，說「靜音」，字幕有認到卻沒做；再說兩次，小幫手聽到才關
+        if (GlassesLink.parked) { shutHere("靜音"); return }
         if (micHold) { lockMic("已經靜音了又說一次"); return }
         if (!HelperLink.canHearRec()) {
             DiagLog.add("麥克風", "小幫手沒連上或太舊，關了就不能用講的開回來，所以這次不關")
@@ -2889,8 +2891,10 @@ class MirrorService : AccessibilityService() {
     /** 人在 Rokid 那邊，麥克風卻開著：關掉。 */
     private fun shutHere(how: String) {
         if (!AwayEar.voice || sysMuted || !gptOn && MicTruth.buttonOff) return
+        val loud = handOpen
         handOpen = false; mutedByUs = false
         val r = setCallMute(true)
+        if (loud) DiagLog.add("鏡腿", "Claude 的聲音：" + hushClaude(true))      // 他自己開麥克風的時候把聲音還給他了（loudAgain），關回去就再壓小
         DiagLog.add("麥克風", "聽到「$how」，人已經在 Rokid 那邊，麥克風還開著：$r")
         shutMic(r, "現在按不到 Claude 的麥克風鈕")
     }
