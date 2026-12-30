@@ -2872,7 +2872,7 @@ class MirrorService : AccessibilityService() {
         val mode = audioMode()
         if (mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_RINGTONE) return
         if (gptOn) { if (!screenOn || !claudeOnScreen()) callStart("回來了", "ChatGPT", plain = true) }
-        else if (!AwayEar.voice || !screenOn || !claudeOnScreen()) { callStart("回來了", "Claude"); callFront = true; ghostCall() }
+        else if (!AwayEar.voice || !screenOn || !claudeOnScreen() || cutNow()) { callStart(if (cutNow()) "剛剛斷線了" else "回來了", "Claude"); callFront = true; ghostCall() }
         openVoice("連點三下回來")
     }
 
@@ -3961,6 +3961,8 @@ class MirrorService : AccessibilityService() {
                         return
                     }
                     if (deaf != 0L && hung < 3) { main.postDelayed(this, 400L); return }
+                    // 0.99.78：剛按了結束，語音畫面要一兩秒才收掉。12-30 17:56:55 橫條先不見、畫面還在，就以為「語音本來就開著」，沒有開新的，他只好再喊一次
+                    if (voiceUp && hung in 1..2 && now - hungAt < 6_000L) { main.postDelayed(this, 300L); return }
                     if (voiceScreen(root)) {
                         DiagLog.add("口袋", if (pressed) "語音開好了，進口袋模式" else "語音本來就開著，進口袋模式")
                         if (callAt != 0L) callVoiceAt = System.currentTimeMillis()
