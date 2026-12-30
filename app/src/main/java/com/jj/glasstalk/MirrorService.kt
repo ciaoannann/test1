@@ -2597,7 +2597,10 @@ class MirrorService : AccessibilityService() {
             tapTimes.clear()
             return false
         }
-        if (tapTimes.isNotEmpty() && now - tapTimes.last() > 600L) tapTimes.clear()
+        // 0.99.69：人在 Rokid 那邊要回來的時候，第三下放寬到 0.85 秒。12-30 08:58:02 JJ 點三下，第三下離第二下 603 毫秒，差 3 毫秒沒算到，要再點一次。
+        // 只放寬最後一下、只放寬「回來」；出去的那邊不動（那時候點兩下、點一下都有別的用處）。
+        val gap = if (GlassesLink.parked && tapTimes.size == 2) 850L else 600L
+        if (tapTimes.isNotEmpty() && now - tapTimes.last() > gap) tapTimes.clear()
         tapTimes.add(now)
         if (tapTimes.size < 3) return false
         lastTripleGaps = "${tapTimes[1] - tapTimes[0]}、${tapTimes[2] - tapTimes[1]} 毫秒"
