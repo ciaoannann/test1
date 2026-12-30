@@ -2371,7 +2371,7 @@ class MirrorService : AccessibilityService() {
                         }
                     }
                 } else if (cover != 0L) {
-                    if (gone == 0L) { gone = t; until = minOf(until, t + 6_000L); if (callAt != 0L) callBig = ""; DiagLog.add("擋住", "系統那一層讓開了（擋了 ${t - from} 毫秒）") }
+                    if (gone == 0L) { gone = t; until = minOf(until, t + 6_000L); if (callAt != 0L) { callBig = ""; callTop = "好了，接著做" }; DiagLog.add("擋住", "系統那一層讓開了（擋了 ${t - from} 毫秒）") }
                 }
                 if (!told && System.currentTimeMillis() - from > 8_000L) { told = true; DiagLog.add("口袋", "叫了 Claude，8 秒還沒看到，繼續等。擋在前面的：" + coverText()) }
                 if (claudeOnScreen()) { main.postDelayed({ if (claudeOnScreen()) { if (then != null) then() else enterPocket() } }, 700L); return }
