@@ -675,10 +675,11 @@ class MirrorService : AccessibilityService() {
         LensRec.say = { t -> main.post { try { android.widget.Toast.makeText(this, t, android.widget.Toast.LENGTH_LONG).show() } catch (_: Throwable) {} } }
         LensVoice.onRec = { on ->
             if (on) { LensRec.start(applicationContext); claudePocket("錄鏡片") }
-            else if (LensRec.since == 0L) DiagLog.add("錄鏡片", "現在沒有在錄，這句不用做")
+            else if (LensRec.since == 0L) { DiagLog.add("錄鏡片", "現在沒有在錄；看看眼鏡裡有沒有上次沒拿到的"); LensRec.pick(applicationContext) }
             else LensRec.stop(applicationContext)
         }
         LensRec.resume(applicationContext)
+        if (Prefs.recWant) main.postDelayed({ LensRec.pick(applicationContext) }, 25_000L)
         ProbeLook.once(applicationContext)
         MsgLook.once(applicationContext)
         LensVoice.onAsk = { main.post { if (pocketView == null) { askWhenBack = System.currentTimeMillis(); claudePocket("傳訊息") } else MsgDraft.ask(System.currentTimeMillis()) } }
@@ -1943,11 +1944,12 @@ class MirrorService : AccessibilityService() {
             DiagLog.add("麥克風", "離開 ${awayFor / 1000} 秒回來，Claude 的麥克風自己打開了，不是你按的：關回去，" + setCallMute(true))
             return
         }
-        if (micHold && n.isChecked && mutedByUs && System.currentTimeMillis() - micHoldAt > 3_000L) { if (GlassesLink.parked) handOpen = true; releaseHold("你自己在手機上打開了", stillMuted = false) }
+        if (micHold && n.isChecked && mutedByUs && System.currentTimeMillis() - micHoldAt > 3_000L) { if (GlassesLink.parked) { handOpen = true; loudAgain() }; releaseHold("你自己在手機上打開了", stillMuted = false) }
         if (n.isChecked && mutedByUs && GlassesLink.parked && !handOpen && nowSeen - pressedAt > 3_000L) {
             handOpen = true; mutedByUs = false
             if (sysMuted) sysMute(false, "你自己在手機上打開了")
             DiagLog.add("麥克風", "人在 Rokid 那邊，你自己在手機上打開了：照你的")
+            loudAgain()
         }
         val seen = (if (n.isChecked) "開著" else "關著") + "（狀態=" +
             (try { n.stateDescription?.toString() } catch (_: Throwable) { null } ?: "無") + " 可按=" + n.isEnabled + "）"
@@ -2726,9 +2728,19 @@ class MirrorService : AccessibilityService() {
 
     private fun goodCall(am: AudioManager, stream: Int): Int { val max = am.getStreamMaxVolume(stream); return if (Prefs.callGood > 1) Prefs.callGood.coerceAtMost(max) else max }
 
+    /**
+     * 0.99.76（JJ 12-30 17:25「你大聲一點好不好？」）：人在 Rokid 那邊，他自己在手機上把麥克風打開，就是要跟 Claude 講話。
+     * 以前只照他的打開麥克風，點三下出去時壓到 1 的音量沒有還，17:15 到 17:25 都幾乎聽不到。
+     */
+    private fun loudAgain() {
+        DiagLog.add("鏡腿", "你自己打開麥克風，聲音也還你：" + hushClaude(false))
+        main.postDelayed({ fixLowCall() }, 1_200L)
+        main.postDelayed({ fixLowCall() }, 5_000L)
+    }
+
     /** 0.99.70：在通話、鏡片在我們這邊、沒有壓低音量，通話音量卻停在我們壓的 1：補回來。 */
     private fun fixLowCall() {
-        if (hushStream >= 0 || GlassesLink.parked || (!AwayEar.voice && !gptOn)) return
+        if (hushStream >= 0 || GlassesLink.parked && !handOpen || (!AwayEar.voice && !gptOn)) return
         try {
             val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
             if (am.mode != AudioManager.MODE_IN_COMMUNICATION) return

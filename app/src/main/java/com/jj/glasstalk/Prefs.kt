@@ -288,6 +288,11 @@ object Prefs {
         get() = sp.getLong("rec_since", 0L)
         set(v) = sp.edit().putLong("rec_since", v).apply()
 
+    /** 0.99.76：眼鏡裡還有一段錄好的影片沒拿回來。第一次裝這一版當作有（12-30 17:21 那段）。 */
+    var recWant: Boolean
+        get() = sp.getBoolean("rec_want", true)
+        set(v) = sp.edit().putBoolean("rec_want", v).apply()
+
     var draftDone: String
         get() = sp.getString("draft_done", "") ?: ""
         set(v) = sp.edit().putString("draft_done", v).apply()

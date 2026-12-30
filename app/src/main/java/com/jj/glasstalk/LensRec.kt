@@ -82,30 +82,72 @@ object LensRec {
                     buzz(ctx, 0, 900)
                     say("沒有影片：太短，或鏡片是暗的，眼鏡把它丟掉了"); return@Thread
                 }
-                val name = "鏡片-" + java.text.SimpleDateFormat("MMdd-HHmmss", java.util.Locale.US).format(java.util.Date()) + ".mp4"
-                val v = android.content.ContentValues().apply {
-                    put(android.provider.MediaStore.Video.Media.DISPLAY_NAME, name)
-                    put(android.provider.MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                    put(android.provider.MediaStore.Video.Media.RELATIVE_PATH, "Movies/GlassTalk")
-                    put(android.provider.MediaStore.Video.Media.IS_PENDING, 1)
-                }
-                val cr = ctx.contentResolver
-                val uri = cr.insert(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v)
-                val n = if (uri == null) -1L else cr.openOutputStream(uri)?.use { Temple.fetch(ctx, OUT, it) } ?: -1L
-                if (uri != null && n > 100_000L) {
-                    cr.update(uri, android.content.ContentValues().apply { put(android.provider.MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
-                    DiagLog.add("錄鏡片", "錄了 $secs 秒，拿回來了：${n / 1024} KB")
-                    buzz(ctx, 0, 200, 200, 200)
-                    say("錄好了，在相簿的 GlassTalk 裡")
-                } else {
-                    if (uri != null) cr.delete(uri, null, null)
-                    DiagLog.add("錄鏡片", "錄了 $secs 秒，影片拿不回來（$n）：" + r.replace('\n', ' ').take(400))
-                    buzz(ctx, 0, 900)
-                    say("影片拿不回來，我從紀錄看原因")
-                }
+                Prefs.recWant = true
+                bring(ctx, "錄了 $secs 秒")
             } catch (t: Throwable) {
                 DiagLog.add("錄鏡片", "中斷：${t.javaClass.simpleName} ${(t.message ?: "").take(80)}")
                 say("錄鏡片中斷了")
+            } finally { busy = false; onChange?.invoke() }
+        }.start()
+    }
+
+    /**
+     * 把眼鏡裡的影片拿回相簿。先放在自己的暫存，整段拿齊了才進相簿。
+     * 0.99.76：12-30 17:22:01 錄了 91 秒，只拿到 32 KB 就斷，以前就放棄了。現在斷了等一下再拿，最多五次；還是不行，影片留在眼鏡裡，下次再拿。
+     */
+    private fun bring(ctx: Context, what: String) {
+        val tmp = java.io.File(ctx.cacheDir, "gt-rec.mp4")
+        var n = -1L
+        for (k in 1..5) {
+            n = try { tmp.outputStream().use { Temple.fetch(ctx, OUT, it) } } catch (_: Throwable) { -1L }
+            if (n > 100_000L) break
+            DiagLog.add("錄鏡片", "$what，第 $k 次拿影片斷了（$n）")
+            if (k < 5) Thread.sleep(3_000L * k)
+        }
+        if (n <= 100_000L) {
+            tmp.delete()
+            DiagLog.add("錄鏡片", "$what，影片還在眼鏡裡，拿不回來")
+            buzz(ctx, 0, 900)
+            say("影片還在眼鏡裡，等一下說「停止錄鏡片」再拿一次")
+            return
+        }
+        val name = "鏡片-" + java.text.SimpleDateFormat("MMdd-HHmmss", java.util.Locale.US).format(java.util.Date()) + ".mp4"
+        val v = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.Video.Media.DISPLAY_NAME, name)
+            put(android.provider.MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            put(android.provider.MediaStore.Video.Media.RELATIVE_PATH, "Movies/GlassTalk")
+            put(android.provider.MediaStore.Video.Media.IS_PENDING, 1)
+        }
+        val cr = ctx.contentResolver
+        val uri = cr.insert(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v)
+        val put = if (uri == null) -1L else cr.openOutputStream(uri)?.use { o -> tmp.inputStream().use { it.copyTo(o) } } ?: -1L
+        tmp.delete()
+        if (uri != null && put == n) {
+            cr.update(uri, android.content.ContentValues().apply { put(android.provider.MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
+            Prefs.recWant = false
+            DiagLog.add("錄鏡片", "$what，拿回來了：${n / 1024} KB")
+            buzz(ctx, 0, 200, 200, 200)
+            say("錄好了，在相簿的 GlassTalk 裡")
+        } else {
+            if (uri != null) cr.delete(uri, null, null)
+            DiagLog.add("錄鏡片", "$what，拿到了可是放不進相簿（$put）")
+            buzz(ctx, 0, 900)
+            say("影片放不進相簿，我從紀錄看原因")
+        }
+    }
+
+    /** 眼鏡裡有一段三小時內錄的、還沒拿回來的影片就去拿。沒有就什麼都不做。 */
+    fun pick(ctx: Context) {
+        if (busy || since != 0L || !Prefs.recWant) return
+        busy = true
+        Thread {
+            try {
+                val r = one(ctx, "echo \$(date +%s) \$(stat -c '%Y %s' $OUT 2>/dev/null)")?.trim()?.split(" ").orEmpty()
+                val now = r.getOrNull(0)?.toLongOrNull(); val at = r.getOrNull(1)?.toLongOrNull(); val size = r.getOrNull(2)?.toLongOrNull()
+                if (now == null) { DiagLog.add("錄鏡片", "連不進眼鏡，還不能拿上次的影片"); return@Thread }
+                if (at == null || size == null || size < 100_000L || now - at > 10_800L) { Prefs.recWant = false; DiagLog.add("錄鏡片", "眼鏡裡沒有要拿的影片"); return@Thread }
+                bring(ctx, "${(now - at) / 60} 分鐘前錄的那段（${size / 1024} KB）")
+            } catch (t: Throwable) { DiagLog.add("錄鏡片", "拿上次的影片中斷：${t.javaClass.simpleName}")
             } finally { busy = false; onChange?.invoke() }
         }.start()
     }
