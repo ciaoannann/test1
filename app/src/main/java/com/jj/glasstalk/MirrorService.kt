@@ -2181,6 +2181,17 @@ class MirrorService : AccessibilityService() {
         else if (cutAt != 0L) { DiagLog.add("斷線", "「連線錯誤」不在畫面上了（${System.currentTimeMillis() - cutAt} 毫秒）"); cutAt = 0L }
     }
     private fun lineCut(k: List<Knob>) = k.any { it.name == "連線錯誤" } && k.any { it.name == "重試" }
+    /** 結束語音的那顆，只認右下角。上面那條橫條也有一個叉叉，按到它，橫條不見、語音照樣是斷的。 */
+    private fun cutKnob(k: List<Knob>) = k.filter { it.tap && ChatButton.hang(it.name) && it.y > 80 && it.x > 60 }.maxByOrNull { it.x }
+    /**
+     * 0.99.75（JJ 12-30 17:19 附圖「這個圖你也參考一下吧。如果有時候按到的話」）：不小心按到，跳出「模型」那一張（Fable、Opus、Sonnet⋯、投入程度），或「＋」的相機、照片、檔案。
+     * 這時候底下的麥克風鈕、叉叉、對話全部讀不到，喊什麼都找不到鈕。先用返回鍵收掉，裡面的選項一個都不按。
+     */
+    private fun sheetOn(k: List<Knob>): Boolean {
+        val t = k.map { it.name }
+        return t.any { it == "投入程度" } || t.any { it == "模型" } && t.any { it.startsWith("Opus") || it.startsWith("Sonnet") } || MENU_SETS.any { m -> m.all { w -> t.any { it == w } } }
+    }
+    private fun sheetNow() = !gptOn && screenOn && try { findClaudeRoot()?.let { sheetOn(knobs(it)) } == true } catch (_: Throwable) { false }
     private fun cutNow() = cutAt != 0L && !gptOn && screenOn && claudeOnScreen()
 
     private fun blindWhy(now: Long): String? {
@@ -3065,7 +3076,7 @@ class MirrorService : AccessibilityService() {
         ghostCall()
         // 0.82.0：語音沒開、小幫手在等這一句：一路做到底
         if (RestEar.on && !GlassesLink.parked) { allIn("Hey Claude"); return }
-        if (cutNow() && !GlassesLink.parked) { allIn("Hey Claude"); return }
+        if (!GlassesLink.parked && (cutNow() || sheetNow())) { allIn("Hey Claude"); return }
         // 0.99.11：手機螢幕關著、或停在鎖定畫面。12-27 19:45 JJ 關著螢幕喊了兩次，小幫手都聽到了，這裡卻沒有這一條，什麼都沒做
         if (!GlassesLink.parked && (AwayEar.on || micHold) && asleep()) { allIn("Hey Claude"); return }
         // 0.79.0：手機停在別的 App 的時候說「回 Claude」：把 Claude 叫回最前面，順便進口袋模式
@@ -3900,6 +3911,9 @@ class MirrorService : AccessibilityService() {
         var names = emptyList<String>()
         var hungAt = 0L
         var hung = 0
+        var backs = 0
+        var backAt = 0L
+        var deaf = 0L
         main.post(object : Runnable {
             override fun run() {
                 if (my != voiceJob) return
@@ -3908,8 +3922,19 @@ class MirrorService : AccessibilityService() {
                     // 0.99.74：斷線的那一通先結束掉，下面才會按「語音模式」開新的
                     val now = System.currentTimeMillis()
                     val k = if (!pressed && hung < 3) knobs(root) else emptyList()
-                    if (lineCut(k) && bottomButtons(root).second == null) {
-                        val b = hangKnob(k, true)
+                    if (!pressed && backs < 3 && now - backAt > 900L && sheetOn(if (k.isEmpty()) knobs(root) else k)) {
+                        backs++; backAt = now
+                        until = maxOf(until, now + 14_000L)
+                        DiagLog.add("口袋", "Claude 上面跳出一張選單，按返回收掉（第 $backs 次）：" + (if (performGlobalAction(GLOBAL_ACTION_BACK)) "按了" else "按不下去"))
+                        main.postDelayed(this, 600L)
+                        return
+                    }
+                    // 語音畫面在，可是沒有在通話、也沒有人在收音：橫條被他按掉了也看得出來是斷的。只有「叫 Claude 來聽」才這樣判斷，等四秒
+                    val voiceUp = !pressed && voiceScreen(root)
+                    if (voiceUp && callAt != 0L && !callPlain && !callActive() && !someoneRecording()) { if (deaf == 0L) deaf = now } else deaf = 0L
+                    val dead = lineCut(k) || deaf != 0L && now - deaf > 4_000L
+                    if (!pressed && hung < 3 && dead && bottomButtons(root).second == null) {
+                        val b = cutKnob(k)
                         if (b != null && now - hungAt > 1_800L) {
                             hung++; hungAt = now
                             until = now + 14_000L
@@ -3919,6 +3944,7 @@ class MirrorService : AccessibilityService() {
                         main.postDelayed(this, 400L)
                         return
                     }
+                    if (deaf != 0L && hung < 3) { main.postDelayed(this, 400L); return }
                     if (voiceScreen(root)) {
                         DiagLog.add("口袋", if (pressed) "語音開好了，進口袋模式" else "語音本來就開著，進口袋模式")
                         if (callAt != 0L) callVoiceAt = System.currentTimeMillis()
