@@ -35,12 +35,15 @@ object CoverLook {
     }
 
     /** 最上面幾層視窗的名字（只有零件的名字，沒有上面的字）。 */
-    fun windows() {
+    fun windows(done: ((Boolean) -> Unit)? = null) {
         Thread {
             val top = root("dumpsys window windows | grep -E '^ *Window #' | head -9")
             val focus = root("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | head -3")
             DiagLog.add("擋住", "最上面幾層：" + top.lines().joinToString("；") { it.trim().replace(Regex("Window\\{[0-9a-f]+ "), "{") }.take(900))
             DiagLog.add("擋住", "現在的焦點：" + focus.lines().joinToString("；") { it.trim() }.take(300))
+            // 0.99.72：那一層叫 ScreenOnProximitySensorGuide，就是小米的防誤觸（12-30 16:25 起五次都是它）
+            val guard = (top + focus).contains("ScreenOnProximitySensorGuide")
+            if (done != null) Handler(Looper.getMainLooper()).post { done(guard) }
         }.start()
     }
 

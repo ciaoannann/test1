@@ -2360,18 +2360,21 @@ class MirrorService : AccessibilityService() {
                     if (cover == 0L && t - from > 2_500L) {
                         cover = t
                         until = from + 120_000L
-                        CoverLook.windows()
+                        // 0.99.72：看那一層的名字，不看上緣那個感應器。12-30 16:25 到 16:42 五次都蓋著，感應器卻說「沒有被遮住」
+                        CoverLook.windows { guard ->
+                            if (callAt != 0L && gone == 0L) {
+                                callLong = true
+                                callCover = System.currentTimeMillis()
+                                callTop = if (guard) "手機被蓋住了" else "手機停在系統的畫面"
+                                callBig = if (guard) "從口袋拿出來一下" else "看一下手機"
+                            }
+                        }
                         CoverLook.near(this@MirrorService) { near ->
                             DiagLog.add("擋住", "叫了 Claude，被系統的畫面蓋住。手機上緣：" + (if (near == true) "被遮住（像在口袋裡或蓋著）" else if (near == false) "沒有被遮住" else "問不到"))
-                            if (callAt != 0L) {
-                                callLong = true
-                                callTop = if (near == true) "手機被蓋住了" else "手機停在系統的畫面"
-                                callBig = if (near == true) "從口袋拿出來一下" else "看一下手機"
-                            }
                         }
                     }
                 } else if (cover != 0L) {
-                    if (gone == 0L) { gone = t; until = minOf(until, t + 6_000L); if (callAt != 0L) { callBig = ""; callTop = "好了，接著做" }; DiagLog.add("擋住", "系統那一層讓開了（擋了 ${t - from} 毫秒）") }
+                    if (gone == 0L) { gone = t; until = minOf(until, t + 6_000L); if (callAt != 0L) { callBig = ""; callCover = 0L; callTop = "好了，接著做" }; DiagLog.add("擋住", "系統那一層讓開了（擋了 ${t - from} 毫秒）") }
                 }
                 if (!told && System.currentTimeMillis() - from > 8_000L) { told = true; DiagLog.add("口袋", "叫了 Claude，8 秒還沒看到，繼續等。擋在前面的：" + coverText()) }
                 if (claudeOnScreen()) { main.postDelayed({ if (claudeOnScreen()) { if (then != null) then() else enterPocket() } }, 700L); return }
@@ -2931,6 +2934,7 @@ class MirrorService : AccessibilityService() {
     private var callVoiceAt = 0L
     private var callN = 0
     private var callLong = false         // 被系統的畫面蓋住，可以等久一點
+    private var callCover = 0L           // 什麼時候開始提醒「從口袋拿出來」
     private var callBig = ""             // 不是空的就換掉「正在呼叫 誰」那一行
     private var callFront = false        // 點三下回來：要等 Claude 真的在最前面才算接上（語音本來就開著、手機停在別的 App 的時候）
 
@@ -2941,7 +2945,7 @@ class MirrorService : AccessibilityService() {
         main.removeCallbacks(callTick)
         if (callShown == 0L) callN = 0
         callAt = now; callTop = top; callWho = who; callPlain = plain
-        callJob = -1; callWas = voiceJob; callHid = false; callBusy = false; callVoiceAt = 0L; callFront = false; callLong = false; callBig = ""
+        callJob = -1; callWas = voiceJob; callHid = false; callBusy = false; callVoiceAt = 0L; callFront = false; callLong = false; callBig = ""; callCover = 0L
         main.postDelayed(callTick, 250L)      // 本來就接著的，馬上就是「我在聽」，不用閃一下這一頁
     }
 
@@ -2977,6 +2981,8 @@ class MirrorService : AccessibilityService() {
             else if (callHears() && age > 2_500L) { callStop("接上了"); return }      // 平常是 ghostTick 先換成「我在聽」，這裡是保險
             if (callVoiceAt != 0L && now - callVoiceAt > 12_000L) { if (callPlain) callStop("語音開了") else callFail("語音開了，麥克風沒開"); return }
             val most = if (callBusy) 185_000L else if (callLong) 140_000L else if (callWho == "ChatGPT") 90_000L else if (callJob == callWas) 27_000L else 70_000L
+            // 語音開著就能講話，提醒 15 秒就好，不要一直佔著鏡片；bringClaude 自己會繼續等，一讓開就進口袋模式
+            if (callCover != 0L && now - callCover > 15_000L && claudeHears()) { callStop("提醒過了，還蓋著"); return }
             if (age > most) { callFail("等太久了，再喊一次"); return }
             if (GlassesLink.noticeLive()) {
                 if (callShown != 0L && !callHid) HelperLink.ghost(false)
@@ -3031,6 +3037,9 @@ class MirrorService : AccessibilityService() {
     private fun voiceBack() {
         val now = System.currentTimeMillis()
         callStart("聽到了", "Claude")
+        // 0.99.72（JJ 12-30 16:32「我剛剛把手機拿出來，你才跳口袋模式」、16:43「但是他沒有回，哦，有回來了」）：
+        // 語音本來就開著、Claude 不在最前面的時候，以前馬上寫「我在聽」，其實畫面還沒回來。現在等 Claude 真的在最前面才算接上（跟點三下回來一樣）
+        if (!screenOn || !claudeOnScreen()) callFront = true
         if (gptOn) { ghostCall(); gptLeave("Hey Claude"); return }
         // 0.99.30：12-28 13:22 喊了兩次都叫回來了，麥克風卻還關著（他自己用手關的）
         if (!GlassesLink.parked) ownMic("Hey Claude")
