@@ -2384,10 +2384,37 @@ class MirrorService : AccessibilityService() {
         // 0.99.71：被系統那一層蓋住的時候最多等兩分鐘，它一讓開就接著做（12-30 14:35:36 拿起手機 Claude 就在那裡，可是我們 25 秒就放棄了，要再喊一次）
         var cover = 0L
         var gone = 0L
+        // 0.99.79：叫 Claude 的路上手機螢幕又暗掉（12-31 16:29:08，鎖剛過去兩秒就暗了），以前就在那裡乾等 25 秒。
+        // 現在再叫亮一次、不用密碼就滑開、再叫一次 Claude。只做一次：又暗掉就是他自己按的，不跟他搶
+        val pm = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
+        var litAt = 0L
+        var slid = 0
+        var slidAt = 0L
+        var again = false
         main.postDelayed(object : Runnable {
             override fun run() {
                 if (pocket && pocketView != null || GlassesLink.parked) return
                 val t = System.currentTimeMillis()
+                if (litAt == 0L) {
+                    if (!pm.isInteractive) {
+                        litAt = t; until = maxOf(until, t + 12_000L)
+                        DiagLog.add("口袋", "叫 Claude 的路上手機螢幕暗掉了：再叫亮一次")
+                        lightUp(pm)
+                    }
+                } else if (!again && pm.isInteractive && t - litAt > 700L) {
+                    if (km.isKeyguardLocked) {
+                        if (!km.isDeviceLocked && slid < 3 && t - slidAt > 2_000L) { slid++; slidAt = t; PhoneLook.slideOpen(if (slid == 1) null else screenSize()) }
+                    } else {
+                        again = true
+                        if (!claudeOnScreen()) try {
+                            packageManager.getLaunchIntentForPackage(if (gptOn) GPT_PKG else "com.anthropic.claude")?.let {
+                                startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+                                DiagLog.add("口袋", "螢幕亮回來了，再叫一次")
+                            }
+                        } catch (e: Throwable) { DiagLog.error("口袋", "再叫一次沒成", e) }
+                    }
+                }
                 val sys = try { rootInActiveWindow?.packageName?.toString() == "android" } catch (_: Throwable) { false }
                 if (sys) {
                     gone = 0L
@@ -3222,15 +3249,16 @@ class MirrorService : AccessibilityService() {
         val km = getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
         val dark = !pm.isInteractive
         DiagLog.add("口袋", "「$how」：開始做（螢幕=" + (if (dark) "暗" else "亮") + " 鎖著=" + km.isKeyguardLocked + " 要密碼=" + km.isDeviceLocked + " Claude在前面=" + claudeOnScreen() + " 聲音模式=" + AudioSnap.modeName(audioMode()) + "）")
-        if (dark) try {
-            @Suppress("DEPRECATION")
-            pm.newWakeLock(android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK or android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP, "glasstalk:voice").acquire(8_000L)
-        } catch (t: Throwable) { DiagLog.error("口袋", "叫不亮手機螢幕", t) }
+        if (dark) lightUp(pm)
         val from = System.currentTimeMillis()
-        val until = from + 30_000L
+        var until = from + 30_000L
         var told = false
         var slid = 0
         var slidAt = 0L
+        // 0.99.79：等指紋的時候螢幕會自己暗掉（12-31 16:28:55）。暗著滑沒有用，先叫亮再滑
+        var lit = 0
+        var litAt = 0L
+        var free = false
         main.postDelayed(object : Runnable {
             override fun run() {
                 if (my != voiceJob) return
@@ -3238,7 +3266,16 @@ class MirrorService : AccessibilityService() {
                 if (km.isKeyguardLocked) {
                     // 0.99.10（JJ 12-27 19:39「可以啊」）：連著眼鏡、不用密碼的時候，只差往上滑那一下，替他滑開。要密碼的一律不碰，等他按指紋
                     if (!km.isDeviceLocked) {
-                        if (slid < 3 && now - slidAt > 2_000L) { slid++; slidAt = now; PhoneLook.slideOpen(if (slid == 1) null else screenSize()) }
+                        if (!free) { free = true; until = maxOf(until, now + 10_000L) }
+                        if (!pm.isInteractive) {
+                            if (lit < 2 && now - litAt > 2_500L) {
+                                lit++; litAt = now
+                                DiagLog.add("解鎖", "不用密碼了，可是螢幕暗著：先叫亮再滑（第 $lit 次）")
+                                lightUp(pm)
+                            }
+                        } else if (now - litAt < 700L) {
+                            // 剛叫亮，等它真的亮起來
+                        } else if (slid < 3 && now - slidAt > 2_000L) { slid++; slidAt = now; PhoneLook.slideOpen(if (slid == 1) null else screenSize()) }
                     } else if (!told) {
                         told = true
                         // 0.95.0（JJ 12-27 16:23「手機鎖了，叫我去解鎖。那沒有鎖的話，不用提示的」）：要密碼才算鎖了；鏡片寫一句，解開就收掉
@@ -3253,6 +3290,14 @@ class MirrorService : AccessibilityService() {
                 then()
             }
         }, if (dark) 900L else 100L)
+    }
+
+    /** 把手機螢幕叫亮，撐八秒。 */
+    private fun lightUp(pm: android.os.PowerManager) {
+        try {
+            @Suppress("DEPRECATION")
+            pm.newWakeLock(android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK or android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP, "glasstalk:voice").acquire(8_000L)
+        } catch (t: Throwable) { DiagLog.error("口袋", "叫不亮手機螢幕", t) }
     }
 
     private fun screenSize(): IntArray {
