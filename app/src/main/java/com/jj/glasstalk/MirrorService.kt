@@ -3390,6 +3390,7 @@ class MirrorService : AccessibilityService() {
         var pressedAt = 0L
         var title = ""
         var last = emptyList<Knob>()
+        val tab = TabBack()
         fun step(n: Int, s: String) { DiagLog.add("新對話", s + "（這步 ${System.currentTimeMillis() - at} 毫秒）"); stage = n; at = System.currentTimeMillis(); hits = 0; pressedAt = 0L }
         fun fail(s: String) {
             DiagLog.add("新對話", "停在第 ${stage + 1} 步：$s。畫面上的鈕：" + knobText(last))
@@ -3401,6 +3402,7 @@ class MirrorService : AccessibilityService() {
                 val now = System.currentTimeMillis()
                 val root = findClaudeRoot()
                 if (root != null) try {
+                    if (stage == 0 && hits == 0 && backToChat(root, tab)) { at = now; main.postDelayed(this, 300L); return }
                     val k = knobs(root); last = k
                     val can = now - pressedAt > 1_800L && hits < 3
                     when (stage) {
@@ -3964,7 +3966,59 @@ class MirrorService : AccessibilityService() {
         return names to hit
     }
 
+    // ── 0.99.80：Claude 停在別的分頁（JJ 01-01 19:30「下方有 CODE 這個選項⋯我說嘿克勞德的時候，那你記得把它移回對話左邊這邊」）──
+    // 01-01 19:28:22 那次：等的時候換到 Code 那一頁，那一頁也有「語音模式」，就按在那裡，14 秒沒開起來，喊了一百秒都沒接上。
+    // 最下面那排：現在停在哪一頁，那一顆就不能按；別的三顆可以按。所以「對話」可以按＝現在不在對話那一頁。
+    // 分頁切過去以後，舊的樣子會在系統裡留幾秒（19:28:43 那一筆），所以要先丟掉舊的重讀，連看兩次都一樣才按。最多按兩次，不行就照以前的做法。
+    private class TabBack { var first = true; var seenAt = 0L; var hits = 0; var at = 0L; var said = false }
+    private val CHAT_TAB = setOf("對話", "聊天", "Chat", "Chats")
+    private val OTHER_TABS = setOf("專案", "Code", "成品", "Projects", "Artifacts")
+
+    private fun canPress(n: AccessibilityNodeInfo): Boolean {
+        for (x in listOf(n, try { n.parent } catch (_: Throwable) { null })) {
+            if (x == null) continue
+            if (!(try { x.refresh() } catch (_: Throwable) { false })) continue
+            if (x.isSelected) return false
+            if (x.isClickable) return true
+        }
+        return false
+    }
+
+    /** 不在對話那一頁的時候，回傳最下面的「對話」那顆；已經在對話、或看不到那一排，就是 null。 */
+    private fun chatTab(k: List<Knob>): Knob? {
+        val b = k.firstOrNull { it.y >= 88 && it.x < 35 && it.tap && it.name in CHAT_TAB } ?: return null
+        val side = k.filter { it.name in OTHER_TABS && it.x > b.x && kotlin.math.abs(it.y - b.y) <= 3 }.map { it.name }.toSet()
+        return if (side.size >= 2 && canPress(b.n)) b else null
+    }
+
+    /** 回 true＝正在換回對話那一頁，這一輪先不要做別的。 */
+    private fun backToChat(root: AccessibilityNodeInfo, t: TabBack): Boolean {
+        if (gptOn || t.hits >= 2 && System.currentTimeMillis() - t.at > 900L) return false
+        val now = System.currentTimeMillis()
+        if (t.hits > 0 && now - t.at < 900L) return true
+        return try {
+            val fresh = t.first || t.seenAt != 0L || t.hits > 0
+            t.first = false
+            if (fresh && Build.VERSION.SDK_INT >= 33) try { clearCache() } catch (_: Throwable) {}
+            val k = knobs((if (fresh) findClaudeRoot() else null) ?: root)
+            val b = chatTab(k)
+            if (b == null) {
+                t.seenAt = 0L
+                if (t.hits > 0 && !t.said) { t.said = true; DiagLog.add("分頁", "回到「對話」那一頁了（${now - t.at} 毫秒）") }
+                false
+            } else if (t.seenAt == 0L) { t.seenAt = now; true }
+            else if (now - t.seenAt < 250L) true
+            else {
+                t.hits++; t.at = now; t.seenAt = 0L
+                val on = k.firstOrNull { it.name in OTHER_TABS && !it.tap && kotlin.math.abs(it.y - b.y) <= 3 }?.name ?: "不知道哪一頁"
+                DiagLog.add("分頁", "Claude 停在「$on」那一頁，按最下面的「${b.name}」@${b.x},${b.y}（第 ${t.hits} 次）：" + (if (clickUp(b.n)) "按下去了" else "按不下去"))
+                true
+            }
+        } catch (e: Throwable) { DiagLog.error("分頁", "看分頁的時候出錯", e); t.hits = 2; false }
+    }
+
     private fun pressVoice(my: Int) {
+        val tab = TabBack()
         val from = System.currentTimeMillis()
         var until = from + 14_000L
         var busy = false
@@ -3980,6 +4034,7 @@ class MirrorService : AccessibilityService() {
                 if (my != voiceJob) return
                 val root = findClaudeRoot()
                 if (root != null) {
+                    if (!pressed && backToChat(root, tab)) { until = maxOf(until, System.currentTimeMillis() + 14_000L); main.postDelayed(this, 300L); return }
                     // 0.99.74：斷線的那一通先結束掉，下面才會按「語音模式」開新的
                     val now = System.currentTimeMillis()
                     val k = if (!pressed && hung < 3) knobs(root) else emptyList()
