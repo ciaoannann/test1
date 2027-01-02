@@ -3760,7 +3760,46 @@ class MirrorService : AccessibilityService() {
         return spots(k.filter { it.y > 92 && it.x in 64..78 }).singleOrNull()?.takeIf { it.name.isEmpty() }
     }
 
+    /**
+     * 通話中右上角那一排（JJ 01-02 16:33 的截圖）：由上往下是掛斷（90,8）、麥克風（90,13）、放大（90,18）。
+     * 沒有通話的時候，右上角是橫的兩顆（電話 78、禮物 89），下面沒有東西，所以要上下真的有兩顆以上才算。
+     */
+    private fun musePill(k: List<Knob>): List<Knob> {
+        val col = spots(k.filter { it.x in 84..97 && it.y in 5..22 }).sortedBy { it.y }
+        return if (col.size in 2..3 && col[0].y <= 11 && col[1].y in 11..16) col else emptyList()
+    }
     private fun museHangKnob(k: List<Knob>): Knob? = k.filter { ChatButton.hangUp(it.name) }.maxByOrNull { (if (it.button) 2 else 0) + (if (it.tap) 1 else 0) }
+        ?: musePill(k).firstOrNull()?.takeIf { it.name.isEmpty() && audioMode() == AudioManager.MODE_IN_COMMUNICATION }
+
+    private var museMic = ""
+    private var museDownAt = 0L
+    private var museSaw = ""            // 這一通看到的鈕，結束的時候再寫一次（紀錄太長，前面的會被切掉）
+    /**
+     * 0.99.84（JJ 01-02 16:37「改的話，才跟這裡是一樣的吧？如果是，那就改」）：通話中每秒看一次。
+     * 麥克風：在右上角。名字或狀態看得出來是關著，鏡片就照畫，說「收音」會幫他按開；看不出來就當作開著，不亂按。
+     * 往下的箭頭：沒有停在最底的時候才有，口袋模式才幫他按（手機在他手上就不跟他搶）。
+     */
+    private fun museLook(k: List<Knob>, now: Long) {
+        val pill = musePill(k)
+        val m = k.firstOrNull { it.button && it.name.length <= 12 && (it.x > 80 && it.y < 30 || it.y > 50 && it.y < 84) && Regex("麥克風|靜音|microphone|mute|\\bmic\\b", RegexOption.IGNORE_CASE).containsMatchIn(it.name) } ?: pill.getOrNull(1)
+        if (m != null) {
+            val st = if (Build.VERSION.SDK_INT >= 30) m.n.stateDescription?.toString()?.trim().orEmpty().take(10) else ""
+            val saw = "「${m.name.take(12).ifEmpty { "沒名字" }}」狀態=${st.ifEmpty { "沒有" }} 勾選=${if (m.n.isCheckable) m.n.isChecked.toString() else "不是"} 選取=${m.n.isSelected}"
+            val known = m.name.isNotEmpty() || st.isNotEmpty()
+            val off = ChatButton.mutedName(m.name) || ChatButton.mutedName(st) || Regex("^(靜音|禁音|關閉|已關閉|off|muted)$", RegexOption.IGNORE_CASE).matches(st) ||
+                m.n.isCheckable && m.n.isChecked && Regex("^(靜音|mute)$", RegexOption.IGNORE_CASE).matches(m.name)
+            if (saw != museMic) { museMic = saw; museSaw = (museSaw + " 麥克風" + saw + "@${m.x},${m.y}").takeLast(900); DiagLog.add(pal.name, "它的麥克風鈕 $saw @${m.x},${m.y}，當作" + (if (off) "關著" else if (known) "開著" else "開著（看不出來）")) }
+            MicTruth.seen(now, !off, sysMuted)
+            if (!off) gptWantOn = false
+            else if (gptWantOn && !sysMuted && !micHold && !GlassesLink.parked && now - gptBtnAt > 1_800L) { gptBtnAt = now; DiagLog.add("麥克風", "Muse 自己那顆關著，按開：" + press(k, m)) }
+        }
+        gptMic()
+        if (pocketView == null || now - museDownAt < 4_000L) return
+        val w = screenSize()[0].coerceAtLeast(1); val r = android.graphics.Rect()
+        val down = k.firstOrNull { it.tap && it.x in 46..54 && it.y in 74..86 && it.name.length <= 12 && run { it.n.getBoundsInScreen(r); r.width() * 100 / w <= 16 } } ?: return
+        museDownAt = now
+        DiagLog.add(pal.name, "沒有停在最底，按往下的箭頭「${if (down.button) down.name.take(12) else ""}」@${down.x},${down.y}：" + (if (clickUp(down.n)) "按下去了" else "按不下去"))
+    }
 
     /** 在 Muse 裡說「開新對話」。 */
     private fun museChat(back: Boolean) {
@@ -3804,7 +3843,7 @@ class MirrorService : AccessibilityService() {
                 if (Build.VERSION.SDK_INT >= 33) try { clearCache() } catch (_: Throwable) {}
                 val root = findClaudeRoot()
                 // 第一次打電話，手機會問要不要給 Muse 麥克風：那個要他自己按，我們不按
-                if (!asked && stage == 1 && hits > 0 && lastForeground.contains("permissioncontroller")) {
+                if (!asked && stage == 1 && hits > 0 && (lastForeground.contains("permissioncontroller") || lastForeground == "com.lbe.security.miui")) {
                     asked = true; at = now
                     DiagLog.add("Muse", "手機在問要不要給 Muse 權限，等他自己按")
                     chatNote("Muse 要用麥克風", "手機上在問，請你自己按", 20_000L)
@@ -3833,7 +3872,8 @@ class MirrorService : AccessibilityService() {
                             else if (now - at > 6_000L) { fail("找不到電話的鈕"); return }
                         }
                         2 -> if (now - at > 1_800L) {
-                            DiagLog.add("Muse", "2 通話中，畫面上的鈕：" + gptText(k)); gptDump(root, "2")
+                            val seen = gptText(k); museSaw = "通話中的鈕：$seen"; museMic = ""
+                            DiagLog.add("Muse", "2 通話中，畫面上的鈕：$seen"); gptDump(root, "2")
                             gptReady = true; gptVoiceAt = now; musePrime = true; museQuiet = true
                             val lens = GlassesLink.linkReady
                             if (pocketView == null && lens) enterPocket()
@@ -3888,15 +3928,16 @@ class MirrorService : AccessibilityService() {
         val root = findClaudeRoot() ?: return
         val k = knobs(root, 110)
         // ChatGPT 自己那顆麥克風鈕。開著的時候叫「關閉麥克風」（12-29 量到），關著的時候叫什麼還沒看過，所以「有麥克風、不是關閉開頭」就當作關著
-        k.firstOrNull { it.button && (if (isMuse) it.y > 50 && it.name.length <= 12 else it.y > 85 && it.x in 55..86) && (it.name.contains("麥克風") || it.name.contains("靜音") || it.name.contains("microphone", true) || it.name.contains("mute", true)) }?.let { m ->
+        if (isMuse) { museLook(k, now); return }
+        k.firstOrNull { it.button && (if (isMuse) false else it.y > 85 && it.x in 55..86) && (it.name.contains("麥克風") || it.name.contains("靜音") || it.name.contains("microphone", true) || it.name.contains("mute", true)) }?.let { m ->
             val n = m.name.lowercase()
-            val on = if (isMuse) !ChatButton.mutedName(n) else n.startsWith("關閉") || n == "靜音" || n.startsWith("mute") || n.startsWith("turn off")
+            val on = n.startsWith("關閉") || n == "靜音" || n.startsWith("mute") || n.startsWith("turn off")
             if (m.name != gptMicName) { gptMicName = m.name; DiagLog.add(pal.name, "它的麥克風鈕現在叫「${m.name.take(14)}」，當作" + (if (on) "開著" else "關著")) }
             MicTruth.seen(now, on, sysMuted)
             if (on) gptWantOn = false
             else if (gptWantOn && !sysMuted && !micHold && !GlassesLink.parked && now - gptBtnAt > 1_800L) { gptBtnAt = now; DiagLog.add("麥克風", "${pal.name} 自己那顆關著，按開：" + press(k, m)) }
             gptMic()
-        } ?: run { if (isMuse) gptMic() }
+        }
         val ball = ballKnob(k) ?: return
         if (ball.y >= 65) { if (ballTry > 0) DiagLog.add(pal.name, "球球下去了（直 ${ball.y}）"); ballTry = 0; ballFree = true; return }
         if (pocketView == null && (ballFree || ballTry >= 2)) return          // 手機在他手上：弄好一次就不跟他搶
@@ -3928,13 +3969,13 @@ class MirrorService : AccessibilityService() {
         val k = knobs(root, 110)
         if (p === MUSE) {
             // 要真的看到它掛斷的鈕才算。認不出來就記一次鈕的名字（還沒看過它通話的畫面），不動
-            if (k.none { ChatButton.hangUp(it.name) }) {
+            if (museHangKnob(k) == null) {
                 if (System.currentTimeMillis() - museSeenAt > 120_000L) { museSeenAt = System.currentTimeMillis(); val old = pal; pal = p; DiagLog.add(p.name, "手機在通話、Muse 在最前面，可是沒看到掛斷的鈕。畫面上的鈕：" + gptText(k)); pal = old }
                 return
             }
         } else if (ballKnob(k) == null && k.none { it.button && it.y > 85 && it.name.contains("麥克風") }) return
         pal = p
-        if (isMuse) { musePrime = true; museQuiet = true }
+        if (isMuse) { musePrime = true; museQuiet = true; museSaw = "你自己開的，通話中的鈕：" + gptText(k); museMic = ""; DiagLog.add("Muse", museSaw) }
         gptOn = true; gptReady = true; gptVoiceAt = System.currentTimeMillis(); gptGone = 0L; gptShapes = 0; gptShape = ""; gptMine = ""; gptLinger = 0L
         gptWantOn = false; gptMicName = ""; MicTruth.noVoice()
         ballTry = 0; ballAt = 0L; ballFree = true        // 他自己在看畫面，球球先不動；進口袋模式才弄下去
@@ -3991,6 +4032,7 @@ class MirrorService : AccessibilityService() {
 
     private fun gptEnd(why: String) {
         if (!gptOn) return
+        if (isMuse && museSaw.isNotEmpty()) { DiagLog.add("Muse", "這一通看到的：$museSaw"); museSaw = "" }
         gptOn = false; gptReady = false; gptGone = 0L
         gptWatch(false)
         // 0.99.64：離開了就把我們關的還回去，不可以把整支手機的麥克風留在關著
@@ -4071,13 +4113,19 @@ class MirrorService : AccessibilityService() {
         if (gptReady && sig != gptShape && gptShapes < 40) { gptShape = sig; gptShapes++; DiagLog.add(pal.name, "字在哪裡（上緣,左-右 都是百分之幾:幾個字）：$shape") }
         if (!gptReady) return
         val blocks = ArrayList<Transcript.Block>()
+        var lastLeft = -1
         for (x in out) {
             // 0.99.60：整段都被標題列蓋住的才不看。以前看上緣，回答一長、上緣捲出畫面，整段就不見了（12-29 11:28 量到新的字是從最上面往下排）
             if (x.low < h * 13 / 100 || x.top > h * 86 / 100) continue             // 標題列跟最下面那排
             val t = TextChunker.clean(x.t).trim()
             if (t.isEmpty() || GPT_SKIP.matches(t) || isMuse && MUSE_SKIP.matches(t)) continue
             if (x.l <= w * 2 / 100 && x.r >= w * 98 / 100) continue             // 整排寬的是它系統的一行字（12-29 19:28 量到 0-100），真的回答左邊從 3、4 開始
-            val user = x.l >= w * 17 / 100 && x.r >= w * 84 / 100
+            // 0.99.84：Muse 的泡泡比較寬。01-02 16:30:23 他講到第 16 個字、換行以後，就從「你」變成 Muse 講的。
+            // 截圖量到：他的字左邊最少 15、右邊到 92；Muse 的字左邊 8、右邊最多 85
+            val user = if (isMuse) x.l >= w * 10 / 100 && x.r >= w * 88 / 100 else x.l >= w * 17 / 100 && x.r >= w * 84 / 100
+            // 檔案卡片最下面那兩行（檔名、MD）不是它講的話，不放到鏡片上
+            if (isMuse && !user && MUSE_FILE.matches(t)) { if (lastLeft == x.l && blocks.isNotEmpty() && !blocks.last().user) blocks.removeAt(blocks.size - 1); continue }
+            lastLeft = x.l
             if (t.length < 2 && !user) continue
             if (!user && x.l > w * 45 / 100) continue
             if (blocks.lastOrNull()?.text == t) continue
@@ -4112,6 +4160,7 @@ class MirrorService : AccessibilityService() {
         if (end > h * 78 / 100 && System.currentTimeMillis() - gptLowAt > 20_000L) { gptLowAt = System.currentTimeMillis(); DiagLog.add(pal.name, "最後一段的下緣在直 ${end * 100 / h}，可能有字在畫面外面") }
         showBubble()            // JJ 12-29 21:02「在 ChatGPT 畫面沒有口袋的按鈕可以按」
     }
+    private val MUSE_FILE = Regex("^(MD|PDF|DOCX?|XLSX?|PPTX?|CSV|TXT|HTML?|JSON|PNG|JPE?G|ZIP)$")
     private val MUSE_SKIP = Regex("^(Muse|訊息|Message|(上午|下午|昨天|今天|星期.|週.).{0,12}|\\d{1,2}:\\d{2}.{0,4}|(正在)?(聆聽|連線|連接|撥號|通話)中?.{0,4}|點一下.*|輕觸.*|(語音)?通話已?(結束|開始).*)$", RegexOption.IGNORE_CASE)
     private val GPT_SKIP = Regex("^(詢問任何問題|詢問 ChatGPT|傳訊息給 ChatGPT|ChatGPT.*(可能會|可能会)出錯.*|ChatGPT can make mistakes.*|Ask anything|Message ChatGPT|ChatGPT|處理中.{0,3}|思考中.{0,3}|搜尋中.{0,3}|正在(搜尋|思考|處理).{0,6}|正在聆聽.*|正在連線.*|開始說話.*|點一下.*|Listening.*|Connecting.*|Start (talking|speaking).*|Tap to.*)$", RegexOption.IGNORE_CASE)
 
