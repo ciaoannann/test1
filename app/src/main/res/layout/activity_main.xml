@@ -104,6 +104,12 @@
         android:text="Claude 講話的聲音" />
 
     <Button
+        android:id="@+id/btn_own"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="測試：只收我的聲音（約 35 秒）" />
+
+    <Button
         android:id="@+id/btn_ear"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

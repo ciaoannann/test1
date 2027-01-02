@@ -417,6 +417,23 @@ object GlassesLink {
         }
     }
 
+    /** 0.99.81：開或關 Rokid 官方那條眼鏡收音（只給 [OwnVoice] 的測試用）。回一句話說結果。不要在主執行緒叫。 */
+    fun ownAudio(cb: com.rokid.sprite.aiapp.externalapp.IAudioStreamCallback, on: Boolean): String {
+        val svc = service ?: return "和 Hi Rokid 沒有連著"
+        return try {
+            if (on) {
+                val was = svc.isAudioStreaming()
+                val r = svc.registerAudioCallback(cb)
+                val s = svc.startAudioStream(1)      // 1＝沒壓縮的聲音（PCM）
+                "本來就開著=$was 登記=$r 開始=$s"
+            } else {
+                val s = svc.stopAudioStream()
+                val r = svc.unregisterAudioCallback(cb)
+                "停止=$s 取消登記=$r 還開著=${svc.isAudioStreaming()}"
+            }
+        } catch (t: Throwable) { "出錯：${t.javaClass.simpleName} ${t.message ?: ""}" }
+    }
+
     private fun queryDeviceConnected(): Boolean {
         val svc = service ?: return false
         return try {

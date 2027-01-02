@@ -79,6 +79,12 @@ class MainActivity : Activity() {
         }
         findViewById<Button>(R.id.btn_teach).setOnClickListener { tapped("讓 Claude 看懂畫面"); onTeachClicked() }
         findViewById<Button>(R.id.btn_photo).setOnClickListener { tapped("把最新的 Rokid 照片帶進通話"); onPhotoClicked() }
+        findViewById<Button>(R.id.btn_own).let { b ->
+            val label = b.text
+            val tick = object : Runnable { override fun run() { val n = OwnVoice.now; b.text = n ?: label; b.isEnabled = n == null; if (n != null) b.postDelayed(this, 250L) } }
+            b.setOnClickListener { tapped("測試只收我的聲音"); val no = OwnVoice.start(this); if (no != null) toast("現在不能測：$no") else tick.run() }
+            tick.run()
+        }
         findViewById<Button>(R.id.btn_ear).setOnClickListener { tapped("小幫手聽力"); startActivity(Intent(this, TeachActivity::class.java)) }
         findViewById<Button>(R.id.btn_loud).let { b ->
             fun face() { b.text = "Claude 講話的聲音：${ClaudeLoud.NAMES[Prefs.claudeLoud]}" }
