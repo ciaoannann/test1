@@ -27,13 +27,14 @@ object LensVoice {
     /** 0.99.15：聽到「Hey Claude」，已經在口袋模式也會叫（鏡片跳小幽靈用）。 */
     var onHey: (() -> Unit)? = null
 
-    enum class Cmd { SHOW, HIDE, LEAVE, MUTE, POCKET, PAIR, MESSENGER, REC_ON, REC_OFF, HEY, MSG_ASK, TRAIN, NEW_CHAT, BACK_CHAT, GPT }
+    enum class Cmd { SHOW, HIDE, LEAVE, MUTE, POCKET, PAIR, MESSENGER, REC_ON, REC_OFF, HEY, MSG_ASK, TRAIN, NEW_CHAT, BACK_CHAT, GPT, MUSE }
 
     /** 0.99.20：說「練習口令」「練習收音」，見 EarTeach.startVoice。null＝全部。 */
     var onTrain: ((String?) -> Unit)? = null
     /** 0.99.53：true＝回上一個，false＝開新的 */
     var onChat: ((Boolean) -> Unit)? = null
     var onGpt: (() -> Unit)? = null
+    var onMuse: (() -> Unit)? = null
     private var cmdText = ""      // 剛認到的那一句原本的字，「練習…」要看後面是哪一句
 
     /** 0.99.0：只說「傳訊息」，見 MsgDraft.ask。 */
@@ -85,7 +86,7 @@ object LensVoice {
     private val TRAIN_ONE = listOf(
         "recoff" to "(停止|結束)(錄|录)?" + WHAT, "recon" to "錄" + WHAT, "show" to "(顯示|打開)" + WHAT, "hide" to "(關掉|關閉|收掉)" + WHAT,
         "leave" to "(去|到)?" + ROKID + "(的)?(那邊|這邊)?", "hey" to "(hey|hi|嘿|嗨|黑|可以)?(claude|cloud|clout|克勞德)", "mute" to "(靜音|禁音|淨音)", "rec" to "(收音|搜音)",
-        "gpt" to "(打開|開|hey|hi|嘿|嗨|黑)?(chat)?[gj][pb]t", "newchat" to "(開|新增)?(新|心)(的)?[對对][話话]", "backchat" to "回上一?個[對对][話话]",
+        "muse" to "(打開|開|hey|hi|嘿|嗨|黑)?(muse|musi|繆斯|缪斯|繆思|缪思)", "gpt" to "(打開|開|hey|hi|嘿|嗨|黑)?(chat)?[gj][pb]t", "newchat" to "(開|新增)?(新|心)(的)?[對对][話话]", "backchat" to "回上一?個[對对][話话]",
         "pocket" to "(進|進入)?" + KD + "(模式)?", "msgq" to "(傳|传)(訊息|讯息|信息)", "send" to "(送出|上圖|上图)", "nosend" to "不要", "msgr" to "(打開)?(messenger|messager)",
         "look" to "我?(現|现)在看到的?(這|这)?是什(麼|么)", "pair" to "配對眼(鏡|睛)").map { it.first to Regex(TPRE + "(現在|现在)?(開始|再)?練習(一下|一次)?" + it.second + END) }
 
@@ -97,6 +98,10 @@ object LensVoice {
 
     // 0.99.55（JJ 12-29 09:13「我想要你去點開 Chat GPT，開一個新對話，然後點語音，跟他通話之後顯示字幕，就像我們這裡一樣」）
     private val GPT = Regex(PRE + "(打開|開啟|開|叫|叫出來?|找|切到|換到|換成|去|hey|hi|嘿|嗨|黑|嗐)(一下)?(chat|cha|char)?[gj][pb]t" + "(那邊|出來|講話|說話|聊天|通話|語音)?" + END)
+
+    // 0.99.83（JJ 01-02 15:34「然後我想加入 Hey Muse」）。他講的 Muse 字幕寫過 MUSI、MUSE。整句就是這樣才算
+    private const val MUSE_EN = "(muse|musi|musie|mues|mews|muze|mus|mused|muses)"
+    private val MUSE = Regex(PRE + "(hey|hi|嘿|嗨|黑|嗐)(" + MUSE_EN + "|music|[繆缪謬谬慕穆姆木妙][斯思絲丝])" + END + "|" + PRE + "(打開|開啟|開|叫|叫出來?|找|切到|換到|換成|去)(一下)?(" + MUSE_EN + "|[繆缪謬谬][斯思])(那邊|出來|講話|說話|聊天|通話|語音)?" + END)
 
     /** 要練哪一句：「all」＝全部，null＝不是在說要練習。 */
     fun train(text: String): String? {
@@ -118,7 +123,7 @@ object LensVoice {
         val t = plain(text)
         if (t.length in 3..10 && MUTE_FIRST.containsMatchIn(text) && !t.contains("收音")) return Cmd.MUTE
         if (t.length > 24) return null
-        return if (ON.matches(t)) Cmd.SHOW else if (OFF.matches(t)) Cmd.HIDE else if (LEAVE.matches(t)) Cmd.LEAVE else if (MUTE.matches(t)) Cmd.MUTE else if (POCKET.matches(t)) Cmd.POCKET else if (PAIR.matches(t)) Cmd.PAIR else if (MSGR.matches(t)) Cmd.MESSENGER else if (HEY.matches(t) || HEY2.matches(text)) Cmd.HEY else if (GPT.matches(t)) Cmd.GPT else if (NEW_CHAT.matches(t)) Cmd.NEW_CHAT else if (BACK_CHAT.matches(t)) Cmd.BACK_CHAT else if (ASK.matches(t)) Cmd.MSG_ASK else if (REC_ON.matches(t)) Cmd.REC_ON else if (REC_OFF.matches(t)) Cmd.REC_OFF
+        return if (ON.matches(t)) Cmd.SHOW else if (OFF.matches(t)) Cmd.HIDE else if (LEAVE.matches(t)) Cmd.LEAVE else if (MUTE.matches(t)) Cmd.MUTE else if (POCKET.matches(t)) Cmd.POCKET else if (PAIR.matches(t)) Cmd.PAIR else if (MSGR.matches(t)) Cmd.MESSENGER else if (HEY.matches(t) || HEY2.matches(text)) Cmd.HEY else if (GPT.matches(t)) Cmd.GPT else if (MUSE.matches(t)) Cmd.MUSE else if (NEW_CHAT.matches(t)) Cmd.NEW_CHAT else if (BACK_CHAT.matches(t)) Cmd.BACK_CHAT else if (ASK.matches(t)) Cmd.MSG_ASK else if (REC_ON.matches(t)) Cmd.REC_ON else if (REC_OFF.matches(t)) Cmd.REC_OFF
             else if (cutOk() && LEAVE_CUT.matches(t)) Cmd.LEAVE else null
     }
 
@@ -271,6 +276,7 @@ object LensVoice {
             }
             Cmd.NEW_CHAT, Cmd.BACK_CHAT -> { DiagLog.add("新對話", "聽到「" + (if (c == Cmd.NEW_CHAT) "開新對話" else "回上一個對話") + "」（$how）"); onChat?.invoke(c == Cmd.BACK_CHAT) }
             Cmd.GPT -> { DiagLog.add("ChatGPT", "聽到「Hey GPT」（$how）"); onGpt?.invoke() }
+            Cmd.MUSE -> { DiagLog.add("Muse", "聽到「Hey Muse」（$how）"); onMuse?.invoke() }
             Cmd.MSG_ASK -> { DiagLog.add("訊息", "聽到「傳訊息」（$how）：問他用什麼、給誰、說什麼"); onAsk?.invoke() }
             Cmd.HEY -> {
                 onHey?.invoke()

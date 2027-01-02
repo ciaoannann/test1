@@ -36,6 +36,7 @@
         <package android:name="com.anthropic.claude" />
         <!-- 0.99.58：沒寫在這裡，Android 就說「手機上沒有 ChatGPT」（JJ 12-29 10:28 碰到的） -->
         <package android:name="com.openai.chatgpt" />
+        <package android:name="com.facebook.aura" />
         <package android:name="com.google.android.gm" />
         <package android:name="com.google.android.gms" />
         <intent>

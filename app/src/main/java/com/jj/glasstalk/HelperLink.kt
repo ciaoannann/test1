@@ -257,7 +257,7 @@ object HelperLink {
         if (on) send("GHOST ON $ms " + android.util.Base64.encodeToString("我在聽".toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)) else send("GHOST OFF")
     /** 0.99.62：ChatGPT 接好了，出來的是小機器人「ChatGPT 在聽」（小幫手 0.55.0 起）。 */
     fun canRobot() = canGhost() && helperAtLeast(0, 55)
-    fun robot(ms: Long) = send("GHOST ON $ms " + android.util.Base64.encodeToString("ChatGPT 在聽".toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP) + " 0/0 ROBOT")
+    fun robot(ms: Long, who: String) = send("GHOST ON $ms " + android.util.Base64.encodeToString("$who 在聽".toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP) + " 0/0 ROBOT")
     /** 0.99.17：練習、測試的那一頁：上面小字、下面大字、一排點（0.46.0 起）。 */
     fun canTeach() = out != null && helperAtLeast(0, 46)
     fun ghostPage(top: String, big: String, done: Int, all: Int, ms: Long, robot: Boolean = false) {

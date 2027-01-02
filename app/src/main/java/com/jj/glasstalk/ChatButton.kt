@@ -22,5 +22,17 @@ object ChatButton {
     fun gptVoice(label: String): Boolean { val t = VoiceButton.plain(label); return t.length in 2..24 && !GNO.containsMatchIn(t) && GVOICE.matches(t) }
     fun fresh(label: String): Boolean { val t = VoiceButton.plain(label); return t.length in 2..16 && NEW.matches(t) }
     fun menu(label: String): Boolean { val t = VoiceButton.plain(label); return t.length in 1..20 && !NEVER.containsMatchIn(t) && MENU.containsMatchIn(t) }
+    // 0.99.83 Muse 的：電話、掛斷、開新的聊天室。JJ 01-02 15:33 的截圖只看得到圖示，不知道名字叫什麼，所以先收各種可能；認不到的時候由 MirrorService 照位置找
+    private val CALL = Regex("^(開始|撥打|撥出|打|發起|進行|建立)?(給|與|和|跟)?(muse)?(的)?(語音|音訊)?(通話|電話|來電|語音|語音聊天|語音對話)(給)?(muse)?$|^(start|make|join|place)?(an?)?(voice|audio|phone)?call(with)?(muse)?$|^phone$|^startvoice(chat)?$|^voice(chat|mode)?$")
+    private val CALLNO = Regex("視訊|影像|視像|video|結束|掛斷|離開|end|hang|leave|設定|setting|輸入|聽寫|訊息|message|允許|同意|allow")
+    private val HANG = Regex("^(掛斷|結束|離開|掛掉)(這通)?(語音|音訊)?(電話|通話|來電|對話)?$|^(end|leave|hangup|disconnect)(the)?(voice|audio)?(call)?$")
+    private val MNEW = Regex("^(新增|建立|開新|開始|開啟|撰寫|編寫)(新|新的)?(副)?(聊天室|訊息|對話|聊天|交談)$|^新(的)?(副)?(聊天室|聊天|對話|訊息)$|^(new|compose|create|start)(anew|new|a)?(side)?(chat|message|thread|conversation)?$")
+    fun call(label: String): Boolean { val t = VoiceButton.plain(label); return t.length in 2..20 && !CALLNO.containsMatchIn(t) && CALL.matches(t) }
+    fun hangUp(label: String): Boolean { val t = VoiceButton.plain(label); return t.length in 2..20 && HANG.matches(t) }
+    fun museNew(label: String): Boolean { val t = VoiceButton.plain(label); return t.length in 2..20 && MNEW.matches(t) }
+    /** 麥克風鈕的名字是不是「現在關著」的樣子（按下去會打開）。 */
+    fun mutedName(label: String): Boolean = Regex("^(取消|解除|關閉)靜音|^(打開|開啟)麥克風|麥克風已關|已靜音|^unmute|turnonmic|microphoneoff|^muted").containsMatchIn(VoiceButton.plain(label))
+    /** 寫紀錄用：跟通話有關的鈕才把名字寫出來，別的可能是聊天的字。 */
+    fun callWord(label: String): Boolean = label.length <= 16 && Regex("通話|電話|掛斷|結束|靜音|麥克風|字幕|鍵盤|喇叭|擴音|揚聲|關閉|縮小|最小|返回|相機|鏡頭|視訊|call|end|mute|mic|caption|speaker|close|minimi|camera|video|back", RegexOption.IGNORE_CASE).containsMatchIn(label)
     fun never(label: String): Boolean = NEVER.containsMatchIn(VoiceButton.plain(label))
 }

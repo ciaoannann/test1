@@ -257,6 +257,10 @@ object Ear2 {
         "gpt" to "^${PRE}(?:嘿|黑|嗨|海|配|佩|hey|hei|hay|hi|pay)(?:chat|chaa?r?)?(?:g|j|p|鸡|机|即|局|橘|寄|记|急|吉|极|居)(?:p|b|皮|批|劈|屁|匹)(?:t|d|提|替|踢|题|体|条|贴|铁|挑|q)(?:a|i|音)?${END}$",
         // 電腦上用十個人的合成聲音念「打開 ChatGPT」：寫成 打开查gpt、大开叉gpt、打开炒鸡皮提、打开叉gt、打开chaagt。整句就是這樣才算
         "gpt" to "^${PRE}(?:打开|大开|开启|开|叫|嘿|嗨|黑|hey|hi)(?:一下)?(?:chat|chaa?r?|[叉查产差茶拆插岔恰切炒擦且])?(?:g|j|鸡|机|寄|记|及)(?:p|b|皮|批|劈|屁)?(?:t|d|提|替|踢|题|体)${END}$",
+        // 0.99.83：「Hey Muse」。電腦上用十四個人的合成聲音念，這個模型寫成 嘿musi、黑mu子、嘿米有斯、嘿没有死、黑谋斯、黑某子。56 段認到 48 段；
+        // 1389 段別的聲音沒有一段認錯。「嘿没有说」也出現過，可是平常會講，不收
+        "muse" to "^${PRE}(?:嘿|黑|嗨|海|害|很|被|太|配|泰|hey|hei|hay|hai|hi)(?:mu(?:se|sa|si|sie|ws|ss|s|ze|zi|z)(?:子|斯)?|mu(?:子|士|斯|思|丝|司|四))(?:啊|吧)?$|^${PRE}(?:嘿|黑|嗨|海|害|hey|hei|hay|hai|hi)(?:music|(?:米|密)(?:有|又|右|欧|无|优|五)(?:酸|责|三)|(?:谋|某|眸|缪|谬|毛|魔|慕|莫|穆|姆|木)(?:斯|丝|思|司|师|四|士|石)(?:眼|也|念)?|(?:某|缪|谬)子|(?:米|密|蜜|没|棉|绵|迷)(?:有|又|右|欧|友|无|优|五)(?:斯|丝|思|司|死|师|狮|损|四)子?)${END}$",
+        "muse" to "^${PRE}(?:打开|大开|开启|开|叫)(?:一下)?(?:mu(?:se|sa|si|sie|ws|ss|s|ze|zi|z)(?:子|斯)?|mu(?:子|士|斯|思|丝|司|四)|缪斯|缪思|谬思)${END}$",
         "newchat" to "^${PRE}(?:开|开启|打开|开始|新增|建立|来)(?:一下|一?个)?(?:新|新的|心|心的)(?:对话|对画|队话|聊天|任务)${END}$|^${PRE}新增(?:对话|聊天)${END}$",
         "backchat" to "^${PRE}(?:回|回到|回去|切回|换回)(?:上一?个|刚刚的?|刚才的?|前一个|原本的?|原来的?)(?:那个|那一个)?(?:的)?(?:对话|对画|队话|聊天|任务)${END}$",
         "train" to "^(?:然后|接着|再来|我们|再|换|现在)*${PRE}练习(?:一下|一次)?口令${END}$").map { it.first to Regex(it.second) }
@@ -288,7 +292,7 @@ object Ear2 {
     /** 這幾句的代號。 */
     fun codeOf(name: String): String? = if (name == "Hey Claude") "hey" else (SAME + MORE)[name]
     /** 0.99.37：沒中的要記，每一句口令都要有。以前只記靜音、收音那幾句，傳訊息、打開 Messenger、去 Rokid 那邊都漏了。 */
-    private val MORE = mapOf("传讯息" to "msgq", "打开messenger" to "msgr", "去rokid那边" to "leave", "去洛基那边" to "leave", "不要" to "nosend", "我现在看到的这是什么" to "look", "heygpt" to "gpt", "打开chatgpt" to "gpt", "开新对话" to "newchat", "回上一个对话" to "backchat")
+    private val MORE = mapOf("传讯息" to "msgq", "打开messenger" to "msgr", "去rokid那边" to "leave", "去洛基那边" to "leave", "不要" to "nosend", "我现在看到的这是什么" to "look", "heygpt" to "gpt", "打开chatgpt" to "gpt", "heymuse" to "muse", "开新对话" to "newchat", "回上一个对话" to "backchat")
 
     // 0.99.36：「Hey Claude」沒中的以前完全沒有記，查不到它聽成什麼。很像的就跟別的口令一樣，記下來問他
     private val HEYLIKE = listOf("heycloud", "hicloud", "heiclaude", "heikelaode", "heikelao")

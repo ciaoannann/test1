@@ -30,6 +30,7 @@ object EarLearn {
         "pair" to listOf("p ei d ui y an j ing"),
         // 0.99.65：以前這三句沒有範本，每次都說「聽起來不太像這一句」
         "gpt" to listOf("HH EY JH P IY T IY", "HH EY JH IY P IY T IY", "h ei j i p i t i", "HH EY j u p i t i", "d a k ai CH AE T JH IY P IY T IY"),
+        "muse" to listOf("HH EY M Y UW Z", "HH EY M UW S IY", "h ei m iu s i", "h ei m ou s i", "h ei m i y ou s i", "h ei m ei y ou s i"),
         "newchat" to listOf("k ai x in d ui h ua"),
         "backchat" to listOf("h ui sh ang y i g e d ui h ua"))
 
