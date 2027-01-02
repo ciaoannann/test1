@@ -13,7 +13,8 @@ import kotlin.math.sqrt
 
 /**
  * 0.99.81 測試：Rokid 官方那條「主要只收戴眼鏡的人」的聲音，Claude 語音開著的時候收不收得到（JJ 01-02 08:00「先試試看吧。Claude 的語音開著會不會收到？」）。
- * 按一次，鏡片一步一步提示：先安靜、數數字、安靜聽手機放的聲音（當成旁邊的人）、再數一次。
+ * 按一次，鏡片一步一步提示：先安靜、數數字、安靜聽手機放的聲音（當成旁邊的人）、安靜聽眼鏡放的聲音（跟 Claude 講話走同一條路）、再數一次，
+ * 最後請 Claude 講一段，真的聽它講（0.99.82，JJ 01-02 08:22「能不能再多一個測試是，測你放出來的聲音？」）。
  * 只量大小聲寫進紀錄，聲音不存、不送出去。做完一定會關掉；中途出錯、離開都會關。
  * 這條聲音走藍牙，不用眼鏡的 WiFi。
  */
@@ -31,7 +32,11 @@ object OwnVoice {
         Step("自己講", "從一數到十", "照平常的聲音", 9_000L),
         Step("停一下", "停，不要講話", "等一下手機會出聲", 2_500L),
         Step("旁邊的人", "不要講話，聽就好", "手機在放聲音", 9_000L),
+        Step("換眼鏡放", "不要講話", "換眼鏡放聲音", 2_000L),
+        Step("眼鏡放的", "不要講話，聽就好", "眼鏡在放聲音", 9_000L),
         Step("自己再講", "再數一次", "從一數到十", 8_000L),
+        Step("請它講", "說：講一段話", "跟 Claude 說", 5_000L),
+        Step("Claude 講", "不要講話，聽就好", "聽 Claude 講", 14_000L),
     )
 
     private const val SLOT = 100L
@@ -98,7 +103,7 @@ object OwnVoice {
         val s = STEPS[i]
         now = "${i + 1}／${STEPS.size}　${s.body}"
         GlassesLink.showNotice(GlassesLink.Notice("測試 ${i + 1}／${STEPS.size}", s.body, s.sub), s.ms + 400L)
-        if (s.name == "旁邊的人") play(app, am)
+        if (s.name == "旁邊的人") play(app, am, false) else if (s.name == "眼鏡放的") play(app, am, true)
         main.postDelayed({
             if (!running) return@postDelayed
             if (i == 1) log("中間看一次：" + AudioSnap.modeName(am.mode) + "；" + AudioSnap.micLine(am))
@@ -109,15 +114,18 @@ object OwnVoice {
     }
 
     private var player: MediaPlayer? = null
-    private fun play(app: Context, am: AudioManager) {
+    /** 手機喇叭（當成旁邊的人），或眼鏡（語音開著走通話那條，沒開走聽音樂那條，都跟 Claude 一樣）。 */
+    private fun play(app: Context, am: AudioManager, glasses: Boolean) {
         try {
-            val attr = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
-            val p = MediaPlayer.create(app, R.raw.someone, attr, am.generateAudioSessionId()) ?: run { log("手機那段聲音放不出來"); return }
-            am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }?.let { p.setPreferredDevice(it) }
+            stopPlay()
+            val use = if (!glasses) AudioAttributes.USAGE_ALARM else if (am.mode == AudioManager.MODE_IN_COMMUNICATION) AudioAttributes.USAGE_VOICE_COMMUNICATION else AudioAttributes.USAGE_MEDIA
+            val attr = AudioAttributes.Builder().setUsage(use).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+            val p = MediaPlayer.create(app, R.raw.someone, attr, am.generateAudioSessionId()) ?: run { log("那段聲音放不出來"); return }
+            if (!glasses) am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }?.let { p.setPreferredDevice(it) }
             player = p
             p.setOnCompletionListener { stopPlay() }
             p.start()
-            main.postDelayed({ try { log("手機放聲音：出口=" + AudioSnap.deviceName(player?.routedDevice) + "，鬧鐘音量 " + am.getStreamVolume(AudioManager.STREAM_ALARM) + "／" + am.getStreamMaxVolume(AudioManager.STREAM_ALARM)) } catch (_: Throwable) {} }, 700L)
+            main.postDelayed({ try { log((if (glasses) "眼鏡" else "手機") + "放聲音：出口=" + AudioSnap.deviceName(player?.routedDevice) + "，音量 鬧鐘 " + am.getStreamVolume(AudioManager.STREAM_ALARM) + "／" + am.getStreamMaxVolume(AudioManager.STREAM_ALARM) + " 藍牙通話 " + am.getStreamVolume(6) + "／" + am.getStreamMaxVolume(6) + " 媒體 " + am.getStreamVolume(AudioManager.STREAM_MUSIC)) } catch (_: Throwable) {} }, 700L)
         } catch (t: Throwable) { DiagLog.error("本人聲音", "放聲音出錯", t) }
     }
     private fun stopPlay() { try { player?.release() } catch (_: Throwable) {}; player = null }
